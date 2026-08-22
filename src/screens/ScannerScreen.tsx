@@ -1,0 +1,331 @@
+// 라벨 스캐너 — 실시간 카메라(expo-camera) / 업로드 사진 / 모의 바틀 폴백 + 스캔 진행 UI
+// 레퍼런스: dc.html data-screen-label="스캐너" (192–264행) + renderVals() 스캐너 값들
+import React, { useEffect, useRef } from 'react';
+import { Animated, Easing, Image, Pressable, StyleSheet, View, ViewStyle } from 'react-native';
+import { CameraView, useCameraPermissions } from 'expo-camera';
+import * as ImagePicker from 'expo-image-picker';
+import { LinearGradient } from 'expo-linear-gradient';
+import { C, ink, paper, radius, shadow } from '../theme/tokens';
+import { T } from '../components/ui';
+import { CheckIcon } from '../components/Icons';
+import StarField from '../components/StarField';
+import { useBU } from '../state/store';
+
+// 스캔 진행 3단계 — 실제 파이프라인(촬영 → AI 판독 → 데이터셋 대조)
+const DEFS: Array<[string, string]> = [
+  ['Capture label', 'Framing the shot'],
+  ['AI reading', 'Vision model · brand & product name'],
+  ['Dataset match', 'Searching candidates by origin'],
+];
+
+// bu-rise 등장 — translateY 16→0 + opacity 0→1
+function Rise({ children, duration = 300, style }: { children: React.ReactNode; duration?: number; style?: ViewStyle }) {
+  const v = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(v, { toValue: 1, duration, easing: Easing.out(Easing.ease), useNativeDriver: true }).start();
+  }, [v, duration]);
+  return (
+    <Animated.View style={[style, { opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [16, 0] }) }] }]}>
+      {children}
+    </Animated.View>
+  );
+}
+
+// 진행 중 시안 점 — bu-blink 0.7s 무한
+function BlinkDot() {
+  const v = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(v, { toValue: 0.2, duration: 350, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+        Animated.timing(v, { toValue: 1, duration: 350, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [v]);
+  return <Animated.View style={{ width: 9, height: 9, borderRadius: 4.5, backgroundColor: C.accent, opacity: v }} />;
+}
+
+// 시안 스캔라인 — top 8%↔90% 1.5s ease-in-out 왕복 무한 + 글로우
+function ScanLine() {
+  const v = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(v, { toValue: 1, duration: 750, easing: Easing.inOut(Easing.ease), useNativeDriver: false }),
+        Animated.timing(v, { toValue: 0, duration: 750, easing: Easing.inOut(Easing.ease), useNativeDriver: false }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [v]);
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={{
+        position: 'absolute', left: '9%', right: '9%', height: 2, backgroundColor: C.accent,
+        top: v.interpolate({ inputRange: [0, 1], outputRange: ['8%', '90%'] }),
+        shadowColor: C.accent, shadowOpacity: 0.65, shadowRadius: 7, shadowOffset: { width: 0, height: 0 }, elevation: 6,
+      }}
+    />
+  );
+}
+
+// 중앙 프레임 가이드 198×254 — 시안 2px 코너 브래킷 4개
+function FrameGuide() {
+  const c: ViewStyle = { position: 'absolute', width: 24, height: 24, borderColor: C.accent };
+  return (
+    <View pointerEvents="none" style={{ position: 'absolute', left: '50%', top: '50%', width: 198, height: 254, marginLeft: -99, marginTop: -127 }}>
+      <View style={[c, { top: 0, left: 0, borderTopWidth: 2, borderLeftWidth: 2 }]} />
+      <View style={[c, { top: 0, right: 0, borderTopWidth: 2, borderRightWidth: 2 }]} />
+      <View style={[c, { bottom: 0, left: 0, borderBottomWidth: 2, borderLeftWidth: 2 }]} />
+      <View style={[c, { bottom: 0, right: 0, borderBottomWidth: 2, borderRightWidth: 2 }]} />
+    </View>
+  );
+}
+
+// 카메라 폴백 — 모의 위스키 바틀 목업 (KAVALAN SOLIST 라벨)
+function MockBottle() {
+  return (
+    <View pointerEvents="none" style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', transform: [{ translateY: -8 }] }]}>
+      {/* 캡 */}
+      <View style={{ width: 26, height: 16, backgroundColor: '#453a2e', borderRadius: 2 }} />
+      {/* 넥 */}
+      <LinearGradient colors={['#241e18', '#332a20', '#1d1712']} locations={[0, 0.6, 1]} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={{ width: 30, height: 50 }} />
+      {/* 바디 */}
+      <LinearGradient
+        colors={['#251f19', '#372d22', '#1b1611']} locations={[0, 0.45, 1]}
+        start={{ x: 0, y: 0.41 }} end={{ x: 1, y: 0.59 }}
+        style={{ width: 118, height: 210, borderTopLeftRadius: 40, borderTopRightRadius: 40, borderBottomLeftRadius: 6, borderBottomRightRadius: 6, alignItems: 'center', paddingTop: 36, overflow: 'hidden' }}
+      >
+        {/* inset 하이라이트 근사 */}
+        <LinearGradient colors={['rgba(255,255,255,0.05)', 'rgba(255,255,255,0)']} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 26 }} />
+        {/* 흰 라벨 */}
+        <View
+          style={{
+            width: 92, backgroundColor: '#f6f4f0', borderRadius: 1, paddingTop: 9, paddingHorizontal: 8, paddingBottom: 11, alignItems: 'center',
+            shadowColor: '#000', shadowOpacity: 0.55, shadowRadius: 5, shadowOffset: { width: 0, height: 1 }, elevation: 3,
+          }}
+        >
+          <T sb style={{ fontSize: 11, letterSpacing: 11 * 0.14 }}>KAVALAN</T>
+          <T sb style={{ fontSize: 16, letterSpacing: 16 * 0.04, marginTop: 2 }}>SOLIST</T>
+          <T it style={{ fontSize: 9.5, marginTop: 2 }}>Vinho Barrique</T>
+          <View style={{ height: 1, backgroundColor: C.text, opacity: 0.45, alignSelf: 'stretch', marginVertical: 7, marginHorizontal: 12 }} />
+          <T style={{ fontSize: 6.3, letterSpacing: 6.3 * 0.13 }}>SINGLE CASK STRENGTH</T>
+          <T style={{ fontSize: 6.9, marginTop: 5 }}>Cask No. W120217045A</T>
+          <T style={{ fontSize: 6.9, marginTop: 2, opacity: 0.6 }}>58.6% vol · 2020</T>
+        </View>
+      </LinearGradient>
+    </View>
+  );
+}
+
+// 뷰파인더 위 반투명 액션 버튼 (카메라 다시 연결 / 사진으로 스캔)
+function CamBtn({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [
+        { paddingVertical: 6, paddingHorizontal: 13, borderRadius: 2, borderWidth: 1, borderColor: 'rgba(246,244,240,0.55)', backgroundColor: 'rgba(0,0,0,0.35)' },
+        pressed && { transform: [{ scale: 0.96 }] },
+      ]}
+    >
+      <T style={{ fontSize: 11, letterSpacing: 11 * 0.03, color: '#f6f4f0' }}>{label}</T>
+    </Pressable>
+  );
+}
+
+export default function ScannerScreen() {
+  const { st, set, startScan } = useBU();
+  const camRef = useRef<CameraView>(null);
+  const [, requestPermission] = useCameraPermissions();
+  const camBusy = useRef(false); // startCam 중복 실행 가드
+  const capBusy = useRef(false); // 셔터 캡처 중복 가드
+  const photoB64 = useRef<string | null>(null); // 업로드 사진 base64 (인식 전송용)
+
+  // 카메라 연결 — 권한 요청 후 camOn/camErr 갱신 (reference startCam)
+  const startCam = async () => {
+    if (camBusy.current || st.camOn || st.camErr === 'unsupported') return;
+    camBusy.current = true;
+    try {
+      const res = await requestPermission();
+      if (res.granted) set({ camOn: true, camErr: null, photo: null });
+      else set({ camOn: false, camErr: 'denied' });
+    } catch {
+      set({ camOn: false, camErr: 'nocam' });
+    }
+    camBusy.current = false;
+  };
+
+  // 화면 마운트 시 카메라 연결 시도
+  useEffect(() => {
+    void startCam();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 사진 선택 — SDK 57: mediaTypes 배열형. base64도 받아 인식에 사용.
+  const pickPhoto = async () => {
+    try {
+      const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7, base64: true });
+      const a = !res.canceled && res.assets ? res.assets[0] : null;
+      if (a) { photoB64.current = a.base64 ?? null; set({ photo: a.uri }); }
+    } catch {
+      /* noop */
+    }
+  };
+
+  // 셔터 — 이미지(base64) 캡처 후 스캔(촬영→인식→후보) 시작
+  const onShutter = async () => {
+    if (st.scanning || capBusy.current) return;
+    capBusy.current = true;
+    let cap: string | null = null;
+    let b64: string | null = null;
+    if (st.camOn && !st.photo) {
+      try {
+        const p = await camRef.current?.takePictureAsync({ quality: 0.7, base64: true });
+        cap = p?.uri ?? null;
+        b64 = p?.base64 ?? null;
+      } catch {
+        cap = null;
+      }
+    } else if (st.photo) {
+      cap = st.photo;
+      b64 = photoB64.current;
+    }
+    capBusy.current = false;
+    startScan(b64, cap);
+  };
+
+  // 표시 우선순위: 사진이 있으면 카메라 대신 사진 (RN 단순화 — 레퍼런스 photo 표시 조건의 photo-우선 해석)
+  const showCam = st.camOn && !st.photo;
+  const camBadge = showCam ? 'Live camera · AI recognition v0.9' : st.photo ? 'Uploaded photo · AI recognition v0.9' : 'AI recognition v0.9 demo';
+  const captionText = showCam
+    ? 'Line the label up inside the frame'
+    : st.photo
+      ? 'Scanning this photo'
+      : st.camErr === 'denied'
+        ? 'Camera access is denied — allow camera permission in Settings'
+        : st.camErr === 'nocam'
+          ? 'No camera device found'
+          : st.camErr === 'busy'
+            ? 'Another app is using the camera'
+            : st.camErr === 'unsupported'
+              ? 'This device does not support the camera'
+              : 'Connecting to camera…';
+  const showCamActions = !st.camOn && !!st.camErr;
+  const showRetry = !!st.camErr && st.camErr !== 'unsupported';
+  const pickPhotoLabel = st.photo ? 'Choose another photo' : 'Scan from photo';
+
+  return (
+    <View style={{ flex: 1 }}>
+      <StarField seed={2} height={200} />
+      {/* 헤더 */}
+      <View style={{ paddingTop: 62, paddingHorizontal: 20, paddingBottom: 6 }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' }}>
+          <T style={{ fontSize: 10, letterSpacing: 10 * 0.13, textTransform: 'uppercase' }}>Bottle Universe</T>
+          <T style={{ fontSize: 10, letterSpacing: 10 * 0.06, color: ink(55) }}>{camBadge}</T>
+        </View>
+        <T sb style={{ fontSize: 24, letterSpacing: -0.4, marginTop: 9, marginBottom: 2 }}>Label Scanner</T>
+        <T style={{ fontSize: 11.5, color: ink(55) }}>Point at a label and identification runs instantly</T>
+      </View>
+
+      {/* 뷰파인더 */}
+      <View style={{ flex: 1, marginTop: 12, marginHorizontal: 16, minHeight: 320, borderRadius: radius, overflow: 'hidden' }}>
+        <LinearGradient
+          colors={['#211c17', '#2c2620', '#171310']} locations={[0, 0.55, 1]}
+          start={{ x: 0.33, y: 0.03 }} end={{ x: 0.67, y: 0.97 }}
+          style={StyleSheet.absoluteFill}
+        />
+        {showCam && (
+          <CameraView
+            ref={camRef}
+            facing="back"
+            active={st.tab === 'scan' && !st.photo && st.camOn}
+            style={StyleSheet.absoluteFill}
+            onMountError={() => set({ camOn: false, camErr: 'nocam' })}
+          />
+        )}
+        {!showCam && st.photo != null && (
+          <Image source={{ uri: st.photo }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityLabel="Uploaded label photo" />
+        )}
+        {!showCam && !st.photo && <MockBottle />}
+
+        <FrameGuide />
+
+        {st.scanning && <ScanLine />}
+        {st.scanning && (
+          <Rise duration={300} style={{ position: 'absolute', left: 12, right: 12, bottom: 12 }}>
+            <View style={[{ backgroundColor: paper(97), borderRadius: radius, paddingVertical: 10, paddingHorizontal: 14 }, shadow.md]}>
+              {DEFS.map((d, i) => {
+                const done = st.step > i;
+                const run = st.scanning && st.step === i;
+                return (
+                  <View key={d[0]} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 5 }}>
+                    <View style={{ width: 16, alignItems: 'center' }}>
+                      {done ? (
+                        <CheckIcon size={14} color={C.accent} />
+                      ) : run ? (
+                        <BlinkDot />
+                      ) : (
+                        <View style={{ width: 9, height: 9, borderRadius: 4.5, borderWidth: 1.5, borderColor: C.neutral400 }} />
+                      )}
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <T sb style={{ fontSize: 12.5 }}>{d[0]}</T>
+                      <T style={{ fontSize: 10.5, color: ink(55) }}>{d[1]}</T>
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          </Rise>
+        )}
+
+        {!st.scanning && (
+          <View style={{ position: 'absolute', bottom: 14, left: 0, right: 0, alignItems: 'center', gap: 8 }}>
+            <T
+              style={{
+                textAlign: 'center', fontSize: 10.5, letterSpacing: 10.5 * 0.06, paddingHorizontal: 20,
+                color: 'rgba(246,244,240,0.72)',
+                textShadowColor: 'rgba(0,0,0,0.6)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4,
+              }}
+            >
+              {captionText}
+            </T>
+            {showCamActions && (
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                {showRetry && (
+                  <CamBtn
+                    label="Reconnect camera"
+                    onPress={() => {
+                      set({ camErr: null });
+                      void startCam();
+                    }}
+                  />
+                )}
+                <CamBtn label={pickPhotoLabel} onPress={() => void pickPhoto()} />
+              </View>
+            )}
+          </View>
+        )}
+      </View>
+
+      {/* 셔터 */}
+      <View style={{ paddingTop: 16, paddingBottom: 92, alignItems: 'center', gap: 8 }}>
+        <Pressable
+          onPress={() => void onShutter()}
+          disabled={st.scanning}
+          style={({ pressed }) => [
+            { width: 64, height: 64, borderRadius: 32, borderWidth: 2.5, borderColor: C.text, backgroundColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
+            st.scanning && { opacity: 0.45 },
+            pressed && !st.scanning && { transform: [{ scale: 0.94 }] },
+          ]}
+        >
+          <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: C.text }} />
+        </Pressable>
+        <T style={{ fontSize: 10.5, color: ink(55) }}>{st.scanning ? 'Recognizing…' : 'Tap to identify label'}</T>
+      </View>
+    </View>
+  );
+}

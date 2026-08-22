@@ -1,0 +1,73 @@
+// taste.ts — U1 취향 리포트 집계. 시음 레코드에서 취향 프로필(6축 레이더·믹스·변화·근거) 산출.
+// 6축은 계열(cluster) → 근사 매핑으로 유도. 실 per-bottle 레이더 데이터셋이 오면 record.radar를 우선 사용.
+import { BU, TastedRecord, Cat } from '../data/bottles';
+
+// 향미 계열 → 6축 [과일, 꽃, 오크, 스파이스, 스모크, 단맛] 0~5 (근사)
+const CL_RADAR: Record<string, number[]> = {
+  sherry: [3, 1, 4, 2, 1, 4], peat: [1, 0, 2, 2, 5, 1], light: [3, 3, 2, 1, 1, 2], bourbon: [2, 1, 4, 3, 1, 3],
+  belgian: [3, 2, 1, 3, 0, 2], hoppy: [2, 3, 1, 3, 0, 1], stout: [1, 0, 3, 2, 3, 3], ginjo: [4, 4, 0, 0, 0, 2],
+  junmai: [2, 1, 1, 1, 0, 2], white: [3, 4, 1, 1, 0, 1], red: [3, 1, 3, 2, 0, 1], spark: [3, 4, 1, 1, 0, 3],
+  lager: [1, 2, 1, 1, 0, 1], rum: [3, 1, 3, 2, 1, 4], gin: [1, 4, 0, 3, 0, 1], agave: [2, 1, 1, 3, 2, 2],
+  vodka: [0, 0, 0, 0, 0, 0], liqueur: [2, 2, 1, 2, 0, 5], brandy: [3, 1, 3, 2, 1, 3],
+};
+export const RADAR_AXES = ['Fruit', 'Floral', 'Oak', 'Spice', 'Smoke', 'Sweet'];
+const CAT_COLOR: Record<string, string> = { sake: '#0088b0', wine: '#d6006c', beer: '#cf9e00', whisky: '#8a4517' };
+const CAT_KO: Record<string, string> = { sake: 'Sake', wine: 'Wine', beer: 'Beer', whisky: 'Whisky' };
+
+export interface MixItem { key: string; label: string; count: number; color: string }
+export interface TasteProfile {
+  count: number;
+  radar: number[] | null;
+  topCatKo: string; topClKo: string; avgAbv: string; countries: number;
+  catMix: MixItem[]; clMix: MixItem[];
+  change: string | null;
+  evidence: TastedRecord[];
+}
+
+function radarOf(r: TastedRecord): number[] | null {
+  if (r.radar && r.radar.length === 6) return r.radar;
+  return CL_RADAR[r.cl] || null;
+}
+
+export function tasteProfile(records: TastedRecord[]): TasteProfile {
+  const count = records.length;
+  const catCnt: Record<string, number> = {}, clCnt: Record<string, number> = {}, isoSet = new Set<string>();
+  records.forEach((r) => { catCnt[r.cat] = (catCnt[r.cat] || 0) + 1; clCnt[r.cl] = (clCnt[r.cl] || 0) + 1; if (r.iso) isoSet.add(r.iso); });
+
+  // 6축 레이더 — 계열별 평균 (레코드에 radar 있으면 우선)
+  let radar: number[] | null = null;
+  if (count >= 3) {
+    const sum = [0, 0, 0, 0, 0, 0]; let n = 0;
+    records.forEach((r) => { const v = radarOf(r); if (v) { for (let i = 0; i < 6; i++) sum[i] += v[i]; n++; } });
+    if (n) radar = sum.map((s) => +(s / n).toFixed(2));
+  }
+
+  const catMix: MixItem[] = (['whisky', 'wine', 'beer', 'sake'] as Cat[])
+    .map((c) => ({ key: c, label: CAT_KO[c], count: catCnt[c] || 0, color: CAT_COLOR[c] })).filter((m) => m.count > 0);
+  const clMix: MixItem[] = Object.entries(clCnt).sort((a, b) => b[1] - a[1]).slice(0, 6)
+    .map(([cl, count]) => ({ key: cl, label: (BU.clusters[cl] && BU.clusters[cl].ko) || cl, count, color: '#d6006c' }));
+
+  const topCat = Object.entries(catCnt).sort((a, b) => b[1] - a[1])[0];
+  const topCl = Object.entries(clCnt).sort((a, b) => b[1] - a[1])[0];
+  const withAbv = records.filter((r) => r.abv != null);
+  const avgAbv = withAbv.length ? (withAbv.reduce((s, r) => s + (r.abv as number), 0) / withAbv.length).toFixed(1) + '%' : '—';
+
+  // 취향 변화 — 시간순 앞/뒤 절반의 대표 계열 비교
+  let change: string | null = null;
+  const timed = records.filter((r) => r.at).sort((a, b) => (a.at as number) - (b.at as number));
+  if (timed.length >= 6) {
+    const mid = Math.floor(timed.length / 2);
+    const domCl = (arr: TastedRecord[]) => { const m: Record<string, number> = {}; arr.forEach((r) => { m[r.cl] = (m[r.cl] || 0) + 1; }); return Object.entries(m).sort((a, b) => b[1] - a[1])[0]?.[0]; };
+    const early = domCl(timed.slice(0, mid)), recent = domCl(timed.slice(mid));
+    const ko = (cl?: string) => (cl && BU.clusters[cl] ? BU.clusters[cl].ko : cl || '');
+    change = early && recent && early !== recent
+      ? `Recently shifting toward “${ko(recent)}” (previously “${ko(early)}”)`
+      : recent ? `Your taste for “${ko(recent)}” is getting stronger` : null;
+  }
+
+  const evidence = records.filter((r) => r.at).sort((a, b) => (b.at as number) - (a.at as number)).slice(0, 5);
+  const topCatKo = topCat ? CAT_KO[topCat[0]] + ' · ' + topCat[1] + ' bottles' : '—';
+  const topClKo = topCl && BU.clusters[topCl[0]] ? BU.clusters[topCl[0]].ko : '—';
+
+  return { count, radar, topCatKo, topClKo, avgAbv, countries: isoSet.size, catMix, clMix, change, evidence };
+}

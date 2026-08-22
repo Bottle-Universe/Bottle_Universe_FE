@@ -1,0 +1,186 @@
+// recognizer.ts — 인식 파이프라인의 심장. 인식은 백엔드(Python FastAPI)가 수행하고,
+// 여기서는 백엔드 응답을 프론트 계약(RecognitionResult/Candidate)으로 매핑만 한다.
+// 촬영(스캐너)·후보 확인 UI는 이 결과 타입에만 의존하므로 백엔드 교체 시 UI 불변.
+//
+// 백엔드 계약:
+//   POST {API_BASE}/scan_base64  { image_base64 }        → { extraction, result }
+//   POST {API_BASE}/lookup       { producer,expression } → result
+//   result.status ∈ HIT | AMBIGUOUS | LOW_CONFIDENCE | ENRICHED | MISS
+//   result.product / result.candidates[].product = {id,name,category(한글),variety,country,region,abv,attributes,description}
+import { Cat } from '../data/bottles';
+import { Candidate, countryToIso } from './match';
+import { clusterFor } from '../data/adapter';
+
+export type { Candidate } from './match';
+
+// VLM(백엔드 비전)이 라벨에서 읽은 구조화 정보 — 후보 확인 UI 표시·디버그용.
+export interface VlmExtract {
+  brand: string | null; // 증류소/양조장/브랜드
+  name: string | null; // 제품명(라인업 포함)
+  category: string | null; // 위스키 | 와인 | 맥주 | 사케 | 기타
+  country: string | null; // 원산지 국가명
+  abv: number | null;
+  confidence: number; // 0~1
+  box: [number, number, number, number] | null; // 병 영역(있으면). 백엔드는 미제공 → null
+}
+
+export interface RecognitionResult {
+  candidates: Candidate[]; // 매칭된 후보 (상위 몇 개)
+  extract?: VlmExtract; // 백엔드가 읽은 라벨 원문 (표시·디버그용)
+  iso?: string | null; // 추정 원산지 (도감 폴백·수동검색 국가 표시)
+  source: 'vlm' | 'manual';
+  error?: string; // NO_KEY | HTTP_xxx | NO_IMAGE | NET_FAIL | ...
+}
+
+// ── 백엔드 접속 설정 ────────────────────────────────────────────────────
+// EXPO_PUBLIC_* 는 클라이언트 번들에 인라인됨. 실기기(Expo Go)는 localhost로
+// 개발 PC에 못 닿으니 LAN IP나 배포 URL을 넣는다. 예: http://192.168.0.10:8000
+const API_BASE = (process.env.EXPO_PUBLIC_API_URL || '').replace(/\/+$/, '');
+export const hasApiBase = (): boolean => API_BASE.length > 0;
+// 백엔드가 인식을 수행하므로 "자동 인식 가능" = API 주소가 설정됨.
+export const canAutoRecognize = hasApiBase;
+
+// ── 백엔드 응답 타입(부분) ─────────────────────────────────────────────
+interface BackProduct {
+  id: string | number; name: string; category: string | null; variety?: string | null;
+  country?: string | null; region?: string | null; abv?: number | null;
+  attributes?: Record<string, unknown> | null; description?: string | null; source?: string | null;
+  coordinates?: { x: number; y: number; z: number } | null; // 백엔드 향미 우주 좌표(좌표계 fit시)
+  flavor?: { scores: Record<string, number | null>; labels?: Record<string, string>; coverage?: number } | null;
+}
+interface BackExtraction {
+  producer?: string | null; brand?: string | null; expression?: string | null;
+  abv?: number | null; category?: string | null; country?: string | null; confidence?: number | null;
+}
+interface BackResult {
+  status?: string; score?: number; product?: BackProduct;
+  candidates?: { score: number; product: BackProduct }[];
+}
+
+// VLM 카테고리(한글) → 데이터셋 주종 키
+const CAT_MAP: Record<string, Cat> = { 위스키: 'whisky', 증류주: 'whisky', 와인: 'wine', 맥주: 'beer', 사케: 'sake' };
+function catKey(category: string | null | undefined): Cat | null {
+  return category ? CAT_MAP[category.trim()] ?? null : null;
+}
+
+// 백엔드 product → 프론트 Candidate. 백엔드엔 향미 클러스터(cl)가 없으므로
+// category + variety/description/속성으로 프론트와 동일한 clusterFor로 파생한다.
+function productToCandidate(p: BackProduct, score: number, isoHint: string): Candidate {
+  const cat = catKey(p.category) ?? 'whisky';
+  const attrText = p.attributes ? Object.values(p.attributes).map((v) => String(v ?? '')).join(' ') : '';
+  const desc = [p.variety, p.description, p.name, attrText].filter(Boolean).join(' ');
+  const cl = clusterFor(cat, desc);
+  const iso = countryToIso(p.country) ?? isoHint ?? '';
+  const c = p.coordinates;
+  const fpos = c && [c.x, c.y, c.z].every((n) => typeof n === 'number' && isFinite(n))
+    ? [c.x, c.y, c.z] : null; // 백엔드 향미 좌표 → 별자리 배치용
+  return {
+    id: String(p.id),
+    n: (p.name || '').trim(),
+    cat,
+    cl,
+    fpos,
+    abv: typeof p.abv === 'number' ? p.abv : null,
+    rg: (p.region || '').trim() || null,
+    // CSV 실데이터 소개 필드 — 백엔드 record()가 함께 주므로 실어서 상세(소개/출처)가 뜨도록
+    sub: (p.variety || '').trim() || null, // 주종_원문/품종
+    desc: (p.description || '').trim() || null, // 설명(소개)
+    src: (p.source || '').trim() || null, // 출처
+    flavor: p.flavor ?? null, // 15축 향미(등록 전 미리보기)
+    iso,
+    score: typeof score === 'number' ? Number(score.toFixed(3)) : 0,
+  };
+}
+
+// 백엔드 extraction → 프론트 VlmExtract(표시용). box는 백엔드가 안 주므로 null.
+function extractionToVlm(e: BackExtraction): VlmExtract {
+  return {
+    brand: e.producer ?? e.brand ?? null,
+    name: e.expression ?? null,
+    category: e.category ?? null,
+    country: e.country ?? null,
+    abv: typeof e.abv === 'number' ? e.abv : null,
+    confidence: typeof e.confidence === 'number' ? e.confidence : 0.5,
+    box: null,
+  };
+}
+
+// {extraction, result} → RecognitionResult. status별로 후보/iso를 구성한다.
+function toRecognition(extraction: BackExtraction, result: BackResult, source: 'vlm' | 'manual'): RecognitionResult {
+  const extract = extractionToVlm(extraction);
+  let iso = countryToIso(extract.country); // 추출 국가 우선(미스여도 수동검색·표시 가능)
+  const status = result.status;
+  let candidates: Candidate[] = [];
+
+  if ((status === 'HIT' || status === 'ENRICHED') && result.product) {
+    iso = countryToIso(result.product.country) ?? iso;
+    candidates = [productToCandidate(result.product, result.score ?? 1, iso ?? '')];
+  } else if ((status === 'AMBIGUOUS' || status === 'LOW_CONFIDENCE') && result.candidates?.length) {
+    iso = countryToIso(result.candidates[0].product.country) ?? iso;
+    candidates = result.candidates.map((c) => productToCandidate(c.product, c.score, countryToIso(c.product.country) ?? iso ?? ''));
+  }
+  // MISS → 후보 없음. iso는 추출 국가가 있으면 유지되어 수동검색이 열린다.
+
+  return { candidates, extract, iso: iso ?? null, source };
+}
+
+// 이미지(base64) → 인식 결과. 실패해도 throw 하지 않고 error 필드로 반환.
+export async function recognizeImage(imageBase64: string | null): Promise<RecognitionResult> {
+  if (!imageBase64) return { candidates: [], source: 'vlm', error: 'NO_IMAGE' };
+  if (!hasApiBase()) return { candidates: [], source: 'vlm', error: 'NO_KEY' };
+  try {
+    const res = await fetch(`${API_BASE}/scan_base64`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ image_base64: imageBase64 }),
+    });
+    if (!res.ok) return { candidates: [], source: 'vlm', error: 'HTTP_' + res.status };
+    const payload = (await res.json()) as { extraction?: BackExtraction; result?: BackResult };
+    return toRecognition(payload.extraction ?? {}, payload.result ?? {}, 'vlm');
+  } catch (e) {
+    return { candidates: [], source: 'vlm', error: (e as Error).message || 'NET_FAIL' };
+  }
+}
+
+// 수동 검색 — 사용자가 이름을 입력. 백엔드 /lookup으로 조회(국가 무관, 전역 매칭).
+export async function recognizeText(text: string, iso: string | null): Promise<RecognitionResult> {
+  if (!text.trim()) return { candidates: [], iso, source: 'manual' };
+  if (!hasApiBase()) return { candidates: [], iso, source: 'manual', error: 'NO_KEY' };
+  try {
+    const res = await fetch(`${API_BASE}/lookup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ producer: text.trim() }),
+    });
+    if (!res.ok) return { candidates: [], iso, source: 'manual', error: 'HTTP_' + res.status };
+    const result = (await res.json()) as BackResult;
+    const mapped = toRecognition({}, result, 'manual');
+    return { ...mapped, iso: mapped.iso ?? iso }; // 백엔드가 국가를 못 주면 기존 iso 유지
+  } catch (e) {
+    return { candidates: [], iso, source: 'manual', error: (e as Error).message || 'NET_FAIL' };
+  }
+}
+
+// "웹에서 찾기" — 읽은 라벨 전체를 /lookup에 보내 재조회. 로컬 미스면 백엔드가 웹 검색 폴백을
+// 자동 실행(enricher 켜져 있을 때)해 데이터셋에 없는 술도 찾아 ENRICHED로 돌려준다.
+export async function recognizeExtract(extract: VlmExtract | undefined | null): Promise<RecognitionResult> {
+  if (!hasApiBase()) return { candidates: [], source: 'manual', error: 'NO_KEY' };
+  const e = extract || ({} as VlmExtract);
+  const body = {
+    producer: e.brand ?? undefined,
+    expression: e.name ?? undefined,
+    category: e.category ?? undefined,
+    country: e.country ?? undefined,
+    abv: typeof e.abv === 'number' ? e.abv : undefined,
+  };
+  try {
+    const res = await fetch(`${API_BASE}/lookup`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    if (!res.ok) return { candidates: [], source: 'manual', error: 'HTTP_' + res.status };
+    const result = (await res.json()) as BackResult;
+    return toRecognition(e as BackExtraction, result, 'manual');
+  } catch (err) {
+    return { candidates: [], source: 'manual', error: (err as Error).message || 'NET_FAIL' };
+  }
+}

@@ -1,0 +1,240 @@
+// 바틀 상세 — 풀스크린 push (z 최상) · dc.html data-screen-label="바틀 상세" 439–521행 사양
+import React, { useEffect, useRef } from 'react';
+import { Animated, Easing, Pressable, ScrollView, View } from 'react-native';
+import Svg, { Polygon, Text as SvgText } from 'react-native-svg';
+import { BU, Bottle } from '../data/bottles';
+import { countryEn, regionEn } from '../data/dogam';
+import { useBU, isDrunk } from '../state/store';
+import { C, font, ink } from '../theme/tokens';
+import { T, Tag, Btn } from '../components/ui';
+
+// 섹션 오버라인 — 10px · letter-spacing .11em · uppercase · 55% 잉크 (상세 화면 로컬 규격)
+function SectionLabel({ children, top }: { children: string; top: number }) {
+  return (
+    <T style={{ marginTop: top, fontSize: 10, letterSpacing: 10 * 0.11, textTransform: 'uppercase', color: ink(55) }}>
+      {children}
+    </T>
+  );
+}
+
+// 육각 레이더 데이터 폴리곤 points — 각도 -90+60i°, r = val/5*80, 중심 (110, 95)
+function radarPts(v: number[]): string {
+  return v
+    .map((val, i) => {
+      const a = ((-90 + 60 * i) * Math.PI) / 180;
+      const r = (val / 5) * 80;
+      return (110 + r * Math.cos(a)).toFixed(1) + ',' + (95 + r * Math.sin(a)).toFixed(1);
+    })
+    .join(' ');
+}
+
+// 10px 원형 스와치
+function Swatch({ color }: { color: string }) {
+  return <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: color, flexShrink: 0 }} />;
+}
+
+export default function DetailScreen() {
+  const { st, set } = useBU();
+  // seed → 시음한 데이터셋 레코드 → (미시음이면) 도감 시트에서 넘어온 바틀 순으로 해석
+  const d = BU.resolve(st.detailId)
+    || (st.detailBottle && st.detailBottle.id === st.detailId
+      ? BU.dogamToBottle(st.detailBottle, st.detailBottle.iso)
+      : undefined);
+  // 미시음 도감 바틀 → 이름·소개 마스킹(리스트의 ??? 잠금 규칙과 일관)
+  const masked = !!d && d.src === 'dataset' && !isDrunk(st.detailId);
+
+  // 등장 bu-rise — translateY 16→0 + opacity 0→1, .3s cubic-bezier(.2,.7,.2,1)
+  const rise = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(rise, {
+      toValue: 1,
+      duration: 300,
+      easing: Easing.bezier(0.2, 0.7, 0.2, 1),
+      useNativeDriver: true,
+    }).start();
+  }, [rise]);
+
+  // 이웃 탭으로 화면 교체 시 스크롤 상단 복귀
+  const scrollRef = useRef<ScrollView>(null);
+  const prevId = useRef(st.detailId);
+  useEffect(() => {
+    if (prevId.current !== st.detailId) {
+      prevId.current = st.detailId;
+      scrollRef.current?.scrollTo({ y: 0, animated: false });
+    }
+  }, [st.detailId]);
+
+  const close = () => set({ page: null });
+
+  if (!d) {
+    return (
+      <View style={{ flex: 1, backgroundColor: C.bg, paddingTop: 58, paddingHorizontal: 22 }}>
+        <Btn kind="ghost" label="← Close" onPress={close} style={{ alignSelf: 'flex-start', marginLeft: -5 }} />
+      </View>
+    );
+  }
+
+  const hero = d.hero;
+  // 육각 레이더 값 — 데이터셋 바틀은 d.radar(정량 데이터셋), 시드는 hero.radar. 미시음은 숨김.
+  const radar = masked ? null : (d.radar && d.radar.length === 6 ? d.radar : hero?.radar || null);
+  const neighbors = BU.near(d.id, 3).map((n) => ({ ...n, b: BU.get(n.id) as Bottle }));
+
+  return (
+    <Animated.View
+      style={{
+        flex: 1,
+        backgroundColor: C.bg,
+        opacity: rise,
+        transform: [{ translateY: rise.interpolate({ inputRange: [0, 1], outputRange: [16, 0] }) }],
+      }}
+    >
+      <ScrollView
+        ref={scrollRef}
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingTop: 58, paddingHorizontal: 22, paddingBottom: 46 }}
+        showsVerticalScrollIndicator={false}
+      >
+        <Btn kind="ghost" label="← Close" onPress={close} style={{ alignSelf: 'flex-start', marginLeft: -5 }} />
+
+        {/* 스와치 + 서브 + 시음 상태 */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14 }}>
+          <Swatch color={BU.cats[d.cat].color} />
+          <T style={{ fontSize: 11, color: ink(55) }}>{masked ? BU.cats[d.cat].ko : d.subKo}</T>
+          {d.src === 'dataset' && (
+            <Tag kind={masked ? 'neutral' : 'accent'} style={{ paddingVertical: 2 }}>{masked ? 'Untasted' : 'Tasted'}</Tag>
+          )}
+        </View>
+
+        {/* 이름 / 부제(제목과 다를 때만) · 도수 */}
+        <T sb style={{ fontSize: 25, lineHeight: 25 * 1.15, marginTop: 8, marginBottom: 4 }}>{masked ? '???' : d.ko}</T>
+        <T style={{ fontSize: 11.5, color: ink(55) }}>{[masked || d.en === d.ko ? '' : d.en, d.abv ? d.abv + '% vol' : ''].filter(Boolean).join(' · ')}</T>
+
+        {/* 원산지 (데이터셋 바틀 — CSV 원산지_국가·지역, 영어 표준 표기) */}
+        {d.src === 'dataset' && d.country && (
+          <View style={{ marginTop: 14 }}>
+            <SectionLabel top={0}>Origin</SectionLabel>
+            <T style={{ fontSize: 13, marginTop: 5, color: ink(82) }}>
+              {[countryEn(d.country), regionEn(d.region)].filter(Boolean).join(' · ')}
+            </T>
+          </View>
+        )}
+
+        {/* 미시음 안내 — 스캔 등록으로 잠금 해제 */}
+        {masked && (
+          <T style={{ fontSize: 12, color: ink(55), marginTop: 16, lineHeight: 18 }}>
+            Untasted — scan the label to register and reveal its name and story.
+          </T>
+        )}
+
+        {/* hero 본문 */}
+        {!!hero && (
+          <T style={{ fontSize: 13, lineHeight: 13 * 1.65, marginTop: 16, color: ink(82) }}>{hero.body}</T>
+        )}
+
+        {/* 소개 · 출처 (데이터셋 바틀 — CSV 설명/출처) · 미시음은 마스킹.
+            영어 표준 — 한국어 설명(데이터셋 일부 소스)은 표시하지 않음 */}
+        {d.src === 'dataset' && !masked && !!d.desc && !/[가-힣]/.test(d.desc) && (
+          <>
+            <SectionLabel top={22}>About</SectionLabel>
+            <T style={{ fontSize: 13, lineHeight: 13 * 1.65, marginTop: 8, color: ink(82) }}>{d.desc}</T>
+          </>
+        )}
+        {d.src === 'dataset' && !masked && !!d.source && (
+          <T style={{ fontSize: 10, letterSpacing: 10 * 0.04, color: ink(45), marginTop: 14 }}>{'Source · ' + d.source}</T>
+        )}
+
+        {/* 향미 프로필 (육각 레이더) — 시드(hero) 또는 데이터셋(정량 데이터) */}
+        {radar && (
+        <>
+        <SectionLabel top={26}>Flavor profile</SectionLabel>
+          <View style={{ marginTop: 6 }}>
+            <Svg width={220} height={198} viewBox="0 0 220 198">
+              {/* 3단 육각 그리드 */}
+              <Polygon
+                points="110,15 179.3,55 179.3,135 110,175 40.7,135 40.7,55"
+                fill="none" stroke={C.neutral300} strokeWidth={1}
+              />
+              <Polygon
+                points="110,41.7 156.2,68.3 156.2,121.7 110,148.3 63.8,121.7 63.8,68.3"
+                fill="none" stroke={C.neutral200} strokeWidth={1}
+              />
+              <Polygon
+                points="110,68.3 133.1,81.7 133.1,108.3 110,121.7 86.9,108.3 86.9,81.7"
+                fill="none" stroke={C.neutral200} strokeWidth={1}
+              />
+              {/* 데이터 폴리곤 — 시안 18% 채움 + 1.5 스트로크 */}
+              <Polygon points={radarPts(radar)} fill="rgba(0,136,176,0.18)" stroke={C.accent} strokeWidth={1.5} />
+              {/* 축 라벨 */}
+              <SvgText x={110} y={9} textAnchor="middle" fontSize={10} fill={C.neutral600} fontFamily={font.regular}>Fruit</SvgText>
+              <SvgText x={186} y={53} textAnchor="start" fontSize={10} fill={C.neutral600} fontFamily={font.regular}>Floral</SvgText>
+              <SvgText x={186} y={143} textAnchor="start" fontSize={10} fill={C.neutral600} fontFamily={font.regular}>Oak</SvgText>
+              <SvgText x={110} y={192} textAnchor="middle" fontSize={10} fill={C.neutral600} fontFamily={font.regular}>Spice</SvgText>
+              <SvgText x={34} y={143} textAnchor="end" fontSize={10} fill={C.neutral600} fontFamily={font.regular}>Smoke</SvgText>
+              <SvgText x={34} y={53} textAnchor="end" fontSize={10} fill={C.neutral600} fontFamily={font.regular}>Sweet</SvgText>
+            </Svg>
+          </View>
+        </>
+        )}
+
+        {/* 향미 노트 태그 — 노트 보유 시(주로 시드) */}
+        {d.notes.length > 0 && (
+          <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', marginTop: 10 }}>
+            {d.notes.map((n) => (
+              <Tag key={n} kind="neutral">{n}</Tag>
+            ))}
+          </View>
+        )}
+
+        {/* 향미 이웃 — 시드 바틀만 관계 계산(데이터셋 바틀은 이웃 없음) */}
+        {neighbors.length > 0 && (
+        <>
+        <SectionLabel top={28}>Flavor neighbors — nearest in the universe</SectionLabel>
+        <View style={{ marginTop: 4 }}>
+          {neighbors.map(({ b, dist, cross }) => (
+            <Pressable
+              key={b.id}
+              onPress={() => set({ detailId: b.id })}
+              style={({ pressed }) => [
+                {
+                  flexDirection: 'row', alignItems: 'center', gap: 10,
+                  paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: ink(8),
+                },
+                pressed && { opacity: 0.55 },
+              ]}
+            >
+              <Swatch color={BU.cats[b.cat].color} />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <T sb style={{ fontSize: 13.5 }}>{b.ko}</T>
+                <T style={{ fontSize: 10.5, color: ink(55) }}>{b.subKo}</T>
+              </View>
+              {cross && (
+                <Tag kind="accent2" style={{ flexShrink: 0 }}>
+                  <T sb style={{ fontSize: 10, letterSpacing: 0.3, color: C.accent2_800 }}>Cross-category</T>
+                </Tag>
+              )}
+              <T style={{ fontSize: 11, color: ink(55), flexShrink: 0 }}>{'d ' + dist.toFixed(2)}</T>
+            </Pressable>
+          ))}
+        </View>
+        </>
+        )}
+
+        {/* 하단 액션 — 시음: 지구본에서 원산지 위치 보기 / 미시음: 스캐너로 등록 유도 */}
+        <View style={{ marginTop: 24 }}>
+          {masked ? (
+            <Btn kind="primary" label="Register with scanner" block onPress={() => set({ page: null, tab: 'scan' })} />
+          ) : (
+            <Btn
+              kind="primary"
+              label="View on the globe"
+              block
+              // 지구본은 원산지 국가 도감시트가 하단에 뜨므로 선택 카드(sel)를 비워 겹침 방지.
+              // 바틀 강조는 focus(지도 마커) + 도감시트 내 '시음' 표기로 충분.
+              onPress={() => set({ page: null, tab: 'universe', uniMode: 'globe', focus: st.detailId, sel: null })}
+            />
+          )}
+        </View>
+      </ScrollView>
+    </Animated.View>
+  );
+}

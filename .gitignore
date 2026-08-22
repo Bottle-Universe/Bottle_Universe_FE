@@ -1,0 +1,60 @@
+# Learn more https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files
+
+# dependencies
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Native
+.kotlin/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# Metro
+.metro-health-check*
+
+# debug
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# macOS
+.DS_Store
+*.pem
+
+# local env files
+.env
+.env*.local
+
+# typescript
+*.tsbuildinfo
+
+# probe/QC 산출물 (헤드리스 스크린샷·로그 — 로컬 진단용)
+probe*-out/
+
+# generated native folders
+/ios
+/android
+
+# ── backend (Python / FastAPI) ──────────────────────────────────────────
+backend/.venv/
+backend/venv/
+backend/**/__pycache__/
+backend/*.egg-info/
+backend/build/
+backend/dist/
+# 런타임 산출물(웹서치 폴백 캐시)
+backend/cache_bronze.csv
+# 통합 데이터셋(100MB+) 및 backend 루트의 모든 CSV — 저장소 제외, 로컬에만
+backend/*.csv
+# 학습된 향미 좌표계(UMAP) 산출물 — 잡다한 pkl은 무시하되, 공유용 좌표계는 커밋 허용
+backend/*.pkl
+!backend/flavor_embedder.pkl

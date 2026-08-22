@@ -1,0 +1,143 @@
+# Bottle Universe 🥃🌌
+
+> 라벨을 스캔하면 AI가 술을 식별하고, 시음한 바틀이 **3D 향미 우주**와 **원산지 지구본**으로 시각화되는 주류 탐험 앱.
+
+주류(위스키·와인·맥주·사케)를 카메라로 스캔하면 백엔드의 비전 모델(Claude Vision)이 라벨을 읽어 **17만 종 데이터셋**에서 바틀을 식별합니다. 시음한 바틀은 향미 벡터를 3D로 투영한 **향미 우주**(별자리)와 실제 원산지 좌표에 찍히는 **지구본 도감** 두 방식으로 기록·탐험됩니다. 도전과제·배지, 계정·취향 프로필을 포함한 4탭 모바일 앱입니다.
+
+Expo(React Native) 기반이며 iOS·Android·웹에서 동작합니다.
+
+---
+
+## ✨ 주요 기능
+
+| 기능 | 설명 |
+|---|---|
+| **라벨 스캐너** | 카메라/사진 → 백엔드 비전 모델이 브랜드·제품명·주종·원산지·도수 추출 → 데이터셋 후보 매칭 → 사용자 확인 후 등록 |
+| **향미 우주 (별자리)** | 시음한 바틀을 향미 임베딩 좌표로 3D 투영. 별을 탭해 상세 확인, 가까운 향미 이웃 연결 |
+| **원산지 지구본 (도감)** | 4096×2048 지도 텍스처의 3D 구. 국가를 탭하면 그 나라 컬렉션 열람. 시음할수록 국가가 흰색→초록으로. 미시음은 `???` 마스킹 |
+| **도전과제** | 실제 시음 기록에서 파생되는 일일/전체 과제·배지 |
+| **계정·취향 프로필** | 대표 주종·향미 계열·평균 도수·시음 국가 통계 (로컬 저장, 백엔드 교체 가능) |
+
+첫 접속 시에는 시음 기록이 비어 있어 **별자리는 텅 비고, 지구본은 국가별 `???` 상태**에서 시작합니다.
+
+---
+
+## 🛠 기술 스택
+
+- **Expo SDK 57** / React Native 0.86 / TypeScript (strict)
+- **3D**: `expo-gl` + `expo-three` + `three@0.166` — 소프트웨어 래스터라이저로 DOM 캔버스 없이 지도 텍스처 생성, point-in-polygon 국가 픽킹
+- **카메라**: `expo-camera` · **이미지**: `expo-image-picker`
+- **AI 인식**: 백엔드 **Claude Vision** (구조화 라벨 추출)
+- **지도**: world-atlas `countries-50m` (오프라인 번들) + `topojson-client`
+- **저장**: `@react-native-async-storage/async-storage` (추상화 계층으로 백엔드 교체 가능)
+- **디자인**: Broadsheet 시스템(종이·잉크·CMYK), 전면 **Source Serif 4** 세리프
+
+---
+
+## 🚀 빠른 시작
+
+라벨 인식은 **`backend/`의 Python 서버**가 수행하고, 프론트(Expo)는 그 API를 호출합니다. **터미널 2개를 동시에** 띄워 둡니다(백엔드가 떠 있어야 앱이 인식 요청을 보냅니다).
+
+### 사전 준비 (한 번만)
+
+- **Node.js LTS** — `node -v`가 안 되면 [nodejs.org](https://nodejs.org)의 LTS 설치(또는 `brew install node`). `npm`이 같이 깔립니다.
+- **Python 3.9+** — macOS 기본 `python3` 사용. `python3 --version`으로 확인.
+
+### 터미널 ① — 백엔드 (인식 서버)
+
+```bash
+# 최초 1회: 가상환경 생성 + 의존성 설치
+cd backend
+./setup.sh                    # 권한 오류면: bash setup.sh
+
+# 매번 실행
+source .venv/bin/activate                    # 프롬프트에 (.venv) 표시
+export ANTHROPIC_API_KEY=sk-ant-...          # 사진 자동 인식용 (없으면 이름검색만)
+uvicorn bottleuniverse.api:app --host 0.0.0.0 --port 8000
+#   → http://localhost:8000/health  (인덱스 빌드 ~16초 뒤 "status":"ok")
+```
+
+### 터미널 ② — 프론트 (Expo 앱)
+
+```bash
+# 최초 1회: 의존성 설치
+cd /경로/Bottle_Universe
+rm -rf node_modules           # 이전에 꼬인 설치가 있다면 정리
+npm install
+cp .env.example .env          # EXPO_PUBLIC_API_URL=http://localhost:8000 확인
+
+# 매번 실행
+npx expo start --web --clear  # 브라우저 미리보기 (가장 빠름)
+npx expo start --clear        # QR을 Expo Go(실기기)로 스캔
+```
+
+> **실기기(Expo Go)로 볼 때**는 `.env`의 `EXPO_PUBLIC_API_URL`을 `localhost`가 아니라 개발 PC의 **LAN IP**(예: `http://192.168.0.10:8000`)로 바꿔야 폰이 백엔드에 닿습니다. 웹 미리보기(`--web`)는 `localhost` 그대로면 됩니다.
+
+### 동작 확인 & 폴백
+
+- 백엔드 준비 여부: `curl -s http://localhost:8000/health` → `"extractor":"vision-llm"`이면 사진 인식 준비 완료. `"stub"`이면 `ANTHROPIC_API_KEY`가 안 걸린 것(사진 인식 비활성, 이름 검색만 동작).
+- **백엔드가 없어도** 앱은 뜹니다 — 자동 인식 대신 **이름으로 검색해 등록**하는 폴백으로 전환됩니다(사진과 무관하게 아무거나 자동 등록되지 않습니다).
+- **데이터셋**: `backend/주류_통합_데이터셋.csv`(113MB)는 용량 때문에 저장소에서 제외됩니다(gitignore). 백엔드를 돌리려면 이 CSV를 `backend/`에 두세요 — 없으면 인덱스가 비어 조회가 MISS만 반환합니다.
+
+> 🔑 **API 키는 절대 채팅·커밋에 노출하지 마세요.** 터미널의 `export`로만 다루고, 노출되면 [console.anthropic.com](https://console.anthropic.com)에서 즉시 폐기(Revoke) 후 재발급하세요.
+
+---
+
+## 🔐 보안 (반드시 확인)
+
+- **API 키는 절대 커밋하지 마세요.** 키는 `.env`(gitignore됨)에만 두며, 저장소에는 값이 비어 있는 `.env.example`만 포함됩니다.
+- **인식 키(`ANTHROPIC_API_KEY`)는 `backend/`에만 둡니다.** 프론트는 백엔드 API만 호출하므로 클라이언트 번들에 인식 키가 실리지 않습니다. 프론트의 `EXPO_PUBLIC_API_URL`은 백엔드 주소일 뿐입니다(비밀 아님). 백엔드 교체·프록시화 지점은 `src/scan/recognizer.ts`(클라이언트) ↔ `backend/bottleuniverse/api.py`(서버) 한 쌍입니다.
+- 저장소에는 개인키·인증서·토큰이 포함되지 않습니다(`.gitignore`가 `*.key/*.p8/*.p12/*.jks/*.pem/.env`를 차단).
+
+---
+
+## 📁 프로젝트 구조
+
+```
+src/                       프론트엔드 (Expo / React Native / TypeScript)
+  data/         데이터 계층 — 시드 바틀, 시음 레코드, 도감 로더, 저장 추상화(storage/db)
+  scan/         스캔 인식 클라이언트 — recognizer(백엔드 API 호출 + 응답→내부 타입 매핑)
+  three/        3D 엔진 — UniverseEngine(코어) · UniverseView(GL+터치) · textures(지도 래스터라이저)
+  screens/      화면 — Scanner · Universe · Quests · Account · Detail · ScanResult · DogamSheet
+  components/   공용 UI · 커스텀 탭바 · 아이콘(SVG)
+  state/        전역 스토어(store.tsx) · 이벤트 버스(lib/events)
+  theme/        Broadsheet 디자인 토큰
+assets/
+  countries-50m.json     세계 지도(topojson)
+  dogam/index.json       국가별 도감 요약(번들 즉시)
+  dogam/shards/*.dogam   국가별 바틀 목록(지연 로드)
+scripts/build-dogam.js   원본 CSV → 도감 샤드 전처리기
+
+backend/                   백엔드 (Python / FastAPI) — 라벨 인식 서버
+  bottleuniverse/
+    extractor.py  ① 라벨 인식(Claude Vision) + StubExtractor
+    normalize.py  ② 다국어 토큰화·별칭/오탈자 정규화
+    matcher.py    ③④ 역색인 후보생성 + 하이브리드 스코어 + 리랭크
+    pipeline.py   LookupService — 판정(HIT/AMBIGUOUS/…)·웹폴백·캐시 축적
+    api.py        HTTP API — /health /lookup /scan /scan_base64
+    __main__.py   CLI(데모/단건 조회)
+  samples/                라벨 이미지 샘플
+  tools/                  make_labels.py · bottle_match.py
+  pyproject.toml · requirements.txt · setup.sh
+  주류_통합_데이터셋.csv    통합 데이터셋(113MB, gitignore — 로컬에만)
+
+docs/개발계획서.md         개발 계획서
+```
+
+---
+
+## 📊 데이터셋
+
+- **17만+ 종**(89개국)의 실제 주류 데이터를 국가별 `.dogam` 샤드로 전처리해 번들합니다.
+- 런타임에 통짜 파싱이 불가하므로 빌드 시 `scripts/build-dogam.js`가 원본 CSV → 국가별 샤드 + 요약 인덱스 + 정적 require 맵을 생성합니다.
+- 원본 CSV(100MB+)는 용량 때문에 저장소에서 제외되며, **전처리된 샤드가 포함되어 앱은 그대로 실행**됩니다. 데이터셋을 갱신하려면 CSV를 상위 폴더에 두고 `node scripts/build-dogam.js`를 실행하세요.
+
+---
+
+## 📄 문서
+
+- [개발계획서](docs/개발계획서.md) — 배경·아키텍처·로드맵 상세
+
+---
+
+*시세·감정 수치는 데모용 모의 데이터이며 실제 가치를 나타내지 않습니다.*

@@ -1,0 +1,50 @@
+// db.ts — 계정·시음기록·도전과제 저장소 (storage 추상화 위에 구축).
+// 계정 정보 + 시음 기록을 계정별 키로 분리 저장. 도전과제 진행은 시음 기록에서 파생(별도 저장 없음).
+import { storage } from './storage';
+import { TastedRecord } from './bottles';
+
+export interface Profile { name: string; email?: string; joined: number; ghost?: boolean }
+
+const PROFILE_KEY = 'bu:profile';
+const tastedKey = (accountId: string) => `bu:tasted:${accountId}`;
+
+// 계정 식별자 — 이메일 우선, 없으면 이름, 고스트는 'ghost'
+export function accountId(p: Profile | null): string {
+  if (!p) return 'anon';
+  if (p.ghost) return 'ghost';
+  return (p.email && p.email.trim()) || p.name.trim() || 'anon';
+}
+
+export const db = {
+  async getProfile(): Promise<Profile | null> {
+    try { const raw = await storage.getItem(PROFILE_KEY); return raw ? (JSON.parse(raw) as Profile) : null; } catch { return null; }
+  },
+  async setProfile(p: Profile): Promise<void> {
+    try { await storage.setItem(PROFILE_KEY, JSON.stringify(p)); } catch { /* noop */ }
+  },
+  async clearProfile(): Promise<void> {
+    try { await storage.removeItem(PROFILE_KEY); } catch { /* noop */ }
+  },
+
+  // 시음 기록 (계정별 레코드 목록) — 시드/데이터셋 바틀 공통
+  async getTasted(id: string): Promise<TastedRecord[]> {
+    try {
+      const raw = await storage.getItem(tastedKey(id));
+      const a = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(a)) return [];
+      // 구버전(문자열 id 배열) 방어적 파싱
+      return a.map((x: unknown) => (typeof x === 'string'
+        ? { id: x, iso: null, cat: 'whisky', cl: 'light', abv: null, n: x } as TastedRecord
+        : (x as TastedRecord))).filter((r) => r && r.id);
+    } catch { return []; }
+  },
+  async setTasted(id: string, recs: TastedRecord[]): Promise<void> {
+    try { await storage.setItem(tastedKey(id), JSON.stringify(recs)); } catch { /* noop */ }
+  },
+  async addTasted(id: string, rec: TastedRecord): Promise<TastedRecord[]> {
+    const cur = await this.getTasted(id);
+    if (!cur.some((r) => r.id === rec.id)) cur.push(rec);
+    await this.setTasted(id, cur);
+    return cur;
+  },
+};

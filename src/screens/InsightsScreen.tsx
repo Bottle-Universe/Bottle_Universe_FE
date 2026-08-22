@@ -1,0 +1,201 @@
+// InsightsScreen — 관리자·분석가 인사이트 콘솔 (인앱, 로컬 이벤트 집계).
+// 요구명세 A1(커버리지)·A3(믹스)·A4(퍼널)·A5(경로/신뢰도)의 MVP 슬라이스.
+// 집계 뷰만 표시(개인 식별 없음) — 실 백엔드 집계·k-익명·RBAC는 Phase 2.
+import React, { useCallback, useEffect, useState } from 'react';
+import { ScrollView, View } from 'react-native';
+import { readEvents, seedSampleEvents, clearEvents, AnalyticsEvent } from '../analytics/events';
+import { computeInsights, Insights, MixItem, FunnelStep } from '../analytics/insights';
+import { useBU } from '../state/store';
+import { C, ink, radius } from '../theme/tokens';
+import { Btn, NewsRule, Overline, T } from '../components/ui';
+
+const pctS = (x: number) => Math.round(x * 100) + '%';
+
+// KPI 스탯 타일 — 헤드라인 숫자 (색이 아니라 큰 세리프 숫자로 크기=강조)
+function Kpi({ value, label, accent }: { value: string; label: string; accent?: boolean }) {
+  return (
+    <View style={{ flex: 1 }}>
+      <T sb style={{ fontSize: 25, lineHeight: 28, color: accent ? C.accent : C.text }}>{value}</T>
+      <T style={{ fontSize: 10, color: ink(55), marginTop: 3 }}>{label}</T>
+    </View>
+  );
+}
+
+// 가로 막대 — 라벨(좌) · 트랙+채움(색) · 값(우). 얇은 마크 + 4px 라운드 엔드.
+function BarRow({ label, value, max, color, sub }: { label: string; value: number; max: number; color: string; sub?: string }) {
+  const w = max > 0 ? Math.max(2, (value / max) * 100) : 0;
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8 }}>
+      <T style={{ fontSize: 11.5, color: C.text, width: 88 }} numberOfLines={1}>{label}</T>
+      <View style={{ flex: 1, height: 12, backgroundColor: ink(6), borderRadius: 3, overflow: 'hidden' }}>
+        <View style={{ width: `${w}%`, height: '100%', backgroundColor: color, borderRadius: 3 }} />
+      </View>
+      <T sb style={{ fontSize: 11.5, color: ink(75), width: sub ? 62 : 34, textAlign: 'right' }}>
+        {value.toLocaleString('en-US')}{sub ? ' · ' + sub : ''}
+      </T>
+    </View>
+  );
+}
+
+// 퍼널 — 단계별 감소 막대 + 직전 대비 전환율
+function Funnel({ steps }: { steps: FunnelStep[] }) {
+  const max = steps[0]?.count || 1;
+  return (
+    <View style={{ marginTop: 6 }}>
+      {steps.map((s, i) => {
+        const w = max > 0 ? Math.max(3, (s.count / max) * 100) : 0;
+        return (
+          <View key={s.key} style={{ marginTop: i ? 10 : 4 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8 }}>
+              <T sb style={{ fontSize: 12.5, color: C.text }}>{s.label}</T>
+              <T sb style={{ fontSize: 13, color: C.text }}>{s.count.toLocaleString('en-US')}</T>
+              {i > 0 && <T style={{ fontSize: 10.5, color: C.accent700 }}>{'conv. ' + pctS(s.pct)}</T>}
+            </View>
+            <View style={{ height: 14, backgroundColor: ink(6), borderRadius: 3, overflow: 'hidden', marginTop: 4 }}>
+              <View style={{ width: `${w}%`, height: '100%', backgroundColor: C.accent, borderRadius: 3, opacity: 1 - i * 0.22 }} />
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+// 커버리지 미터 — N / total 진행 막대
+function Meter({ label, value, total, color }: { label: string; value: number; total: number; color: string }) {
+  const w = total > 0 ? Math.min(100, (value / total) * 100) : 0;
+  return (
+    <View style={{ marginTop: 10 }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' }}>
+        <T style={{ fontSize: 11.5, color: C.text }}>{label}</T>
+        <T sb style={{ fontSize: 12, color: ink(78) }}>{value} <T style={{ fontSize: 10.5, color: ink(45) }}>/ {total} · {Math.round(w)}%</T></T>
+      </View>
+      <View style={{ height: 8, backgroundColor: ink(6), borderRadius: 3, overflow: 'hidden', marginTop: 5 }}>
+        <View style={{ width: `${w}%`, height: '100%', backgroundColor: color, borderRadius: 3 }} />
+      </View>
+    </View>
+  );
+}
+
+// 일별 활동 — 14일 세로 막대 (변화 추이)
+function Activity({ data }: { data: { key: string; label: string; count: number }[] }) {
+  const max = Math.max(1, ...data.map((d) => d.count));
+  return (
+    <View style={{ marginTop: 10 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 3, height: 64 }}>
+        {data.map((d) => (
+          <View key={d.key} style={{ flex: 1, alignItems: 'center', justifyContent: 'flex-end', height: '100%' }}>
+            <View style={{ width: '100%', height: `${(d.count / max) * 100}%`, minHeight: d.count ? 3 : 0, backgroundColor: C.accent, borderTopLeftRadius: 2, borderTopRightRadius: 2 }} />
+          </View>
+        ))}
+      </View>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 }}>
+        <T style={{ fontSize: 9, color: ink(45) }}>{data[0]?.label}</T>
+        <T style={{ fontSize: 9, color: ink(45) }}>Today</T>
+      </View>
+    </View>
+  );
+}
+
+function Section({ label }: { label: string }) {
+  return <View style={{ marginTop: 24 }}><NewsRule left={label} /></View>;
+}
+
+export default function InsightsScreen() {
+  const { set } = useBU();
+  const [ev, setEv] = useState<AnalyticsEvent[] | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(() => { readEvents().then(setEv); }, []);
+  useEffect(() => { load(); }, [load]);
+
+  const ins: Insights | null = ev ? computeInsights(ev) : null;
+  const empty = !!ins && ins.totalEvents === 0;
+
+  const doSeed = async () => { setBusy(true); await seedSampleEvents(); load(); setBusy(false); };
+  const doClear = async () => { setBusy(true); await clearEvents(); load(); setBusy(false); };
+
+  const catMax = ins ? Math.max(1, ...ins.catMix.map((m) => m.count)) : 1;
+  const ctryMax = ins ? Math.max(1, ...ins.countryTop.map((m) => m.count)) : 1;
+  const clMax = ins ? Math.max(1, ...ins.clusterMix.map((m) => m.count)) : 1;
+  const pathTotal = ins ? ins.path.vlm + ins.path.manual : 0;
+
+  return (
+    <View style={{ flex: 1, backgroundColor: C.bg }}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingTop: 58, paddingHorizontal: 22, paddingBottom: 48 }} showsVerticalScrollIndicator={false}>
+        <Btn kind="ghost" label="← Close" onPress={() => set({ page: null })} style={{ alignSelf: 'flex-start', marginLeft: -5 }} />
+        <Overline>Bottle Universe · Admin console</Overline>
+        <T sb style={{ fontSize: 24, letterSpacing: -0.4, marginTop: 4, marginBottom: 3 }}>Insights console</T>
+        <T style={{ fontSize: 11, color: ink(55), lineHeight: 16 }}>
+          {ins ? `Aggregate view · no personal identification (k-anonymous) · ${ins.totalEvents.toLocaleString('en-US')} local events` : 'Loading…'}
+        </T>
+
+        {empty && (
+          <View style={{ marginTop: 20, borderWidth: 1, borderColor: C.neutral200, borderRadius: radius, padding: 16, backgroundColor: C.card }}>
+            <T sb style={{ fontSize: 13 }}>No events to aggregate yet</T>
+            <T style={{ fontSize: 11, color: ink(55), marginTop: 6, lineHeight: 17 }}>
+              Scanning, registering, and viewing details build up events. Generate sample events to preview the console.
+            </T>
+            <Btn kind="primary" label={busy ? 'Generating…' : 'Generate sample events'} onPress={doSeed} disabled={busy} style={{ marginTop: 12, alignSelf: 'flex-start' }} textStyle={{ fontSize: 12.5 }} />
+          </View>
+        )}
+
+        {ins && !empty && (
+          <>
+            {/* KPI */}
+            <View style={{ flexDirection: 'row', gap: 12, marginTop: 22 }}>
+              <Kpi value={ins.kpis.scans.toLocaleString('en-US')} label="Total scans" />
+              <Kpi value={pctS(ins.kpis.recognizeRate)} label="Recognition rate" accent />
+              <Kpi value={ins.kpis.registers.toLocaleString('en-US')} label="Registered" />
+              <Kpi value={ins.kpis.countries.toLocaleString('en-US')} label="Countries" />
+            </View>
+
+            <Section label="Recognition funnel (A4) — scan → recognize → register" />
+            <Funnel steps={ins.funnel} />
+
+            <Section label="Category mix (A3) — by registration" />
+            {ins.catMix.length ? ins.catMix.map((m: MixItem) => (
+              <BarRow key={m.key} label={m.label} value={m.count} max={catMax} color={m.color} />
+            )) : <T style={{ fontSize: 11, color: ink(45), marginTop: 8 }}>No registration data</T>}
+
+            <Section label="Recognition path · confidence (A5)" />
+            <View style={{ flexDirection: 'row', gap: 16, marginTop: 8 }}>
+              <Kpi value={pathTotal ? Math.round((ins.path.vlm / pathTotal) * 100) + '%' : '—'} label="VLM path" accent />
+              <Kpi value={pathTotal ? Math.round((ins.path.manual / pathTotal) * 100) + '%' : '—'} label="Manual search" />
+              <Kpi value={ins.path.avgConf ? ins.path.avgConf.toFixed(2) : '—'} label="Avg. confidence" />
+            </View>
+            <View style={{ marginTop: 6 }}>
+              <BarRow label="Recognized" value={ins.path.recognized} max={ins.path.recognized + ins.path.noMatch || 1} color={C.accent} />
+              <BarRow label="No match" value={ins.path.noMatch} max={ins.path.recognized + ins.path.noMatch || 1} color={C.accent2} />
+            </View>
+
+            <Section label="Top countries (A1/A3)" />
+            {ins.countryTop.length ? ins.countryTop.map((m) => (
+              <BarRow key={m.key} label={m.label} value={m.count} max={ctryMax} color={C.accent} />
+            )) : <T style={{ fontSize: 11, color: ink(45), marginTop: 8 }}>No data</T>}
+
+            <Section label="Flavor family mix (A3)" />
+            {ins.clusterMix.length ? ins.clusterMix.map((m) => (
+              <BarRow key={m.key} label={m.label} value={m.count} max={clMax} color={C.accent2} />
+            )) : <T style={{ fontSize: 11, color: ink(45), marginTop: 8 }}>No data</T>}
+
+            <Section label="Daily activity (last 14 days)" />
+            <Activity data={ins.activity} />
+
+            <Section label="Coverage (A1)" />
+            <Meter label="Countries" value={ins.coverage.countries} total={ins.coverage.countryTotal} color={C.green} />
+            <Meter label="Categories" value={ins.coverage.cats} total={ins.coverage.catTotal} color={C.accent} />
+
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 26 }}>
+              <Btn kind="ghost" label="Regenerate samples" onPress={doSeed} disabled={busy} textStyle={{ fontSize: 12 }} />
+              <Btn kind="ghost" label="Clear logs" onPress={doClear} disabled={busy} textStyle={{ fontSize: 12 }} />
+            </View>
+            <T style={{ fontSize: 9.5, color: ink(40), marginTop: 14, lineHeight: 15 }}>
+              Local event aggregation (MVP) · real backend daily aggregation, k-anonymity (k=10), RBAC, and audit logs land in Phase 2.
+            </T>
+          </>
+        )}
+      </ScrollView>
+    </View>
+  );
+}
