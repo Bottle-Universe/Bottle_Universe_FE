@@ -189,16 +189,32 @@ export default function UniverseScreen() {
   // renderVals와 동일한 파생 계산 (BU.list × BU.drunk — 매 렌더 계산, st.dataVersion으로 리렌더 전파)
   const pinSw = (b: Bottle) => (dark ? NEON[b.cat] : isDrunk(b.id) ? GINK[b.cat] : '#201e1d');
 
+  // 실제 시음한 전체 바틀(시드+데이터셋) — 별자리에 뜨는 것과 동일한 소스, 필터 카운터·onlyIds 모두 이 기준
+  const tastedList = BU.tastedList();
+
   const flt = st.flt;
-  const fltActive = !!flt.cl || flt.abvMin > 0 || flt.abvMax < 61;
-  const passes = (b: Bottle) => (!flt.cl || !!flt.cl[b.cl]) && b.abv >= flt.abvMin && b.abv <= flt.abvMax;
-  const passList = fltActive ? BU.list.filter(passes) : [];
-  const visCount = BU.list.filter((b) => st.cats[b.cat] && (!fltActive || passes(b))).length;
+  const abvNarrowed = flt.abvMin > 0 || flt.abvMax < 70;
+  const fltActive = !!flt.cl || abvNarrowed;
+  // ABV 미상(null)은 기본(전체) 범위일 땐 항상 통과시키되, 사용자가 실제로 ABV 슬라이더를 좁히면
+  // (예: min=0·max=0) "도수를 모르는 바틀"까지 우연히 통과하지 않도록 제외한다.
+  const passesAbv = (abv: number | null | undefined) =>
+    abv == null ? !abvNarrowed : abv >= flt.abvMin && abv <= flt.abvMax;
+  const passes = (b: Bottle) => (!flt.cl || !!flt.cl[b.cl]) && passesAbv(b.abv);
+  // "X / Y shown"은 시드 데모 카탈로그가 아니라 실제 시음한 바틀 기준 — 카테고리 칩 on + 필터 통과 개수
+  const visCount = tastedList.filter((r) => st.cats[r.cat] && (!fltActive || passes(r as unknown as Bottle))).length;
 
   const hiddenId: string | null = null; // 실제 스캔 도입으로 고정 데모 타겟 숨김 제거
   const catKeys = Object.keys(BU.cats) as Cat[];
   const catsCsv = catKeys.filter((c) => st.cats[c]).join(',');
-  const onlyIds = fltActive ? (passList.length ? passList.map((b) => b.id).join(',') : 'none') : '';
+  // 별자리에 실제로 뜨는 별은 시드(BU.list)뿐 아니라 시음한 데이터셋 바틀도 포함되므로,
+  // 필터 통과 id도 두 소스를 합쳐야 함 — 안 그러면 데이터셋만 시음한 경우 필터 켜자마자 별이 전부 사라짐.
+  const passIdSet = fltActive
+    ? new Set<string>([
+        ...BU.list.filter(passes).map((b) => b.id),
+        ...tastedList.filter((r) => passes(r as unknown as Bottle)).map((r) => r.id),
+      ])
+    : null;
+  const onlyIds = fltActive ? (passIdSet && passIdSet.size ? Array.from(passIdSet).join(',') : 'none') : '';
 
   // 우주(다크) = 밝은 스타라이트 텍스트 / 지구본(라이트 지도) = 진한 잉크 텍스트
   const inkC = dark ? C.text : '#1c2136';
@@ -206,7 +222,7 @@ export default function UniverseScreen() {
 
   const uniTitle = dark ? 'Flavor Universe' : 'Origin Globe';
   // 별자리 = 시음한 바틀 수, 지구본 = 도감 전체 데이터셋 수 (st.dataVersion으로 재계산)
-  const tastedCount = BU.tastedList().length;
+  const tastedCount = tastedList.length;
   const uniSub = dark
     ? `${tastedCount} tastings · flavor vectors in 3D (UMAP)`
     : `${dogamIndex.meta.total.toLocaleString('en-US')} bottles · projected on true origin`;
@@ -439,7 +455,7 @@ export default function UniverseScreen() {
           >
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <T sb style={{ fontSize: 14 }}>Filter</T>
-              <T style={{ fontSize: 10.5, color: ink(55), flex: 1 }}>{visCount + ' / ' + BU.list.length + ' shown'}</T>
+              <T style={{ fontSize: 10.5, color: ink(55), flex: 1 }}>{visCount + ' / ' + tastedCount + ' shown'}</T>
               <XBtn onPress={() => set({ filterOn: false })} />
             </View>
 
@@ -462,7 +478,7 @@ export default function UniverseScreen() {
                 <Slider
                   style={{ flex: 1, height: 32 }}
                   minimumValue={0}
-                  maximumValue={61}
+                  maximumValue={70}
                   step={1}
                   value={flt.abvMin}
                   onValueChange={(v: number) =>
@@ -479,7 +495,7 @@ export default function UniverseScreen() {
                 <Slider
                   style={{ flex: 1, height: 32 }}
                   minimumValue={0}
-                  maximumValue={61}
+                  maximumValue={70}
                   step={1}
                   value={flt.abvMax}
                   onValueChange={(v: number) =>
@@ -498,7 +514,7 @@ export default function UniverseScreen() {
                 kind="ghost"
                 label="Reset"
                 textStyle={{ fontSize: 12 }}
-                onPress={() => set({ flt: { cl: null, abvMin: 0, abvMax: 61 } })}
+                onPress={() => set({ flt: { cl: null, abvMin: 0, abvMax: 70 } })}
               />
               <Btn
                 kind="primary"

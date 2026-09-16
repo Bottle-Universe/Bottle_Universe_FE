@@ -69,7 +69,7 @@ const initial: BUState = {
   photo: null, camOn: false, camErr: null, capture: null,
   hasScan: false, registered: [], scanResultOn: false, scanResult: null, uniMode: null,
   searchOn: false, q: '', filterOn: false,
-  flt: { cl: null, abvMin: 0, abvMax: 61 },
+  flt: { cl: null, abvMin: 0, abvMax: 70 }, // 70 = 도감 실데이터 최고 ABV(67.5%) 커버 (61로 잡으면 캐스크스트렝스 위스키 일부가 필터 켜자마자 사라짐)
   country: null, hintOn: false, profile: null,
   authView: 'login', authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
   authBusy: null, authError: null, authErrorCode: null, authNotice: null,

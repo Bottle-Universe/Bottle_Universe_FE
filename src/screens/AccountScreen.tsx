@@ -48,10 +48,13 @@ function TastedRow({ r, onPress }: { r: TastedRecord; onPress: () => void }) {
   );
 }
 
+const TASTED_PREVIEW = 5; // "Bottles tasted"는 처음엔 최신 5개만 — 나머지는 "View all"로 펼침
+
 export default function AccountScreen() {
   const { st, set, logout, goBottle, markTasted } = useBU();
   // PPT 시연용 데모 시음 데이터 로드 상태 — null=미실행, 'loading', 숫자=등록 개수
   const [demoState, setDemoState] = useState<null | 'loading' | number>(null);
+  const [showAllTasted, setShowAllTasted] = useState(false);
   const loadDemo = async () => {
     if (demoState === 'loading') return;
     setDemoState('loading');
@@ -80,6 +83,8 @@ export default function AccountScreen() {
       ]
     : [];
   const badges = quests.filter((q) => q.done).map((q) => q.badge || q.t);
+  const sortedTasted = useMemo(() => [...drunkArr].sort((a, b) => (b.at || 0) - (a.at || 0)), [drunkArr]);
+  const visibleTasted = showAllTasted ? sortedTasted : sortedTasted.slice(0, TASTED_PREVIEW);
 
   const joined = prof ? new Date(prof.joined) : null;
   const joinedF = joined ? 'Joined ' + joined.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) : '';
@@ -166,11 +171,18 @@ export default function AccountScreen() {
           </View>
           {drunkArr.length ? (
             <View style={{ marginTop: 2 }}>
-              {[...drunkArr]
-                .sort((a, b) => (b.at || 0) - (a.at || 0))
-                .map((r) => (
-                  <TastedRow key={r.id} r={r} onPress={() => goBottle(r.id)} />
-                ))}
+              {visibleTasted.map((r) => (
+                <TastedRow key={r.id} r={r} onPress={() => goBottle(r.id)} />
+              ))}
+              {sortedTasted.length > TASTED_PREVIEW && (
+                <Btn
+                  kind="ghost"
+                  label={showAllTasted ? 'Show less' : `View all ${sortedTasted.length}`}
+                  onPress={() => setShowAllTasted((v) => !v)}
+                  style={{ marginTop: 8, alignSelf: 'flex-start', marginLeft: -5 }}
+                  textStyle={{ fontSize: 12 }}
+                />
+              )}
             </View>
           ) : (
             <T style={{ fontSize: 11.5, color: ink(55), marginTop: 8 }}>None yet — register your first bottle from Scan or the atlas</T>
