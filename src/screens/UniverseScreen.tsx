@@ -78,16 +78,17 @@ function CatChip({ c, dark, on, onPress }: { c: Cat; dark: boolean; on: boolean;
           paddingHorizontal: 10,
           borderRadius: 2,
           borderWidth: 1,
-          borderColor: dark ? ink(30) : C.neutral200,
-          backgroundColor: on ? (dark ? ink(12) : C.bg) : 'transparent',
+          // 우주 = 다크 칩 / 지구본 = 라이트 지도에 맞춘 종이 칩 (모드 전환 시 함께 바뀜)
+          borderColor: dark ? ink(30) : 'rgba(28,33,54,0.20)',
+          backgroundColor: on ? (dark ? ink(12) : '#ffffff') : 'transparent',
           opacity: on ? 1 : 0.4,
         },
         pressed && { transform: [{ scale: 0.96 }] },
       ]}
     >
-      {/* 지구본 on-칩은 어두운 배경이라 네온 점 + 밝은 글자, off-칩은 밝은 지도 위라 진한 잉크 */}
-      <View style={{ width: 9, height: 9, borderRadius: 1, backgroundColor: dark || on ? NEON[c] : GINK[c] }} />
-      <T style={{ fontSize: 11, color: dark || on ? C.text : '#1c2136' }}>
+      {/* 우주: 네온 점 + 밝은 글자 / 지구본: 진한 잉크 점 + 진한 글자 (라이트 지도 위 대비) */}
+      <View style={{ width: 9, height: 9, borderRadius: 1, backgroundColor: dark ? NEON[c] : GINK[c] }} />
+      <T style={{ fontSize: 11, color: dark ? C.text : '#1c2136' }}>
         {BU.cats[c].plate + ' ' + BU.cats[c].ko}
       </T>
     </Pressable>
@@ -118,8 +119,9 @@ function UIconBtn({
           alignItems: 'center',
           justifyContent: 'center',
           borderWidth: 1,
-          borderColor: dark ? ink(20) : C.neutral200,
-          backgroundColor: dark ? 'rgba(23,27,48,0.85)' : C.bg,
+          // 우주 = 다크(인디고 칩과 통일) / 지구본 = 라이트 지도에 맞춘 종이색 — 모드 전환 시 함께 바뀜
+          borderColor: dark ? ink(20) : 'rgba(28,33,54,0.20)',
+          backgroundColor: dark ? 'rgba(23,27,48,0.85)' : 'rgba(243,242,242,0.92)',
         },
         pressed && { transform: [{ scale: 0.92 }] },
       ]}
@@ -136,7 +138,7 @@ function UIconBtn({
             borderRadius: 4.5,
             backgroundColor: C.accent2,
             borderWidth: 1.5,
-            borderColor: C.bg,
+            borderColor: dark ? C.bg : '#f3f2f2',
           }}
         />
       )}
@@ -170,6 +172,18 @@ function ClChip({ label, on, onPress }: { label: string; on: boolean; onPress: (
 
 export default function UniverseScreen() {
   const { st, set, mode, dark } = useBU();
+
+  // 우상단 필터 버튼 등장/합체 애니메이션 — 1=우주(검색+필터 2개), 0=지구본(검색 1개).
+  // space→globe: 필터가 고정된 검색 버튼으로 슬라이드·축소되며 합쳐짐 / globe→space: 검색 버튼에서 분리돼 나옴.
+  const filterAnim = useRef(new Animated.Value(dark ? 1 : 0)).current;
+  useEffect(() => {
+    Animated.timing(filterAnim, {
+      toValue: dark ? 1 : 0,
+      duration: 240,
+      easing: Easing.bezier(0.25, 0.1, 0.25, 1),
+      useNativeDriver: true,
+    }).start();
+  }, [dark, filterAnim]);
 
   // renderVals와 동일한 파생 계산 (BU.list × BU.drunk — 매 렌더 계산, st.dataVersion으로 리렌더 전파)
   const pinSw = (b: Bottle) => (dark ? NEON[b.cat] : isDrunk(b.id) ? GINK[b.cat] : '#201e1d');
@@ -276,20 +290,38 @@ export default function UniverseScreen() {
             />
           ))}
         </View>
-        <View style={{ position: 'absolute', top: 0, right: 0, flexDirection: 'row', gap: 8 }} pointerEvents="box-none">
-          <UIconBtn dark={dark} onPress={() => set((s) => ({ searchOn: !s.searchOn, filterOn: false }))}>
-            <SearchIcon size={16} color={dark ? C.text : '#1c2136'} />
-          </UIconBtn>
-          {/* 필터는 별자리(향미 우주) 전용 — 지구본에선 숨김 */}
-          {dark && (
+        {/* 우상단 아이콘 버튼 묶음 — 검색(고정) + 필터(우주 전용, 전환 애니메이션). 폭 76 = 34+8+34 */}
+        <View style={{ position: 'absolute', top: 0, right: 0, width: 76, height: 34 }} pointerEvents="box-none">
+          {/* 필터 — 항상 마운트, filterAnim으로 검색 버튼에서 분리/합체. globe 모드에선 터치 비활성 */}
+          <Animated.View
+            pointerEvents={dark ? 'auto' : 'none'}
+            style={{
+              position: 'absolute',
+              right: 42,
+              top: 0,
+              opacity: filterAnim,
+              transform: [
+                { translateX: filterAnim.interpolate({ inputRange: [0, 1], outputRange: [42, 0] }) },
+                { scale: filterAnim.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] }) },
+              ],
+            }}
+          >
             <UIconBtn
               dark={dark}
               badge={fltActive}
               onPress={() => set((s) => ({ filterOn: !s.filterOn, searchOn: false, sel: null }))}
             >
-              <FilterIcon size={16} color={dark ? C.text : '#1c2136'} />
+              {/* 아이콘도 버튼 배경 테마에 맞춤 — 우주=밝게 / 지구본=진한 잉크 */}
+              <FilterIcon size={16} color={inkC} />
             </UIconBtn>
-          )}
+          </Animated.View>
+
+          {/* 검색 — 두 모드 공통 고정. 버튼·아이콘 색은 모드에 따라 함께 전환 */}
+          <View style={{ position: 'absolute', right: 0, top: 0 }}>
+            <UIconBtn dark={dark} onPress={() => set((s) => ({ searchOn: !s.searchOn, filterOn: false }))}>
+              <SearchIcon size={16} color={inkC} />
+            </UIconBtn>
+          </View>
         </View>
       </View>
 

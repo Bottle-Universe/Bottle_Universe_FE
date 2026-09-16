@@ -65,7 +65,7 @@ function TastedRow({ r, onPress }: { r: TastedRecord; onPress: () => void }) {
 }
 
 export default function AccountScreen() {
-  const { st, set, login, logout, goBottle, markTasted } = useBU();
+  const { st, set, login, socialLogin, logout, goBottle, markTasted } = useBU();
   // PPT 시연용 데모 시음 데이터 로드 상태 — null=미실행, 'loading', 숫자=등록 개수
   const [demoState, setDemoState] = useState<null | 'loading' | number>(null);
   const loadDemo = async () => {
@@ -136,6 +136,30 @@ export default function AccountScreen() {
             <T style={{ fontSize: 10.5, lineHeight: 16.3, color: ink(55) }}>
               Demo account — stored only on this device, never sent to a server.
             </T>
+
+            {/* ── 소셜 로그인 (Google / Kakao OAuth) ── */}
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 4 }}>
+              <View style={{ flex: 1, height: 1, backgroundColor: C.neutral200 }} />
+              <T style={{ fontSize: 9.5, letterSpacing: 1.5, color: ink(40) }}>OR</T>
+              <View style={{ flex: 1, height: 1, backgroundColor: C.neutral200 }} />
+            </View>
+            <Btn
+              kind="secondary"
+              block
+              label={st.authBusy === 'google' ? 'Connecting…' : 'Continue with Google'}
+              disabled={!!st.authBusy}
+              onPress={() => socialLogin('google')}
+            />
+            <Btn
+              kind="secondary"
+              block
+              label={st.authBusy === 'kakao' ? 'Connecting…' : 'Continue with Kakao'}
+              disabled={!!st.authBusy}
+              onPress={() => socialLogin('kakao')}
+            />
+            {st.authError ? (
+              <T style={{ fontSize: 10.5, lineHeight: 15.5, color: C.accent2_700 }}>{st.authError}</T>
+            ) : null}
           </View>
         </View>
       ) : (

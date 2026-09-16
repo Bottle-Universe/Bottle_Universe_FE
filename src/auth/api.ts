@@ -1,0 +1,66 @@
+// auth/api.ts — Bottle Universe 인증 API 클라이언트 (문서 §3–§7).
+// 규칙: authorization code, provider token, BU 토큰을 URL query·분석 이벤트·로그에 남기지 않는다(문서 §3).
+import { AUTH_API_URL } from './config';
+import type { Provider } from './config';
+import type { AuthUser, LoginResponse } from './types';
+import { AuthError, toAuthError } from './errors';
+
+const TIMEOUT_MS = 15000;
+
+interface Req {
+  method: 'GET' | 'POST';
+  path: string;
+  body?: unknown;
+  accessToken?: string;
+}
+
+async function http<T>({ method, path, body, accessToken }: Req): Promise<T> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+  let res: Response;
+  try {
+    res = await fetch(AUTH_API_URL + path, {
+      method,
+      headers: {
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal: ctrl.signal,
+    });
+  } catch (e) {
+    throw new AuthError('network_error', (e as Error)?.message || 'network error');
+  } finally {
+    clearTimeout(timer);
+  }
+
+  const text = await res.text().catch(() => '');
+  const data = text ? safeJson(text) : null;
+  if (!res.ok) throw toAuthError(res.status, data);
+  return data as T;
+}
+
+const safeJson = (t: string): unknown => {
+  try {
+    return JSON.parse(t);
+  } catch {
+    return null;
+  }
+};
+
+export const authApi = {
+  // 문서 §4/§5 — provider authorization code → BU access/refresh (최초 호출은 가입+로그인).
+  oauth: (provider: Provider, payload: { code: string; redirect_uri: string; code_verifier?: string }) =>
+    http<LoginResponse>({ method: 'POST', path: `/v1/auth/oauth/${provider}`, body: payload }),
+
+  // 문서 §7 — 내 정보 조회
+  me: (accessToken: string) => http<AuthUser>({ method: 'GET', path: '/v1/auth/me', accessToken }),
+
+  // 문서 §7 — refresh 회전(기존 refresh 는 즉시 폐기, 새 access/refresh 반환)
+  refresh: (refreshToken: string) =>
+    http<LoginResponse>({ method: 'POST', path: '/v1/auth/refresh', body: { refresh_token: refreshToken } }),
+
+  // 문서 §7 — 로그아웃(서버측 refresh 폐기)
+  logout: (refreshToken: string) =>
+    http<{ message: string }>({ method: 'POST', path: '/v1/auth/logout', body: { refresh_token: refreshToken } }),
+};

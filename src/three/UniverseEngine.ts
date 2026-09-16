@@ -656,7 +656,10 @@ export class UniverseEngine {
     this.currentSource().forEach((b) => {
       if (this._hiddenSet.has(b.id)) return;
       if (this._onlySet && !this._onlySet.has(b.id)) return;
-      if (catsOn && !catsOn.has(b.cat)) return;
+      // 지구본은 주종 필터로 아예 제외(핀 재빌드가 setCats마다 돎). 별자리는 모든 주종 그룹을 만들고
+      // 표시 여부는 applyCats가 토글 — 그래야 space 모드에서 껐던 주종을 다시 켜도 별이 살아난다
+      // (예전엔 off였던 주종은 그룹 자체가 없어 applyCats로 못 살렸음 → 지구본 재진입해야 보였음).
+      if (this._grpGlobe && catsOn && !catsOn.has(b.cat)) return;
       // 지구본: 미시음→??? 검정, 시음→주종색 / 별자리: 주종별
       const key = this._grpGlobe && !BU.drunk.has(b.id) ? '__unk' : b.cat;
       (groups[key] = groups[key] || []).push(b);

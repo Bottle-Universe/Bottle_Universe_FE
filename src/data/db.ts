@@ -3,15 +3,25 @@
 import { storage } from './storage';
 import { TastedRecord } from './bottles';
 
-export interface Profile { name: string; email?: string; joined: number; ghost?: boolean }
+// sub = 소셜 로그인 BU user UUID (문서 §6). provider = 로그인 수단.
+export interface Profile {
+  name: string;
+  email?: string;
+  joined: number;
+  ghost?: boolean;
+  sub?: string;
+  provider?: 'google' | 'kakao';
+}
 
 const PROFILE_KEY = 'bu:profile';
 const tastedKey = (accountId: string) => `bu:tasted:${accountId}`;
 
-// 계정 식별자 — 이메일 우선, 없으면 이름, 고스트는 'ghost'
+// 계정 식별자 — 소셜 계정은 UUID(sub) 우선(이메일이 없거나 바뀌어도 기록이 안정적),
+// 그다음 이메일, 이름, 고스트는 'ghost'.
 export function accountId(p: Profile | null): string {
   if (!p) return 'anon';
   if (p.ghost) return 'ghost';
+  if (p.sub && p.sub.trim()) return p.sub.trim();
   return (p.email && p.email.trim()) || p.name.trim() || 'anon';
 }
 

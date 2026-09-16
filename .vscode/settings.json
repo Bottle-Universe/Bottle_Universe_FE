@@ -1,0 +1,5 @@
+{
+  // 에디터가 프로젝트에 설치된 TypeScript(6.0.3)로 검사하도록 고정 — VS Code 내장 TS와의 버전 불일치 방지
+  "typescript.tsdk": "node_modules/typescript/lib",
+  "typescript.enablePromptUseWorkspaceTsdk": true
+}

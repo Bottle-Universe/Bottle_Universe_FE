@@ -9,13 +9,16 @@ import { recognizeImage, recognizeText, recognizeExtract, Candidate, Recognition
 import { countryToIso } from '../scan/match';
 import { clusterFor } from '../data/adapter';
 import { track } from '../analytics/events';
+import * as auth from '../auth';
 
 export type Tab = 'scan' | 'universe' | 'quests' | 'acct';
 export type UniMode = 'space' | 'globe';
 export type CamErr = 'denied' | 'nocam' | 'busy' | 'unsupported' | null;
 
 export interface FltState { cl: Record<string, true> | null; abvMin: number; abvMax: number }
-export interface Profile { name: string; email?: string; joined: number; ghost?: boolean }
+// sub = 소셜 로그인 BU user UUID, provider = 로그인 수단 (db.ts 의 Profile 과 동일 스키마)
+export interface Profile { name: string; email?: string; joined: number; ghost?: boolean; sub?: string; provider?: 'google' | 'kakao' }
+export type SocialProvider = 'google' | 'kakao';
 
 export interface BUState {
   tab: Tab;
@@ -46,6 +49,8 @@ export interface BUState {
   profile: Profile | null;
   authName: string;
   authEmail: string;
+  authBusy: SocialProvider | null; // 진행 중인 소셜 로그인 provider (버튼 잠금)
+  authError: string | null; // 마지막 소셜 로그인/세션 오류 메시지 (사용자 노출)
   dataVersion: number; // BU.drunk/list 변경 시 증가 — 파생 뷰 리렌더 트리거
   introOn: boolean; // 앱 첫 진입 랜딩(로고) 오버레이 — 시작 버튼으로 닫힘
 }
@@ -59,6 +64,7 @@ const initial: BUState = {
   searchOn: false, q: '', filterOn: false,
   flt: { cl: null, abvMin: 0, abvMax: 61 },
   country: null, hintOn: false, profile: null, authName: '', authEmail: '',
+  authBusy: null, authError: null,
   dataVersion: 0, introOn: true,
 };
 
@@ -80,7 +86,8 @@ interface StoreValue {
   registerManual: () => void; // 데이터셋/웹에 없을 때 읽은 라벨로 직접 등록
   goBottle: (id: string) => void; // 우주 탭 이동 + 포커스 + 파동
   markTasted: (rec: TastedRecord) => void; // 도감에서 바틀 시음 기록
-  login: () => void;
+  login: () => void; // 로컬 데모 계정(닉네임)
+  socialLogin: (provider: SocialProvider) => Promise<void>; // Google/Kakao OAuth
   logout: () => void;
   mode: UniMode; // uniMode ?? 'space'
   dark: boolean; // mode === 'space'
@@ -115,11 +122,33 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     return () => { off1(); off2(); };
   }, [set]);
 
-  // 프로필 로드 — 저장된 프로필이 없으면 고스트 데모 계정 자동 로그인
+  // 프로필 로드 — ① 저장된 소셜 세션 복구(+토큰 검증) ② 없으면 로컬 프로필 ③ 그것도 없으면 고스트 데모.
   useEffect(() => {
-    db.getProfile()
-      .then((p) => set({ profile: p && p.name ? p : GHOST }))
-      .catch(() => set({ profile: GHOST }));
+    let alive = true;
+    // refresh 최종 실패로 세션이 끊기면 로컬 프로필도 비우고 안내 (문서 §8)
+    auth.setForcedLogoutHandler(() => {
+      db.clearProfile();
+      set({ profile: null, authError: '세션이 만료되었습니다. 다시 로그인해 주세요.' });
+    });
+    (async () => {
+      const stored = await db.getProfile().catch(() => null);
+      try {
+        const session = await auth.restoreSession();
+        if (session) {
+          let user = session.user;
+          try { user = await auth.loadMe(); } catch { /* 오프라인 등 — 저장된 user 로 우선 진입 */ }
+          if (!alive) return;
+          const p = auth.toProfile(user, stored);
+          p.provider = stored?.provider ?? p.provider;
+          db.setProfile(p);
+          set({ profile: p });
+          return;
+        }
+      } catch { /* 세션 복구 실패 — 로컬 폴백 */ }
+      if (!alive) return;
+      set({ profile: stored && stored.name ? stored : GHOST });
+    })();
+    return () => { alive = false; auth.setForcedLogoutHandler(null); };
   }, [set]);
 
   // 계정별 시음 기록 로드 — 계정이 바뀌면 그 계정의 기록으로 교체(첫 접속=빈 기록→별자리·지구본 텅 빔)
@@ -245,18 +274,38 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     set({ profile: p, authName: '', authEmail: '' });
   }, [set]);
 
+  // Google/Kakao OAuth — 브라우저에서 code 받기 → 백엔드 교환 → 세션 저장 → 프로필 반영 (문서 §2·§4·§5)
+  const socialLogin = useCallback(async (provider: SocialProvider) => {
+    if (stRef.current.authBusy) return;
+    set({ authBusy: provider, authError: null });
+    try {
+      const session = await auth.socialLogin(provider);
+      const prev = await db.getProfile().catch(() => null);
+      const p = auth.toProfile(session.user, prev);
+      p.provider = provider;
+      await db.setProfile(p);
+      set({ profile: p, authBusy: null, authError: null, authName: '', authEmail: '' });
+    } catch (e) {
+      // 사용자가 취소한 경우엔 오류 문구를 띄우지 않는다
+      const cancelled = auth.errorCode(e) === 'cancelled';
+      set({ authBusy: null, authError: cancelled ? null : auth.errorMessage(e) });
+    }
+  }, [set]);
+
   const logout = useCallback(() => {
+    // 서버 refresh 폐기(실패 무시) + 기기 토큰 제거 (문서 §7·§9.9)
+    auth.logout().catch(() => { /* 로컬 정리는 auth.logout 내부에서 보장 */ });
     db.clearProfile();
     // 시음 기록은 계정 전환 effect가 새 계정(anon) 기준으로 재로드 — 별자리·지구본 초기화
-    set({ profile: null, authName: '', authEmail: '' });
+    set({ profile: null, authName: '', authEmail: '', authError: null });
   }, [set]);
 
   const mode: UniMode = st.uniMode || 'space';
   const dark = mode === 'space';
 
   const value = useMemo<StoreValue>(
-    () => ({ st, set, startScan, pickCandidate, closeScanResult, scanManualSearch, scanWebSearch, registerManual, goBottle, markTasted, login, logout, mode, dark }),
-    [st, set, startScan, pickCandidate, closeScanResult, scanManualSearch, scanWebSearch, registerManual, goBottle, markTasted, login, logout, mode, dark],
+    () => ({ st, set, startScan, pickCandidate, closeScanResult, scanManualSearch, scanWebSearch, registerManual, goBottle, markTasted, login, socialLogin, logout, mode, dark }),
+    [st, set, startScan, pickCandidate, closeScanResult, scanManualSearch, scanWebSearch, registerManual, goBottle, markTasted, login, socialLogin, logout, mode, dark],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
