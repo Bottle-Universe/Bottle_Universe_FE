@@ -858,7 +858,11 @@ export class UniverseEngine {
       else mkArc(b.pos, nb.pos, new THREE.LineBasicMaterial({ color: cross ? 0xd6006c : 0x201e1d, transparent: true, opacity: cross ? 0.65 : 0.3 }));
     });
     if (tween) {
-      const dir = new THREE.Vector3(dp[0], dp[1], dp[2]).normalize();
+      // 카메라 방향은 "도착 상태" 좌표(goalSpace면 fpos, 아니면 pos) 기준으로 계산해야 함.
+      // dp(라이브 모프 보간값)를 쓰면 모드 전환 직후(아직 _m이 이전 모드에 가까운 시점)엔
+      // 엉뚱한 중간 좌표를 바라보게 되고, 모프가 끝난 뒤엔 tween=false로 재계산되지 않아 그대로 굳는다.
+      const endPos = goalSpace ? b.fpos : b.pos;
+      const dir = new THREE.Vector3(endPos[0], endPos[1], endPos[2]).normalize();
       const ph = Math.acos(Math.min(1, Math.max(-1, dir.y)));
       let th = Math.atan2(dir.x, dir.z);
       while (th - this._goal.th > Math.PI) th -= Math.PI * 2;
@@ -866,7 +870,7 @@ export class UniverseEngine {
       this._goal.th = th;
       this._goal.ph = Math.min(2.9, Math.max(0.25, ph));
       if (goalSpace) {
-        this._tgtGoal = [dp[0] * 0.55, dp[1] * 0.55, dp[2] * 0.55];
+        this._tgtGoal = [endPos[0] * 0.55, endPos[1] * 0.55, endPos[2] * 0.55];
         if (this._goal.r > 9) this._goal.r = 8.5;
       } else {
         this._tgtGoal = [0, 0, 0];

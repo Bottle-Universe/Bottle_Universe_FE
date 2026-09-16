@@ -60,7 +60,10 @@ export default function UniverseView(props: UniverseViewProps) {
 
   // props → 엔진 세터
   useEffect(() => { engineRef.current?.setMode(props.mode); }, [props.mode]);
-  useEffect(() => { engineRef.current?.setFocus(props.focusId); }, [props.focusId]);
+  // focusId는 focus||sel 합성값이라 "별 선택→Details→지구본에서 보기"처럼 focus가 그대로인 채
+  // 모드만 바뀌는 경우 값이 안 변해 effect가 재실행되지 않는다. mode도 deps에 넣어
+  // 모드 전환 시 항상 재포커스(카메라 이동)되도록 함.
+  useEffect(() => { engineRef.current?.setFocus(props.focusId); }, [props.focusId, props.mode]);
   useEffect(() => { engineRef.current?.setCats(props.cats); }, [props.cats]);
   useEffect(() => { engineRef.current?.setHidden(props.hiddenIds); }, [props.hiddenIds]);
   useEffect(() => { engineRef.current?.setOnly(props.onlyIds); }, [props.onlyIds]);
