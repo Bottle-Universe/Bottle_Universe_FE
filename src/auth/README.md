@@ -1,13 +1,18 @@
-# src/auth — 소셜 로그인 (Google / Kakao)
+# src/auth — 로그인 (이메일 / Google / Kakao)
 
-`Bottle Universe 소셜 로그인 연동 명세 v0.1` 을 **프론트 관점으로만** 구현한 모듈.
-백엔드(`Bottle_Universe_BE`)는 이미 authorization code 를 교환해 BU 토큰을 발급한다.
-프론트는 authorization code flow 의 앞단(브라우저에서 code 받기)과 토큰 수명주기만 담당한다.
+`Bottle Universe 소셜 로그인 연동 명세 v0.1` + 백엔드 로드맵 §3.2(이메일 인증)·§3.3(소셜 닉네임)을
+**프론트 관점으로만** 구현한 모듈. 백엔드(`Bottle_Universe_BE`)는 이미 authorization code 교환,
+이메일 가입/인증/로그인, BU 토큰 발급을 갖추고 있다. 프론트는 OAuth 앞단(브라우저에서 code 받기),
+이메일 폼 제출, 토큰 수명주기, 인증 메일 딥링크 수신을 담당한다.
+
+⚠️ 이메일 가입/인증(`EmailSignupPayload` 등, [types.ts](types.ts))과 오류 코드(`email_not_verified`,
+`nickname_required` 등, [errors.ts](errors.ts))는 **`docs/social-login-api.md` 상당의 확정 문서가 아직
+없어 로드맵 서술에서 역추론한 추정값**이다. 문서가 오면 `types.ts`/`api.ts`/`errors.ts`를 대조해 갱신할 것.
 
 ## 흐름
 
 ```
-AccountScreen ─▶ store.socialLogin(provider)
+LoginScreen "Continue with ~" ─▶ store.socialLogin(provider)          # 닉네임 없이 1차 시도
   └▶ auth.socialLogin(provider)            (src/auth/index.ts)
        ├─ authorize(provider)              social.ts  · expo-auth-session 로 브라우저 열기
        │    · state 자동 생성 + callback 에서 비교 (문서 §2·§9.2)
@@ -16,7 +21,17 @@ AccountScreen ─▶ store.socialLogin(provider)
        │    · POST /v1/auth/oauth/{google|kakao}
        └─ setSession(LoginResponse)        session.ts · 토큰 저장
              └─ storage.ts · expo-secure-store(네이티브) / AsyncStorage(웹)
+
+# 신규 계정이면 위 호출이 nickname_required 로 거절됨(로드맵 §3.3) → SocialNicknameScreen 표시
+SocialNicknameScreen "Continue" ─▶ store.submitSocialNickname()
+  └▶ store.socialLogin(provider, nickname) ─▶ (위와 동일, code 새로 받아 재연동)
 ```
+
+**소셜 로그인/가입은 화면이 하나** — LoginScreen 의 "Continue with Google/Kakao"만 있으면 되고, 기존/신규
+계정 여부는 백엔드가 판정한다. SignUpScreen 은 이메일 가입 전용이며 소셜 버튼이 없다. authorization
+code 는 1회용(문서 §8)이라 신규 계정 판정 시 브라우저가 한 번 더 열린다 — "최초 연동 직후 닉네임 설정"을
+완전히 매끄러운 단일 왕복으로 만들려면 백엔드가 code exchange 를 코드/닉네임 두 단계로 쪼개는 API가
+필요하다(현재는 없음 — §3.3 계약이 한 요청에 `nickname`을 동봉하는 방식이라 이 우회로 구현했다).
 
 - **토큰 저장**: access+refresh+user 를 하나의 JSON 값으로 저장 → 회전 시 원자적 교체(문서 §7).
   네이티브는 Android Keystore / iOS Keychain(`expo-secure-store`), 웹은 SecureStore 미지원이라 AsyncStorage 폴백.
@@ -27,6 +42,24 @@ AccountScreen ─▶ store.socialLogin(provider)
 - **로그아웃**: `POST /v1/auth/logout` 실패 여부와 무관하게 기기 토큰 제거(문서 §9.9).
 - **계정 식별자**: `db.accountId()` 가 `profile.sub`(BU user UUID) 를 우선 사용 →
   Kakao 이메일 미제공(문서 §6) 이어도 시음 기록이 안정적으로 유지된다.
+
+## 이메일 인증 딥링크 (`bottleuniverse://verify?token=...`)
+
+가입([SignUpScreen.tsx](../screens/SignUpScreen.tsx))이 성공하면 백엔드가 인증 메일을 보낸다(로드맵 §3.2).
+그 메일 속 링크를 사용자가 탭했을 때 앱이 `token`을 받아 `POST /v1/auth/email/verify`를 호출해야 하는데,
+지금은 **`bottleuniverse://verify?token=<token>` 커스텀 스킴으로 온다고 가정**하고 수신부만 구현해 뒀다.
+
+- 수신: [store.tsx](../state/store.tsx)의 `useEffect`가 `Linking.getInitialURL()`(콜드스타트) +
+  `Linking.addEventListener('url', ...)`(포그라운드)로 URL을 받아 `parse()`한 뒤
+  `path === 'verify' | hostname === 'verify'` && `queryParams.token`이면 `verifyEmailToken(token)` 호출.
+- 처리: `verifyEmailToken` → `auth.verifyEmail(token)` → 성공/실패를 `st.emailVerify`에 저장.
+- 표시: [EmailVerifyScreen.tsx](../screens/EmailVerifyScreen.tsx)를 `App.tsx` 최상위(z7)에 오버레이로 렌더 —
+  앱이 어느 화면에 있든(인트로 위에도) 링크를 열면 바로 보인다.
+
+⚠️ **확정 전 가정**: 실제 메일 링크가 이 커스텀 스킴인지, 아니면 백엔드가 직접 호스팅하는
+`https://` 페이지(서버가 자체적으로 인증 처리하고 앱 호출이 아예 불필요한 방식)인지 백엔드와 확인 안 됨.
+후자라면 이 딥링크 수신부는 조용히 아무 일도 안 하고, `verify` 관련 프론트 코드가 불필요해진다.
+전자로 확정되면 OAuth callback URI(위 §13)와 똑같이 도메인/App Link 여부만 정하면 된다.
 
 ## 설정 (`.env`)
 

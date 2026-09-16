@@ -13,6 +13,7 @@ import { buildDemoRecords } from '../data/demo';
 import { seedSampleEvents } from '../analytics/events';
 import LoginScreen from './LoginScreen';
 import SignUpScreen from './SignUpScreen';
+import SocialNicknameScreen from './SocialNicknameScreen';
 
 // 마젠타 틴트 배지 태그 (별 아이콘 포함)
 function BadgeTag({ name }: { name: string }) {
@@ -102,8 +103,9 @@ export default function AccountScreen() {
       <T sb style={{ fontSize: 24, letterSpacing: -0.4, marginTop: 4, marginBottom: 3 }}>Account</T>
 
       {!prof ? (
-        // ── 비로그인 — Login/SignUp 화면 전환 ──
-        st.authView === 'signup' ? <SignUpScreen /> : <LoginScreen />
+        // ── 비로그인 — 소셜 닉네임 설정 / Login / SignUp(이메일 전용) 화면 전환 ──
+        st.socialNicknamePrompt ? <SocialNicknameScreen />
+        : st.authView === 'signup' ? <SignUpScreen /> : <LoginScreen />
       ) : (
         // ── 로그인 ──
         <View>

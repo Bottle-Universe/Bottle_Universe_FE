@@ -10,6 +10,7 @@ import { countryToIso } from '../scan/match';
 import { clusterFor } from '../data/adapter';
 import { track } from '../analytics/events';
 import * as auth from '../auth';
+import * as Linking from 'expo-linking';
 
 export type Tab = 'scan' | 'universe' | 'quests' | 'acct';
 export type UniMode = 'space' | 'globe';
@@ -21,6 +22,8 @@ export interface Profile { name: string; email?: string; joined: number; ghost?:
 export type SocialProvider = 'google' | 'kakao';
 export type AuthView = 'login' | 'signup';
 export type AuthBusy = SocialProvider | 'email' | null;
+// 이메일 인증 링크(딥링크)를 열었을 때의 진행 상태 — 결과를 전체화면 오버레이로 보여준다.
+export interface EmailVerifyState { status: 'verifying' | 'success' | 'error'; message: string | null }
 
 export interface BUState {
   tab: Tab;
@@ -58,6 +61,8 @@ export interface BUState {
   authError: string | null; // 마지막 로그인/세션 오류 메시지 (사용자 노출)
   authErrorCode: string | null; // authError 의 원인 코드 — 화면이 조건 분기(예: 인증메일 재발송 버튼)에 사용
   authNotice: string | null; // 오류 아님 — 가입 후 "인증 메일을 보냈습니다" 류 안내
+  socialNicknamePrompt: SocialProvider | null; // "Continue with ~" 가 신규 계정으로 판정되면(nickname_required) 그 provider — 닉네임 입력 화면 표시용
+  emailVerify: EmailVerifyState | null; // 이메일 인증 딥링크 처리 중/결과 — null 이면 오버레이 숨김
   dataVersion: number; // BU.drunk/list 변경 시 증가 — 파생 뷰 리렌더 트리거
   introOn: boolean; // 앱 첫 진입 랜딩(로고) 오버레이 — 시작 버튼으로 닫힘
 }
@@ -73,6 +78,7 @@ const initial: BUState = {
   country: null, hintOn: false, profile: null,
   authView: 'login', authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
   authBusy: null, authError: null, authErrorCode: null, authNotice: null,
+  socialNicknamePrompt: null, emailVerify: null,
   dataVersion: 0, introOn: true,
 };
 
@@ -98,7 +104,11 @@ interface StoreValue {
   emailLogin: () => Promise<void>;
   emailSignup: () => Promise<void>;
   resendVerification: () => Promise<void>;
-  socialLogin: (provider: SocialProvider) => Promise<void>; // Google/Kakao OAuth
+  verifyEmailToken: (token: string) => Promise<void>; // 인증 딥링크의 token 제출
+  dismissEmailVerify: () => void; // 인증 결과 오버레이 닫기
+  socialLogin: (provider: SocialProvider, nickname?: string) => Promise<void>; // Google/Kakao OAuth — Login 화면의 "Continue with ~" 하나로 로그인/가입 겸용
+  submitSocialNickname: () => void; // 신규 소셜 계정 판정(nickname_required) 후 닉네임 입력받아 같은 provider 로 재연동
+  cancelSocialNickname: () => void;
   logout: () => void;
   mode: UniMode; // uniMode ?? 'space'
   dark: boolean; // mode === 'space'
@@ -348,14 +358,30 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     }
   }, [set]);
 
+  // 이메일 인증 딥링크(bottleuniverse://verify?token=...) 로 열렸을 때 token 제출.
+  // ⚠ 백엔드가 실제로 이 URL 스킴으로 메일을 보내는지 미확인 — 확정 전까지의 가정(auth/README.md 참고).
+  const verifyEmailToken = useCallback(async (token: string) => {
+    set({ emailVerify: { status: 'verifying', message: null } });
+    try {
+      await auth.verifyEmail(token);
+      set({
+        emailVerify: { status: 'success', message: null },
+        authView: 'login', authNotice: '이메일 인증이 완료됐습니다. 로그인해 주세요.',
+      });
+    } catch (e) {
+      set({ emailVerify: { status: 'error', message: auth.errorMessage(e) } });
+    }
+  }, [set]);
+
+  const dismissEmailVerify = useCallback(() => set({ emailVerify: null }), [set]);
+
   // Google/Kakao OAuth — 브라우저에서 code 받기 → 백엔드 교환 → 세션 저장 → 프로필 반영 (문서 §2·§4·§5)
-  // 회원가입 화면(authView='signup')에서 눌렀으면 입력해 둔 닉네임을 신규가입용으로 함께 보낸다(로드맵 §3.3).
-  const socialLogin = useCallback(async (provider: SocialProvider) => {
+  // 로그인 화면의 "Continue with ~" 하나로 로그인/가입을 겸한다 — 닉네임 없이 먼저 시도하고,
+  // 백엔드가 nickname_required 로 거절하면(=신규 계정) socialNicknamePrompt 를 띄운다(로드맵 §3.3).
+  const socialLogin = useCallback(async (provider: SocialProvider, nickname?: string) => {
     if (stRef.current.authBusy) return;
     set({ authBusy: provider, authError: null, authErrorCode: null });
     try {
-      const s = stRef.current;
-      const nickname = s.authView === 'signup' ? s.authName.trim() || undefined : undefined;
       const session = await auth.socialLogin(provider, nickname);
       const prev = await db.getProfile().catch(() => null);
       const p = auth.toProfile(session.user, prev);
@@ -363,14 +389,35 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       await db.setProfile(p);
       set({
         profile: p, authBusy: null, authError: null, authErrorCode: null, authNotice: null,
-        authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
+        socialNicknamePrompt: null, authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
       });
     } catch (e) {
-      // 사용자가 취소한 경우엔 오류 문구를 띄우지 않는다
       const code = auth.errorCode(e);
+      // 닉네임 없이 보낸 "첫" 시도에서만 조용히 닉네임 화면을 띄운다. nickname 을 이미 실어 보냈는데도
+      // 다시 nickname_required 가 나오면(필드명 추정이 틀렸을 가능성 등) 정상 흐름이 아니므로 아래
+      // 공용 오류 처리로 흘려보내 사용자에게 실제로 보여준다 — 조용히 멈추지 않도록.
+      if (code === 'nickname_required' && !nickname) {
+        set({ authBusy: null, authError: null, authErrorCode: null, socialNicknamePrompt: provider });
+        return;
+      }
+      // 사용자가 취소한 경우엔 오류 문구를 띄우지 않는다. socialNicknamePrompt 는 건드리지 않아 —
+      // 닉네임 화면에서 재시도하다 실패해도 그 화면에 남아 에러만 보이고 다시 시도할 수 있다.
       const cancelled = code === 'cancelled';
       set({ authBusy: null, authError: cancelled ? null : auth.errorMessage(e), authErrorCode: cancelled ? null : code });
     }
+  }, [set]);
+
+  // socialNicknamePrompt 화면에서 "Continue" — 입력한 닉네임을 들고 같은 provider 로 재연동
+  // (authorization code 는 1회용이라 code 를 새로 받아야 함 — 브라우저가 다시 열림, auth/README.md 참고).
+  const submitSocialNickname = useCallback(() => {
+    const provider = stRef.current.socialNicknamePrompt;
+    const nickname = stRef.current.authName.trim();
+    if (!provider || !nickname) return;
+    socialLogin(provider, nickname);
+  }, [socialLogin]);
+
+  const cancelSocialNickname = useCallback(() => {
+    set({ socialNicknamePrompt: null, authName: '', authError: null, authErrorCode: null });
   }, [set]);
 
   const logout = useCallback(() => {
@@ -380,9 +427,24 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     // 시음 기록은 계정 전환 effect가 새 계정(anon) 기준으로 재로드 — 별자리·지구본 초기화
     set({
       profile: null, authView: 'login', authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
-      authError: null, authErrorCode: null, authNotice: null,
+      authError: null, authErrorCode: null, authNotice: null, socialNicknamePrompt: null,
     });
   }, [set]);
+
+  // 이메일 인증 딥링크 수신 — 콜드스타트(메일 앱에서 탭해 앱이 새로 뜸)와 포그라운드(이미 실행 중) 둘 다 처리.
+  // 링크 형태는 bottleuniverse://verify?token=... 로 가정(앱 스킴 기반 — 위 socialLogin 의 기본 redirect URI 와 동일한 임시 방편).
+  useEffect(() => {
+    const handle = (url: string | null) => {
+      if (!url) return;
+      const parsed = Linking.parse(url);
+      const token = parsed.queryParams?.token;
+      const isVerify = parsed.path === 'verify' || parsed.hostname === 'verify';
+      if (isVerify && typeof token === 'string' && token) verifyEmailToken(token);
+    };
+    Linking.getInitialURL().then(handle);
+    const sub = Linking.addEventListener('url', ({ url }) => handle(url));
+    return () => sub.remove();
+  }, [verifyEmailToken]);
 
   const mode: UniMode = st.uniMode || 'space';
   const dark = mode === 'space';
@@ -390,11 +452,13 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<StoreValue>(
     () => ({
       st, set, startScan, pickCandidate, closeScanResult, scanManualSearch, scanWebSearch, registerManual,
-      goBottle, markTasted, login, emailLogin, emailSignup, resendVerification, socialLogin, logout, mode, dark,
+      goBottle, markTasted, login, emailLogin, emailSignup, resendVerification, verifyEmailToken, dismissEmailVerify,
+      socialLogin, submitSocialNickname, cancelSocialNickname, logout, mode, dark,
     }),
     [
       st, set, startScan, pickCandidate, closeScanResult, scanManualSearch, scanWebSearch, registerManual,
-      goBottle, markTasted, login, emailLogin, emailSignup, resendVerification, socialLogin, logout, mode, dark,
+      goBottle, markTasted, login, emailLogin, emailSignup, resendVerification, verifyEmailToken, dismissEmailVerify,
+      socialLogin, submitSocialNickname, cancelSocialNickname, logout, mode, dark,
     ],
   );
 

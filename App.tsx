@@ -21,6 +21,7 @@ import InsightsScreen from './src/screens/InsightsScreen';
 import ReportScreen from './src/screens/ReportScreen';
 import RecoScreen from './src/screens/RecoScreen';
 import IntroScreen from './src/screens/IntroScreen';
+import EmailVerifyScreen from './src/screens/EmailVerifyScreen';
 
 function Shell() {
   const { st, dark } = useBU();
@@ -96,10 +97,17 @@ function Shell() {
         </View>
       )}
 
-      {/* z6 — 첫 진입 랜딩(로고) — 최상위. '탐험 시작'으로 닫힘 */}
+      {/* z6 — 첫 진입 랜딩(로고) — '탐험 시작'으로 닫힘 */}
       {st.introOn && (
         <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 6 }}>
           <IntroScreen />
+        </View>
+      )}
+
+      {/* z7 — 이메일 인증 딥링크 결과 — 언제 열려도(인트로 위에도) 보이도록 최상위 */}
+      {st.emailVerify && (
+        <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 7 }}>
+          <EmailVerifyScreen />
         </View>
       )}
     </View>

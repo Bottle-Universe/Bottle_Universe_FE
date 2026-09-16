@@ -59,6 +59,12 @@ export async function resendVerification(email: string): Promise<void> {
   await emailAuthApi.resend({ email: email.trim().toLowerCase() });
 }
 
+// 이메일 인증 링크의 token 을 백엔드로 제출해 계정을 활성화한다. 세션은 만들지 않음
+// (인증 후 사용자가 이메일/비밀번호로 emailLogin 하는 흐름 — §3.2).
+export async function verifyEmail(token: string): Promise<void> {
+  await emailAuthApi.verify({ token });
+}
+
 // 인증 API 의 user → 앱 Profile. 기존 프로필과 sub(UUID)가 같으면 가입일(joined)을 유지.
 export function toProfile(u: AuthUser, prev?: Profile | null): Profile {
   const keepJoined = prev && prev.sub === u.id ? prev.joined : Date.now();

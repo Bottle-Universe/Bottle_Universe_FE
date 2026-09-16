@@ -89,7 +89,8 @@ export function authErrorMessage(e: AuthError): string {
     case 'user_unavailable':
       return '현재 사용할 수 없는 계정입니다.';
     case 'social_account_conflict':
-      return '계정 연결 중 문제가 발생했습니다. 잠시 후 다시 시도해 주세요.';
+      // SocialNicknameScreen 재시도 경로에서 가장 흔히 뜰 원인(닉네임 중복)을 함께 안내 — 실제 코드명 확정 전까지의 최선 추정.
+      return '계정 연결 중 문제가 발생했습니다. 닉네임이 이미 사용 중이거나 다른 계정과 연결되어 있을 수 있어요. 다른 닉네임으로 다시 시도해 주세요.';
     case 'validation_error':
       return '요청을 처리하지 못했습니다. 다시 시도해 주세요.';
     case 'network_error':
@@ -101,7 +102,9 @@ export function authErrorMessage(e: AuthError): string {
     case 'email_conflict':
       return '이미 사용 중인 이메일 또는 닉네임입니다.';
     case 'nickname_required':
-      return '처음 이용하는 계정이면 회원가입 화면에서 닉네임을 입력한 뒤 다시 시도해 주세요.';
+      // 정상 흐름(첫 시도)에서는 이 메시지가 안 뜬다(SocialNicknameScreen 이 조용히 뜸) —
+      // 닉네임을 이미 보냈는데도 이 코드가 다시 나온 예외적인 경우에만 노출된다.
+      return '닉네임 설정에 실패했습니다. 잠시 후 다시 시도해 주세요.';
     default:
       return '로그인 중 오류가 발생했습니다.';
   }
