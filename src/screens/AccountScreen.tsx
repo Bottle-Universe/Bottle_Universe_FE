@@ -1,9 +1,9 @@
 // 계정 탭 — 비로그인 폼 / 프로필 + 통계(CMYK) + 취향 프로필 + 획득 배지
 // 통계·배지는 QuestsScreen의 computeQuestData(QDEF 달성 계산)와 동일 로직 공유
 import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, TextInput, TextInputProps, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import { BU, Cat, TastedRecord } from '../data/bottles';
-import { C, font, ink, radius } from '../theme/tokens';
+import { C, ink, radius } from '../theme/tokens';
 import { useBU } from '../state/store';
 import { Btn, CmykNumber, NewsRule, Overline, T, TableRow } from '../components/ui';
 import StarField from '../components/StarField';
@@ -11,24 +11,8 @@ import { BadgeStarIcon } from '../components/Icons';
 import { computeQuestData } from './QuestsScreen';
 import { buildDemoRecords } from '../data/demo';
 import { seedSampleEvents } from '../analytics/events';
-
-// 라벨 + 세리프 TextInput 필드
-function Field({ label, ...rest }: { label: string } & TextInputProps) {
-  return (
-    <View>
-      <T sb style={{ fontSize: 10.5, color: ink(70), marginBottom: 5 }}>{label}</T>
-      <TextInput
-        {...rest}
-        placeholderTextColor={ink(45)}
-        style={{
-          fontFamily: font.regular, fontSize: 13, color: C.text,
-          borderWidth: 1, borderColor: C.neutral300, borderRadius: radius,
-          paddingVertical: 9, paddingHorizontal: 10, backgroundColor: C.bg,
-        }}
-      />
-    </View>
-  );
-}
+import LoginScreen from './LoginScreen';
+import SignUpScreen from './SignUpScreen';
 
 // 마젠타 틴트 배지 태그 (별 아이콘 포함)
 function BadgeTag({ name }: { name: string }) {
@@ -65,7 +49,7 @@ function TastedRow({ r, onPress }: { r: TastedRecord; onPress: () => void }) {
 }
 
 export default function AccountScreen() {
-  const { st, set, login, socialLogin, logout, goBottle, markTasted } = useBU();
+  const { st, set, logout, goBottle, markTasted } = useBU();
   // PPT 시연용 데모 시음 데이터 로드 상태 — null=미실행, 'loading', 숫자=등록 개수
   const [demoState, setDemoState] = useState<null | 'loading' | number>(null);
   const loadDemo = async () => {
@@ -113,55 +97,8 @@ export default function AccountScreen() {
       <T sb style={{ fontSize: 24, letterSpacing: -0.4, marginTop: 4, marginBottom: 3 }}>Account</T>
 
       {!prof ? (
-        // ── 비로그인 ──
-        <View>
-          <T style={{ fontSize: 11, color: ink(55) }}>Log in to personalize your tastings, badges, and taste profile</T>
-          <View style={{ marginTop: 24, gap: 16 }}>
-            <Field
-              label="Nickname"
-              value={st.authName}
-              onChangeText={(v) => set({ authName: v })}
-              placeholder="e.g. Explorer K"
-            />
-            <Field
-              label="Email (optional)"
-              value={st.authEmail}
-              onChangeText={(v) => set({ authEmail: v })}
-              placeholder="you@example.com"
-              keyboardType="email-address"
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-            <Btn kind="primary" block label="Log in · start exploring" disabled={!st.authName.trim()} onPress={login} />
-            <T style={{ fontSize: 10.5, lineHeight: 16.3, color: ink(55) }}>
-              Demo account — stored only on this device, never sent to a server.
-            </T>
-
-            {/* ── 소셜 로그인 (Google / Kakao OAuth) ── */}
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 4 }}>
-              <View style={{ flex: 1, height: 1, backgroundColor: C.neutral200 }} />
-              <T style={{ fontSize: 9.5, letterSpacing: 1.5, color: ink(40) }}>OR</T>
-              <View style={{ flex: 1, height: 1, backgroundColor: C.neutral200 }} />
-            </View>
-            <Btn
-              kind="secondary"
-              block
-              label={st.authBusy === 'google' ? 'Connecting…' : 'Continue with Google'}
-              disabled={!!st.authBusy}
-              onPress={() => socialLogin('google')}
-            />
-            <Btn
-              kind="secondary"
-              block
-              label={st.authBusy === 'kakao' ? 'Connecting…' : 'Continue with Kakao'}
-              disabled={!!st.authBusy}
-              onPress={() => socialLogin('kakao')}
-            />
-            {st.authError ? (
-              <T style={{ fontSize: 10.5, lineHeight: 15.5, color: C.accent2_700 }}>{st.authError}</T>
-            ) : null}
-          </View>
-        </View>
+        // ── 비로그인 — Login/SignUp 화면 전환 ──
+        st.authView === 'signup' ? <SignUpScreen /> : <LoginScreen />
       ) : (
         // ── 로그인 ──
         <View>

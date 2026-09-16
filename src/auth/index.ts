@@ -2,7 +2,7 @@
 import type { Provider } from './config';
 import type { Profile } from '../data/db';
 import type { AuthUser, StoredSession } from './types';
-import { authApi } from './api';
+import { authApi, emailAuthApi } from './api';
 import { authorize } from './social';
 import { setSession } from './session';
 import { AuthError, authErrorMessage } from './errors';
@@ -23,15 +23,40 @@ export {
 } from './session';
 
 // 소셜 로그인 전체 흐름: 브라우저에서 code 받기 → 백엔드 교환 → 세션 저장.
-export async function socialLogin(provider: Provider): Promise<StoredSession> {
+// nickname 은 신규 소셜 가입에만 필요(백엔드 로드맵 §3.3) — 기존 계정 로그인이면 생략해도 된다는 서술이라
+// 회원가입 화면에서 넘어온 요청에만 실어 보낸다. authorization code 는 1회용이라(문서 §8) 백엔드가
+// "닉네임 필요"를 별도 왕복으로 요구하면 code 를 다시 받아야 하므로, 처음부터 동봉하는 편이 안전하다.
+export async function socialLogin(provider: Provider, nickname?: string): Promise<StoredSession> {
   const res = await authorize(provider);
-  const payload: { code: string; redirect_uri: string; code_verifier?: string } = {
+  const payload: { code: string; redirect_uri: string; code_verifier?: string; nickname?: string } = {
     code: res.code,
     redirect_uri: res.redirectUri,
   };
   if (res.codeVerifier) payload.code_verifier = res.codeVerifier; // PKCE 안 썼으면 필드 생략(문서 §2)
+  const trimmedNickname = nickname?.trim();
+  if (trimmedNickname) payload.nickname = trimmedNickname;
   const login = await authApi.oauth(provider, payload);
   return setSession(login);
+}
+
+// 이메일 로그인 — 성공하면 세션 저장까지 완료.
+export async function emailLogin(email: string, password: string): Promise<StoredSession> {
+  const login = await emailAuthApi.login({ email: email.trim().toLowerCase(), password });
+  return setSession(login);
+}
+
+// 이메일 가입 — 백엔드 로드맵 §3.2: 인증 전에는 로그인이 막히므로 토큰을 바로 내주지 않는다고 가정.
+// 성공해도 세션을 만들지 않는다(사용자는 인증 메일 확인 후 emailLogin 으로 들어온다).
+export async function emailSignup(payload: { email: string; password: string; nickname: string }): Promise<void> {
+  await emailAuthApi.signup({
+    email: payload.email.trim().toLowerCase(),
+    password: payload.password,
+    nickname: payload.nickname.trim(),
+  });
+}
+
+export async function resendVerification(email: string): Promise<void> {
+  await emailAuthApi.resend({ email: email.trim().toLowerCase() });
 }
 
 // 인증 API 의 user → 앱 Profile. 기존 프로필과 sub(UUID)가 같으면 가입일(joined)을 유지.

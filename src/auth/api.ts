@@ -2,7 +2,16 @@
 // 규칙: authorization code, provider token, BU 토큰을 URL query·분석 이벤트·로그에 남기지 않는다(문서 §3).
 import { AUTH_API_URL } from './config';
 import type { Provider } from './config';
-import type { AuthUser, LoginResponse } from './types';
+import type {
+  AuthUser,
+  EmailLoginPayload,
+  EmailResendPayload,
+  EmailSignupPayload,
+  EmailSignupResponse,
+  EmailVerifyPayload,
+  EmailVerifyResponse,
+  LoginResponse,
+} from './types';
 import { AuthError, toAuthError } from './errors';
 
 const TIMEOUT_MS = 15000;
@@ -12,9 +21,10 @@ interface Req {
   path: string;
   body?: unknown;
   accessToken?: string;
+  context?: 'oauth' | 'email'; // 401/403/409 의 fallback 오류 코드를 엔드포인트별로 구분(errors.ts 참고)
 }
 
-async function http<T>({ method, path, body, accessToken }: Req): Promise<T> {
+async function http<T>({ method, path, body, accessToken, context = 'oauth' }: Req): Promise<T> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   let res: Response;
@@ -36,7 +46,7 @@ async function http<T>({ method, path, body, accessToken }: Req): Promise<T> {
 
   const text = await res.text().catch(() => '');
   const data = text ? safeJson(text) : null;
-  if (!res.ok) throw toAuthError(res.status, data);
+  if (!res.ok) throw toAuthError(res.status, data, context);
   return data as T;
 }
 
@@ -50,7 +60,8 @@ const safeJson = (t: string): unknown => {
 
 export const authApi = {
   // 문서 §4/§5 — provider authorization code → BU access/refresh (최초 호출은 가입+로그인).
-  oauth: (provider: Provider, payload: { code: string; redirect_uri: string; code_verifier?: string }) =>
+  // nickname 은 소셜 "신규가입"에만 필요(백엔드 로드맵 §3.3) — 필드명은 docs/social-login-api.md 확정 전 추정.
+  oauth: (provider: Provider, payload: { code: string; redirect_uri: string; code_verifier?: string; nickname?: string }) =>
     http<LoginResponse>({ method: 'POST', path: `/v1/auth/oauth/${provider}`, body: payload }),
 
   // 문서 §7 — 내 정보 조회
@@ -63,4 +74,17 @@ export const authApi = {
   // 문서 §7 — 로그아웃(서버측 refresh 폐기)
   logout: (refreshToken: string) =>
     http<{ message: string }>({ method: 'POST', path: '/v1/auth/logout', body: { refresh_token: refreshToken } }),
+};
+
+// 이메일 가입/로그인 (백엔드 로드맵 §3.2). 요청/응답 스키마는 서술로부터 추정 — types.ts 상단 주석 참고.
+export const emailAuthApi = {
+  signup: (payload: EmailSignupPayload) =>
+    http<EmailSignupResponse>({ method: 'POST', path: '/v1/auth/email/signup', body: payload, context: 'email' }),
+  resend: (payload: EmailResendPayload) =>
+    http<EmailSignupResponse>({ method: 'POST', path: '/v1/auth/email/resend', body: payload, context: 'email' }),
+  verify: (payload: EmailVerifyPayload) =>
+    http<EmailVerifyResponse>({ method: 'POST', path: '/v1/auth/email/verify', body: payload, context: 'email' }),
+  // 로그인 성공 응답은 OAuth 와 동일한 토큰 계약이라고 가정(백엔드 로드맵 §3.4 "BU 토큰" 공통 정책).
+  login: (payload: EmailLoginPayload) =>
+    http<LoginResponse>({ method: 'POST', path: '/v1/auth/email/login', body: payload, context: 'email' }),
 };

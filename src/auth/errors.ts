@@ -13,6 +13,11 @@ export type AuthErrorCode =
   | 'cancelled' // 사용자가 브라우저에서 로그인 취소
   | 'state_mismatch' // CSRF state 불일치 (프론트 검증 실패)
   | 'config_missing' // client id 등 미설정
+  // ── 이메일 가입/로그인 — 백엔드 코드명 미확인, docs/social-login-api.md 상당 문서 확정 전까지 추정값 ──
+  | 'invalid_credentials' // 이메일 로그인 401 (이메일/비밀번호 불일치)
+  | 'email_not_verified' // 이메일 미인증 403 (로드맵 §3.2 서술로 확인됨, 코드명은 추정)
+  | 'email_conflict' // 이메일/닉네임 중복 409
+  | 'nickname_required' // 소셜 신규가입 시 닉네임 누락 (로드맵 §3.3, 코드명 추정)
   | 'unknown';
 
 export class AuthError extends Error {
@@ -33,13 +38,19 @@ const KNOWN: AuthErrorCode[] = [
   'invalid_refresh_token',
   'user_unavailable',
   'social_account_conflict',
+  'invalid_credentials',
+  'email_not_verified',
+  'email_conflict',
+  'nickname_required',
 ];
 
 const normalizeCode = (c: string): AuthErrorCode =>
   (KNOWN as string[]).includes(c) ? (c as AuthErrorCode) : 'unknown';
 
 // FastAPI 오류 본문 → AuthError. 토큰/코드는 절대 담지 않는다.
-export function toAuthError(status: number, body: unknown): AuthError {
+// context: 'oauth'(기본) = /oauth,/refresh,/me,/logout, 'email' = /email/* — 같은 HTTP status 라도
+// 엔드포인트에 따라 의미가 달라 fallback 매핑을 분리한다(예: 401 = 만료 토큰 vs 잘못된 비밀번호).
+export function toAuthError(status: number, body: unknown, context: 'oauth' | 'email' = 'oauth'): AuthError {
   const detail = (body as { detail?: unknown } | null)?.detail;
   if (detail && typeof detail === 'object' && !Array.isArray(detail)) {
     const d = detail as { code?: unknown; message?: unknown };
@@ -48,9 +59,15 @@ export function toAuthError(status: number, body: unknown): AuthError {
     }
   }
   if (status === 422) return new AuthError('validation_error', '요청 검증 오류', status);
-  if (status === 401) return new AuthError('invalid_access_token', 'unauthorized', status);
-  if (status === 403) return new AuthError('user_unavailable', 'forbidden', status);
-  if (status === 409) return new AuthError('social_account_conflict', 'conflict', status);
+  if (context === 'email') {
+    if (status === 401) return new AuthError('invalid_credentials', '이메일 또는 비밀번호가 올바르지 않습니다.', status);
+    if (status === 403) return new AuthError('email_not_verified', '이메일 인증이 필요합니다.', status);
+    if (status === 409) return new AuthError('email_conflict', '이미 사용 중인 이메일 또는 닉네임입니다.', status);
+  } else {
+    if (status === 401) return new AuthError('invalid_access_token', 'unauthorized', status);
+    if (status === 403) return new AuthError('user_unavailable', 'forbidden', status);
+    if (status === 409) return new AuthError('social_account_conflict', 'conflict', status);
+  }
   return new AuthError('unknown', typeof detail === 'string' ? detail : `HTTP ${status}`, status);
 }
 
@@ -77,6 +94,14 @@ export function authErrorMessage(e: AuthError): string {
       return '요청을 처리하지 못했습니다. 다시 시도해 주세요.';
     case 'network_error':
       return '네트워크 연결을 확인해 주세요.';
+    case 'invalid_credentials':
+      return '이메일 또는 비밀번호가 올바르지 않습니다.';
+    case 'email_not_verified':
+      return '이메일 인증이 필요합니다. 받은 편지함의 인증 링크를 확인해 주세요.';
+    case 'email_conflict':
+      return '이미 사용 중인 이메일 또는 닉네임입니다.';
+    case 'nickname_required':
+      return '처음 이용하는 계정이면 회원가입 화면에서 닉네임을 입력한 뒤 다시 시도해 주세요.';
     default:
       return '로그인 중 오류가 발생했습니다.';
   }

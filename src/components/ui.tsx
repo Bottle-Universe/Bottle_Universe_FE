@@ -1,6 +1,6 @@
 // Broadsheet 공용 UI 프리미티브 — 전 화면 공통 (세리프 타이포·신문 룰·태그·버튼)
 import React from 'react';
-import { Pressable, StyleProp, StyleSheet, Text, TextProps, TextStyle, View, ViewStyle } from 'react-native';
+import { Pressable, StyleProp, StyleSheet, Text, TextInput, TextInputProps, TextProps, TextStyle, View, ViewStyle } from 'react-native';
 import { C, font, ink, radius } from '../theme/tokens';
 
 // 세리프 텍스트 — sb: 600, it: 이탤릭. 모든 텍스트는 T로 렌더 (sans-serif 금지)
@@ -32,6 +32,44 @@ export function NewsRule({ left, right, thick = 2.5 }: { left: string; right?: s
         {right != null && <T style={{ fontSize: 10, color: ink(55) }}>{right}</T>}
       </View>
     </View>
+  );
+}
+
+// 라벨 + 세리프 TextInput 필드 — 로그인/회원가입/계정 폼 공용
+export function Field({ label, ...rest }: { label: string } & TextInputProps) {
+  return (
+    <View>
+      <T sb style={{ fontSize: 10.5, color: ink(70), marginBottom: 5 }}>{label}</T>
+      <TextInput
+        {...rest}
+        placeholderTextColor={ink(45)}
+        style={{
+          fontFamily: font.regular, fontSize: 13, color: C.text,
+          borderWidth: 1, borderColor: C.neutral300, borderRadius: radius,
+          paddingVertical: 9, paddingHorizontal: 10, backgroundColor: C.bg,
+        }}
+      />
+    </View>
+  );
+}
+
+// "OR" 구분선 — 폼과 소셜 로그인 버튼 사이
+export function OrDivider() {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+      <View style={{ flex: 1, height: 1, backgroundColor: C.neutral200 }} />
+      <T style={{ fontSize: 9.5, letterSpacing: 1.5, color: ink(40) }}>OR</T>
+      <View style={{ flex: 1, height: 1, backgroundColor: C.neutral200 }} />
+    </View>
+  );
+}
+
+// 폼 안내문 — tone='error'(로즈) | 'info'(그린, 성공/안내)
+export function FormNotice({ tone, children }: { tone: 'error' | 'info'; children: React.ReactNode }) {
+  return (
+    <T style={{ fontSize: 10.5, lineHeight: 15.5, color: tone === 'error' ? C.accent2_700 : C.green }}>
+      {children}
+    </T>
   );
 }
 

@@ -19,6 +19,8 @@ export interface FltState { cl: Record<string, true> | null; abvMin: number; abv
 // sub = 소셜 로그인 BU user UUID, provider = 로그인 수단 (db.ts 의 Profile 과 동일 스키마)
 export interface Profile { name: string; email?: string; joined: number; ghost?: boolean; sub?: string; provider?: 'google' | 'kakao' }
 export type SocialProvider = 'google' | 'kakao';
+export type AuthView = 'login' | 'signup';
+export type AuthBusy = SocialProvider | 'email' | null;
 
 export interface BUState {
   tab: Tab;
@@ -47,10 +49,15 @@ export interface BUState {
   country: CountryInfo | null; // 지구본 선택 국가
   hintOn: boolean; // ??? 라벨 힌트
   profile: Profile | null;
-  authName: string;
+  authView: AuthView; // 계정 탭 비로그인 상태에서 Login/SignUp 중 어느 화면을 보여줄지
+  authName: string; // 로그인=미사용, 회원가입/게스트=닉네임
   authEmail: string;
-  authBusy: SocialProvider | null; // 진행 중인 소셜 로그인 provider (버튼 잠금)
-  authError: string | null; // 마지막 소셜 로그인/세션 오류 메시지 (사용자 노출)
+  authPassword: string;
+  authPasswordConfirm: string; // 회원가입 전용
+  authBusy: AuthBusy; // 진행 중인 로그인 수단(버튼 잠금)
+  authError: string | null; // 마지막 로그인/세션 오류 메시지 (사용자 노출)
+  authErrorCode: string | null; // authError 의 원인 코드 — 화면이 조건 분기(예: 인증메일 재발송 버튼)에 사용
+  authNotice: string | null; // 오류 아님 — 가입 후 "인증 메일을 보냈습니다" 류 안내
   dataVersion: number; // BU.drunk/list 변경 시 증가 — 파생 뷰 리렌더 트리거
   introOn: boolean; // 앱 첫 진입 랜딩(로고) 오버레이 — 시작 버튼으로 닫힘
 }
@@ -63,8 +70,9 @@ const initial: BUState = {
   hasScan: false, registered: [], scanResultOn: false, scanResult: null, uniMode: null,
   searchOn: false, q: '', filterOn: false,
   flt: { cl: null, abvMin: 0, abvMax: 61 },
-  country: null, hintOn: false, profile: null, authName: '', authEmail: '',
-  authBusy: null, authError: null,
+  country: null, hintOn: false, profile: null,
+  authView: 'login', authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
+  authBusy: null, authError: null, authErrorCode: null, authNotice: null,
   dataVersion: 0, introOn: true,
 };
 
@@ -86,7 +94,10 @@ interface StoreValue {
   registerManual: () => void; // 데이터셋/웹에 없을 때 읽은 라벨로 직접 등록
   goBottle: (id: string) => void; // 우주 탭 이동 + 포커스 + 파동
   markTasted: (rec: TastedRecord) => void; // 도감에서 바틀 시음 기록
-  login: () => void; // 로컬 데모 계정(닉네임)
+  login: () => void; // 게스트(로컬 전용, 서버 미전송) 계정 — 오프라인/백엔드 미배포 상황의 데모 경로
+  emailLogin: () => Promise<void>;
+  emailSignup: () => Promise<void>;
+  resendVerification: () => Promise<void>;
   socialLogin: (provider: SocialProvider) => Promise<void>; // Google/Kakao OAuth
   logout: () => void;
   mode: UniMode; // uniMode ?? 'space'
@@ -128,7 +139,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     // refresh 최종 실패로 세션이 끊기면 로컬 프로필도 비우고 안내 (문서 §8)
     auth.setForcedLogoutHandler(() => {
       db.clearProfile();
-      set({ profile: null, authError: '세션이 만료되었습니다. 다시 로그인해 주세요.' });
+      set({ profile: null, authError: '세션이 만료되었습니다. 다시 로그인해 주세요.', authErrorCode: null });
     });
     (async () => {
       const stored = await db.getProfile().catch(() => null);
@@ -265,30 +276,100 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     setTimeout(() => bus.emit('bu-pulse', { id }), 350);
   }, [set]);
 
+  // 게스트 — 서버로 전송되지 않는 로컬 전용 프로필. 닉네임을 안 적었으면 자동 생성해
+  // 로그인 화면의 "Continue as guest" 를 원탭으로 동작시킨다(백엔드 미배포 상황의 폴백 경로).
   const login = useCallback(() => {
     const s = stRef.current;
-    const name = s.authName.trim();
-    if (!name) return;
-    const p: Profile = { name, email: s.authEmail.trim(), joined: Date.now() };
+    const name = s.authName.trim() || `Explorer ${Math.floor(1000 + Math.random() * 9000)}`;
+    const p: Profile = { name, email: s.authEmail.trim() || undefined, joined: Date.now() };
     db.setProfile(p);
-    set({ profile: p, authName: '', authEmail: '' });
+    set({
+      profile: p, authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
+      authError: null, authErrorCode: null, authNotice: null,
+    });
+  }, [set]);
+
+  // 이메일 로그인 (백엔드 로드맵 §3.2)
+  const emailLogin = useCallback(async () => {
+    const s = stRef.current;
+    const email = s.authEmail.trim();
+    const password = s.authPassword;
+    if (!email || !password || s.authBusy) return;
+    set({ authBusy: 'email', authError: null, authErrorCode: null });
+    try {
+      const session = await auth.emailLogin(email, password);
+      const prev = await db.getProfile().catch(() => null);
+      const p = auth.toProfile(session.user, prev);
+      await db.setProfile(p);
+      set({
+        profile: p, authBusy: null, authError: null, authErrorCode: null, authNotice: null,
+        authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
+      });
+    } catch (e) {
+      set({ authBusy: null, authError: auth.errorMessage(e), authErrorCode: auth.errorCode(e) });
+    }
+  }, [set]);
+
+  // 이메일 가입 — 성공해도 로그인은 안 됨(이메일 인증 전, §3.2). 인증 메일 안내 후 로그인 화면으로 전환.
+  const emailSignup = useCallback(async () => {
+    const s = stRef.current;
+    const nickname = s.authName.trim();
+    const email = s.authEmail.trim();
+    const password = s.authPassword;
+    if (!nickname || !email || !password || s.authBusy) return;
+    if (password !== s.authPasswordConfirm) {
+      set({ authError: '비밀번호가 일치하지 않습니다.', authErrorCode: null });
+      return;
+    }
+    set({ authBusy: 'email', authError: null, authErrorCode: null });
+    try {
+      await auth.emailSignup({ email, password, nickname });
+      set({
+        authBusy: null, authError: null, authErrorCode: null, authView: 'login',
+        authNotice: `${email} 로 인증 메일을 보냈습니다. 메일함을 확인한 뒤 로그인해 주세요.`,
+        authPassword: '', authPasswordConfirm: '',
+      });
+    } catch (e) {
+      set({ authBusy: null, authError: auth.errorMessage(e), authErrorCode: auth.errorCode(e) });
+    }
+  }, [set]);
+
+  // 인증 메일 재발송 — 로그인 시도가 email_not_verified 로 막혔을 때 사용
+  const resendVerification = useCallback(async () => {
+    const s = stRef.current;
+    const email = s.authEmail.trim();
+    if (!email || s.authBusy) return;
+    set({ authBusy: 'email', authError: null });
+    try {
+      await auth.resendVerification(email);
+      set({ authBusy: null, authError: null, authErrorCode: null, authNotice: `${email} 로 인증 메일을 다시 보냈습니다.` });
+    } catch (e) {
+      set({ authBusy: null, authError: auth.errorMessage(e), authErrorCode: auth.errorCode(e) });
+    }
   }, [set]);
 
   // Google/Kakao OAuth — 브라우저에서 code 받기 → 백엔드 교환 → 세션 저장 → 프로필 반영 (문서 §2·§4·§5)
+  // 회원가입 화면(authView='signup')에서 눌렀으면 입력해 둔 닉네임을 신규가입용으로 함께 보낸다(로드맵 §3.3).
   const socialLogin = useCallback(async (provider: SocialProvider) => {
     if (stRef.current.authBusy) return;
-    set({ authBusy: provider, authError: null });
+    set({ authBusy: provider, authError: null, authErrorCode: null });
     try {
-      const session = await auth.socialLogin(provider);
+      const s = stRef.current;
+      const nickname = s.authView === 'signup' ? s.authName.trim() || undefined : undefined;
+      const session = await auth.socialLogin(provider, nickname);
       const prev = await db.getProfile().catch(() => null);
       const p = auth.toProfile(session.user, prev);
       p.provider = provider;
       await db.setProfile(p);
-      set({ profile: p, authBusy: null, authError: null, authName: '', authEmail: '' });
+      set({
+        profile: p, authBusy: null, authError: null, authErrorCode: null, authNotice: null,
+        authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
+      });
     } catch (e) {
       // 사용자가 취소한 경우엔 오류 문구를 띄우지 않는다
-      const cancelled = auth.errorCode(e) === 'cancelled';
-      set({ authBusy: null, authError: cancelled ? null : auth.errorMessage(e) });
+      const code = auth.errorCode(e);
+      const cancelled = code === 'cancelled';
+      set({ authBusy: null, authError: cancelled ? null : auth.errorMessage(e), authErrorCode: cancelled ? null : code });
     }
   }, [set]);
 
@@ -297,15 +378,24 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     auth.logout().catch(() => { /* 로컬 정리는 auth.logout 내부에서 보장 */ });
     db.clearProfile();
     // 시음 기록은 계정 전환 effect가 새 계정(anon) 기준으로 재로드 — 별자리·지구본 초기화
-    set({ profile: null, authName: '', authEmail: '', authError: null });
+    set({
+      profile: null, authView: 'login', authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
+      authError: null, authErrorCode: null, authNotice: null,
+    });
   }, [set]);
 
   const mode: UniMode = st.uniMode || 'space';
   const dark = mode === 'space';
 
   const value = useMemo<StoreValue>(
-    () => ({ st, set, startScan, pickCandidate, closeScanResult, scanManualSearch, scanWebSearch, registerManual, goBottle, markTasted, login, socialLogin, logout, mode, dark }),
-    [st, set, startScan, pickCandidate, closeScanResult, scanManualSearch, scanWebSearch, registerManual, goBottle, markTasted, login, socialLogin, logout, mode, dark],
+    () => ({
+      st, set, startScan, pickCandidate, closeScanResult, scanManualSearch, scanWebSearch, registerManual,
+      goBottle, markTasted, login, emailLogin, emailSignup, resendVerification, socialLogin, logout, mode, dark,
+    }),
+    [
+      st, set, startScan, pickCandidate, closeScanResult, scanManualSearch, scanWebSearch, registerManual,
+      goBottle, markTasted, login, emailLogin, emailSignup, resendVerification, socialLogin, logout, mode, dark,
+    ],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

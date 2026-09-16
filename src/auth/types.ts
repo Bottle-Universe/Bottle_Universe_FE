@@ -25,3 +25,38 @@ export interface StoredSession {
   expiresAt: number; // epoch ms — access token 만료 시각
   user: AuthUser;
 }
+
+// ── 이메일 가입/로그인 (백엔드 로드맵 §3.2) ──────────────────────────────
+// 정확한 요청/응답 스키마는 이 저장소에 명세가 없어 §3.2 서술과 OAuth 계약(§6)에 맞춰 추정했다.
+// docs/social-login-api.md 상당의 이메일 전용 문서가 확정되면 이 파일과 auth/api.ts 를 맞춰 갱신할 것.
+
+export interface EmailSignupPayload {
+  email: string;
+  password: string;
+  nickname: string; // 2~20자, 한글·영문·숫자·밑줄 (§3.2)
+}
+
+export interface EmailLoginPayload {
+  email: string;
+  password: string;
+}
+
+export interface EmailResendPayload {
+  email: string;
+}
+
+export interface EmailVerifyPayload {
+  token: string;
+}
+
+// 가입 직후엔 이메일이 미인증 상태라 토큰을 바로 내주지 않는다고 가정(§3.2 "인증 전 로그인 차단").
+// 정확한 필드가 확정되기 전까지 message 외 필드는 unknown 으로 열어 둔다.
+export interface EmailSignupResponse {
+  message?: string;
+  [k: string]: unknown;
+}
+
+export interface EmailVerifyResponse {
+  message?: string;
+  [k: string]: unknown;
+}
