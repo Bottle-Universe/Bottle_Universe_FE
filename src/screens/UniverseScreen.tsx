@@ -1,6 +1,6 @@
 // 향미 우주 / 원산지 지구본 — 3D(UniverseView) 위 오버레이 UI 전부
 // 레퍼런스: dc.html data-screen-label="향미 우주" (62–190행) + renderVals() 우주 관련 값
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
@@ -172,6 +172,7 @@ function ClChip({ label, on, onPress }: { label: string; on: boolean; onPress: (
 
 export default function UniverseScreen() {
   const { st, set, mode, dark } = useBU();
+  const [showCatLines, setShowCatLines] = useState(false);
 
   // 우상단 필터 버튼 등장/합체 애니메이션 — 1=우주(검색+필터 2개), 0=지구본(검색 1개).
   // space→globe: 필터가 고정된 검색 버튼으로 슬라이드·축소되며 합쳐짐 / globe→space: 검색 버튼에서 분리돼 나옴.
@@ -269,6 +270,7 @@ export default function UniverseScreen() {
           onlyIds={onlyIds}
           autoRotate
           visible={st.tab === 'universe' && st.page !== 'detail'}
+          showCatLines={showCatLines}
         />
       </View>
 
@@ -290,18 +292,18 @@ export default function UniverseScreen() {
             />
           ))}
         </View>
-        {/* 우상단 아이콘 버튼 묶음 — 검색(고정) + 필터(우주 전용, 전환 애니메이션). 폭 76 = 34+8+34 */}
-        <View style={{ position: 'absolute', top: 0, right: 0, width: 76, height: 34 }} pointerEvents="box-none">
+        {/* 우상단 아이콘 버튼 묶음 — 필터(우주 전용, 전환 애니메이션) + 선표시(우주 전용) + 검색(고정). 폭 118 = 34+8+34+8+34 */}
+        <View style={{ position: 'absolute', top: 0, right: 0, width: 118, height: 34 }} pointerEvents="box-none">
           {/* 필터 — 항상 마운트, filterAnim으로 검색 버튼에서 분리/합체. globe 모드에선 터치 비활성 */}
           <Animated.View
             pointerEvents={dark ? 'auto' : 'none'}
             style={{
               position: 'absolute',
-              right: 42,
+              right: 84,
               top: 0,
               opacity: filterAnim,
               transform: [
-                { translateX: filterAnim.interpolate({ inputRange: [0, 1], outputRange: [42, 0] }) },
+                { translateX: filterAnim.interpolate({ inputRange: [0, 1], outputRange: [84, 0] }) },
                 { scale: filterAnim.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] }) },
               ],
             }}
@@ -317,7 +319,13 @@ export default function UniverseScreen() {
           </Animated.View>
 
           {/* 검색 — 두 모드 공통 고정. 버튼·아이콘 색은 모드에 따라 함께 전환 */}
-          <View style={{ position: 'absolute', right: 0, top: 0 }}>
+          <View style={{ position: 'absolute', right: 0, top: 0, flexDirection: 'row', gap: 8 }}>
+            {/* 별자리 연결선 토글 — 우주 모드 전용 */}
+            {dark && (
+              <UIconBtn dark={dark} onPress={() => setShowCatLines((v) => !v)}>
+                <T style={{ fontSize: 15, lineHeight: 16, color: showCatLines ? C.accent : C.text }}>✦</T>
+              </UIconBtn>
+            )}
             <UIconBtn dark={dark} onPress={() => set((s) => ({ searchOn: !s.searchOn, filterOn: false }))}>
               <SearchIcon size={16} color={inkC} />
             </UIconBtn>

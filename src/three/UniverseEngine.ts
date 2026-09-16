@@ -62,6 +62,7 @@ export class UniverseEngine {
   private _neon = NEON;
   private _inkDark: boolean | null = null;
   private _visible = true; // 우주 화면 표시 여부 (렌더 게이팅)
+  private _showCatLines = false;
 
   // 씬 객체
   private _points: Record<string, PointGroup> = {};
@@ -78,6 +79,7 @@ export class UniverseEngine {
   private _glowTex!: THREE.Texture;
   private _ringTex!: THREE.Texture;
   private _lines: THREE.Line[] = [];
+  private _catLines: THREE.Line[] = [];
   private _ctryLines: THREE.Line[] = [];
   private _fx: { s: THREE.Sprite; t0: number; dur: number }[] = [];
   private _ray!: THREE.Raycaster;
@@ -105,7 +107,7 @@ export class UniverseEngine {
   private _off: (() => void)[] = [];
   private _renderErrLogged = false;
 
-  constructor(cb: EngineCallbacks, initial: { mode: 'space' | 'globe'; focusId: string; cats: string; hiddenIds: string; onlyIds: string; autoRotate: boolean }) {
+  constructor(cb: EngineCallbacks, initial: { mode: 'space' | 'globe'; focusId: string; cats: string; hiddenIds: string; onlyIds: string; autoRotate: boolean; showCatLines?: boolean }) {
     this.cb = cb;
     this._mGoal = initial.mode === 'globe' ? 0 : 1;
     this._m = this._mGoal;
@@ -114,6 +116,7 @@ export class UniverseEngine {
     this._hiddenSet = this.parseCsv(initial.hiddenIds);
     this._onlySet = this.parseOnly(initial.onlyIds);
     this._auto = initial.autoRotate;
+    this._showCatLines = initial.showCatLines ?? false;
   }
 
   // ── 초기화 ──────────────────────────────────────────
@@ -750,12 +753,61 @@ export class UniverseEngine {
       e.core.visible = vis;
       e.glow.visible = vis && !e.unk && this._m > 0.02;
     }
+    this.buildCategoryLines();
   }
 
   private clearLines() {
     const s = this.scene;
     this._lines.forEach((l) => { s.remove(l); l.geometry.dispose(); (l.material as THREE.Material).dispose(); });
     this._lines = [];
+  }
+
+  setShowCatLines(v: boolean) {
+    if (v === this._showCatLines) return;
+    this._showCatLines = v;
+    if (this.ready) this.buildCategoryLines();
+  }
+
+  private buildCategoryLines() {
+    if (this.scene) {
+      this._catLines.forEach((l) => { this.scene.remove(l); l.geometry.dispose(); (l.material as THREE.Material).dispose(); });
+    }
+    this._catLines = [];
+    if (!this.scene || this._mGoal !== 1 || !this._showCatLines) return;
+    const catsOn = this.catsOn();
+    for (const cat in this._points) {
+      const grp = this._points[cat];
+      if (!grp || !grp.on) continue;
+      if (catsOn && !catsOn.has(cat)) continue;
+      const bs = grp.bs;
+      if (bs.length < 2) continue;
+      const mat = new THREE.LineBasicMaterial({ color: grp.neon, transparent: true, opacity: 0.45, depthWrite: false, linewidth: 2 });
+      // Prim's MST — 같은 카테고리 별 전체를 거리 무관하게 하나의 연결 그룹으로 묶음
+      const pos = bs.map((b) => this._dp(b));
+      const inTree = new Array(bs.length).fill(false);
+      inTree[0] = true;
+      for (let step = 1; step < bs.length; step++) {
+        let bestD = Infinity, bi = -1, bj = -1;
+        for (let i = 0; i < bs.length; i++) {
+          if (!inTree[i]) continue;
+          for (let j = 0; j < bs.length; j++) {
+            if (inTree[j]) continue;
+            const p = pos[i], q = pos[j];
+            const d = Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+            if (d < bestD) { bestD = d; bi = i; bj = j; }
+          }
+        }
+        if (bi < 0) break;
+        inTree[bj] = true;
+        const p = pos[bi], q = pos[bj];
+        const line = new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(p[0], p[1], p[2]), new THREE.Vector3(q[0], q[1], q[2])]),
+          mat,
+        );
+        this.scene.add(line);
+        this._catLines.push(line);
+      }
+    }
   }
 
   // 현재 실제로 렌더 중인 점(별/핀)의 id 집합 — 연결선을 여기 있는 것에만 긋기 위함
@@ -767,9 +819,11 @@ export class UniverseEngine {
 
   private applyFocus(tween: boolean) {
     const b = this._byId[this._focusId];
-    this.clearLines();
+    // 포커스 선만 제거 — _catLines는 별도 관리
+    this._lines.forEach((l) => { this.scene.remove(l); l.geometry.dispose(); (l.material as THREE.Material).dispose(); });
+    this._lines = [];
     this._focusB = b || null;
-    if (!b) { this._marker.visible = false; this._tgtGoal = [0, 0, 0]; return; }
+    if (!b) { this._marker.visible = false; this._tgtGoal = [0, 0, 0]; this.buildCategoryLines(); return; }
     const space = this._m > 0.5;          // 현재 모프 상태 — 연결선 시각용
     const goalSpace = this._mGoal === 1;  // 모드 의도 — 별자리→지구본 모프 도중(포커스가 뒤늦게 적용)에도
                                           // 목적지 기준으로 국가 선택·줌을 판정(모프값 _m은 전환 초기엔 아직 space라 놓침)
@@ -820,6 +874,7 @@ export class UniverseEngine {
       }
       this._idleAt = this.now();
     }
+    this.buildCategoryLines();
   }
 
   // ── 입력 ────────────────────────────────────────────

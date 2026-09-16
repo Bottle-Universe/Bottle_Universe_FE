@@ -14,6 +14,7 @@ export interface UniverseViewProps {
   onlyIds: string;
   autoRotate: boolean;
   visible: boolean; // 우주 탭이 실제로 보일 때만 true — 렌더 게이팅
+  showCatLines: boolean;
 }
 
 type Touch = { id: number; x: number; y: number };
@@ -40,7 +41,7 @@ export default function UniverseView(props: UniverseViewProps) {
     try {
       const p = propsRef.current;
       const eng = new UniverseEngine({ onLabels }, {
-        mode: p.mode, focusId: p.focusId, cats: p.cats, hiddenIds: p.hiddenIds, onlyIds: p.onlyIds, autoRotate: p.autoRotate,
+        mode: p.mode, focusId: p.focusId, cats: p.cats, hiddenIds: p.hiddenIds, onlyIds: p.onlyIds, autoRotate: p.autoRotate, showCatLines: p.showCatLines,
       });
       engineRef.current = eng;
       const { w, h } = sizeRef.current;
@@ -65,6 +66,7 @@ export default function UniverseView(props: UniverseViewProps) {
   useEffect(() => { engineRef.current?.setOnly(props.onlyIds); }, [props.onlyIds]);
   useEffect(() => { engineRef.current?.setAutoRotate(props.autoRotate); }, [props.autoRotate]);
   useEffect(() => { engineRef.current?.setVisible(props.visible); }, [props.visible]);
+  useEffect(() => { engineRef.current?.setShowCatLines(props.showCatLines); }, [props.showCatLines]);
 
   useEffect(() => () => { engineRef.current?.dispose(); engineRef.current = null; }, []);
 
