@@ -5,9 +5,10 @@
 이메일 가입/인증/로그인, BU 토큰 발급을 갖추고 있다. 프론트는 OAuth 앞단(브라우저에서 code 받기),
 이메일 폼 제출, 토큰 수명주기, 인증 메일 딥링크 수신을 담당한다.
 
-⚠️ 이메일 가입/인증(`EmailSignupPayload` 등, [types.ts](types.ts))과 오류 코드(`email_not_verified`,
-`nickname_required` 등, [errors.ts](errors.ts))는 **`docs/social-login-api.md` 상당의 확정 문서가 아직
-없어 로드맵 서술에서 역추론한 추정값**이다. 문서가 오면 `types.ts`/`api.ts`/`errors.ts`를 대조해 갱신할 것.
+**소셜 로그인 계약은 백엔드 답변으로 확정**됐다(아래 "백엔드 확정 계약"). 반면 **이메일** 가입/인증
+(`EmailSignupPayload` 등, [types.ts](types.ts))과 이메일 쪽 오류 코드(`invalid_credentials`, `email_conflict`,
+`email_not_verified` 코드명)는 **아직 확정 문서가 없어 로드맵 서술에서 역추론한 추정값**이다.
+문서가 오면 `types.ts`/`api.ts`/`errors.ts`를 대조해 갱신할 것.
 
 ## 흐름
 
@@ -17,7 +18,7 @@ LoginScreen "Continue with ~" ─▶ store.socialLogin(provider)          # 닉�
        ├─ authorize(provider)              social.ts  · expo-auth-session 로 브라우저 열기
        │    · state 자동 생성 + callback 에서 비교 (문서 §2·§9.2)
        │    · PKCE(S256) — usePKCE 시 code_verifier 동봉 (문서 §2)
-       ├─ authApi.oauth(provider, {code, redirect_uri, code_verifier?})   api.ts
+       ├─ authApi.oauth(provider, {code, redirect_uri, code_verifier?, nickname?})   api.ts
        │    · POST /v1/auth/oauth/{google|kakao}
        └─ setSession(LoginResponse)        session.ts · 토큰 저장
              └─ storage.ts · expo-secure-store(네이티브) / AsyncStorage(웹)
@@ -29,9 +30,11 @@ SocialNicknameScreen "Continue" ─▶ store.submitSocialNickname()
 
 **소셜 로그인/가입은 화면이 하나** — LoginScreen 의 "Continue with Google/Kakao"만 있으면 되고, 기존/신규
 계정 여부는 백엔드가 판정한다. SignUpScreen 은 이메일 가입 전용이며 소셜 버튼이 없다. authorization
-code 는 1회용(문서 §8)이라 신규 계정 판정 시 브라우저가 한 번 더 열린다 — "최초 연동 직후 닉네임 설정"을
-완전히 매끄러운 단일 왕복으로 만들려면 백엔드가 code exchange 를 코드/닉네임 두 단계로 쪼개는 API가
-필요하다(현재는 없음 — §3.3 계약이 한 요청에 `nickname`을 동봉하는 방식이라 이 우회로 구현했다).
+code 는 1회용(문서 §8)이라 신규 계정 판정 시 브라우저가 한 번 더 열린다 — 백엔드도 "닉네임 없이 요청해
+`422 nickname_required` 를 받으면 닉네임 입력 후 소셜 로그인을 다시 시작해 새 code 를 받아야 한다"고 확정했다.
+백엔드가 MVP 에서 가장 단순하다고 권한 "로그인 시작 전에 닉네임부터 받기"와의 차이: 그 방식은 신규 사용자의
+브라우저 왕복이 1번이지만 **기존 사용자도 쓸 일 없는 닉네임을 먼저 입력**해야 한다. 지금 구현은 그 반대로
+기존 사용자를 방해하지 않고, 신규 사용자만 왕복이 2번이다(신규 가입은 1회성이라 이쪽을 택했다).
 
 - **토큰 저장**: access+refresh+user 를 하나의 JSON 값으로 저장 → 회전 시 원자적 교체(문서 §7).
   네이티브는 Android Keystore / iOS Keychain(`expo-secure-store`), 웹은 SecureStore 미지원이라 AsyncStorage 폴백.
@@ -68,27 +71,107 @@ code 는 1회용(문서 §8)이라 신규 계정 판정 시 브라우저가 한 
 | 변수 | 설명 |
 | --- | --- |
 | `EXPO_PUBLIC_AUTH_API_URL` | 인증 API 주소. 미설정 시 `EXPO_PUBLIC_API_URL` 재사용 |
+| `EXPO_PUBLIC_AUTH_LINK_HOST` | **App Link 도메인**(호스트만, 예 `auth.example.com`). 설정 시 Android 의 `redirect_uri` 가 `https://<host>/oauth/<provider>/callback` 로 구성되고 `app.config.js` 가 `intentFilters` 를 주입 |
 | `EXPO_PUBLIC_GOOGLE_CLIENT_ID` | 백엔드 교환에 쓰는 **Web application** OAuth client ID 와 동일(문서 §10) |
-| `EXPO_PUBLIC_GOOGLE_REDIRECT_URI` | provider 콘솔 등록값과 완전히 동일. 미설정 시 `bottleuniverse://oauth/google/callback` |
+| `EXPO_PUBLIC_GOOGLE_REDIRECT_URI` | 명시 redirect(최우선). provider 콘솔 등록값과 완전히 동일해야 함. 우선순위: 이 값 → App Link(Android+`AUTH_LINK_HOST`) → `bottleuniverse://oauth/google/callback` |
 | `EXPO_PUBLIC_KAKAO_CLIENT_ID` | Kakao **REST API 키**(문서 §11). Native App Key 아님 |
 | `EXPO_PUBLIC_KAKAO_REDIRECT_URI` | 위와 동일 규칙 |
 | `EXPO_PUBLIC_{GOOGLE,KAKAO}_SCOPES` | 선택. Google 기본 `openid email profile`, Kakao 기본 비움 |
 | `EXPO_PUBLIC_{GOOGLE,KAKAO}_USE_PKCE` | 선택. 기본 `true`(S256). `false` 시 `code_verifier` 미전송 |
 
-`app.json` 에 `"scheme": "bottleuniverse"` 추가됨(기본 redirect URI 용).
+`app.json` 에 `"scheme": "bottleuniverse"` 추가됨(도메인 확정 전 로컬 개발용 기본 redirect URI).
+[app.config.js](../../app.config.js) 는 `app.json` 을 그대로 두고 `EXPO_PUBLIC_AUTH_LINK_HOST` 가 있을 때만
+Android `intentFilters`(`autoVerify: true`, `https://<host>/oauth*`)를 덧붙인다. 없으면 no-op.
 
-## 배포 전 확정 필요 (문서 §13 — 프론트 관련)
+## 백엔드 확정 계약 (소셜 로그인)
 
-- **운영 callback URI**: Google/Kakao 콘솔, `EXPO_PUBLIC_*_REDIRECT_URI`, 백엔드로 넘기는 `redirect_uri`
-  세 곳의 문자열이 **완전히 동일**해야 한다. 확정되면 env 값만 채우면 된다.
-- **Android `applicationId`**: 현재 `com.anonymous.BottleUniverse` (`app.json`). 확정 후 교체.
-- **서명 지문(SHA-1/-256)**: debug·release·Play App Signing 각각을 provider 콘솔에 등록.
-- **redirect 수신 방식**: Google **Web** client 는 커스텀 스킴 redirect 를 허용하지 않는다.
-  운영에서는 `https://<프론트인증도메인>/oauth/<provider>/callback` 호스팅 페이지가
-  `code`·`state` 를 받아 `bottleuniverse://` 로 302 되돌리는 브리지가 필요하다(App Link 검증 대안).
-- **Kakao 이메일 미제공 사용자 추가 정보 UX**: 현재는 `display_name || email || 'Explorer'` 로 표시만 함.
+- **callback 구조 = Android App Link**: 앱이 App Link 로 `code`/`state` 를 받는다 → 앱이 `state` 검증 →
+  `POST /v1/auth/oauth/{provider}` 로 `code` 전달 → BU 토큰 수신. "백엔드 callback 후 `bottleuniverse://`
+  딥링크" 방식은 도입하지 않는다(이전에 여기 적어 뒀던 https→스킴 302 브리지 페이지는 **불필요**).
+- **`state` = 앱 책임**: 매 로그인마다 예측 불가능한 값 생성, callback 값이 다르면 중단([social.ts](social.ts)).
+  백엔드는 `state` 를 받지도 검증하지도 않는다.
+- **PKCE = S256 권장**: `code_verifier` 는 로그인 시도 동안만 메모리에 보관, PKCE 를 썼을 때만 전송.
+  임의 문자열이나 Swagger 의 `"string"` 금지.
+- **`redirect_uri`**: `https://auth.<서비스도메인>/oauth/{google|kakao}/callback` 형식으로 통일.
+  Google Console · Kakao Developers · authorization 요청 · 백엔드 POST 4곳이 **바이트 단위로 동일**해야 한다.
+  (백엔드는 운영 전 서버측 redirect_uri allowlist 검증을 추가할 예정 — 등록한 문자열과 다르면 거절된다.)
+- **`nickname`**: 요청 JSON 최상위 필드. 신규 사용자 생성엔 필수, 기존 소셜 계정은 생략 가능.
+  2~20자, 한글·영문·숫자·밑줄, 대소문자 무시 전체 고유. 성공 응답의 `user.nickname` 은 항상 존재
+  → `toProfile()` 이 표시 이름으로 사용한다.
+
+| HTTP | `detail.code` | 프론트 처리 |
+| --- | --- | --- |
+| 401 | `oauth_exchange_failed` | code 만료·재사용, redirect URI/PKCE 불일치, provider 설정 오류 → 새 OAuth 로그인부터 재시작 |
+| 403 | `user_unavailable` | 토큰 삭제 후 안내 |
+| 409 | `nickname_already_taken` | 닉네임 화면 유지 + 재입력 안내 |
+| 409 | `social_account_conflict` | 일반 오류 안내 |
+| 422 | `nickname_required` | 신규 가입 → 닉네임 화면 → **새 code 로** 재시도 |
+| 422 | `invalid_nickname` | 닉네임 화면 유지 + 형식 안내 |
+| 422 | FastAPI 검증 오류(`detail` 이 배열) | 요청 구성 오류(`code`/`redirect_uri` 누락·길이 초과 등) — `validation_error` |
+
+오류 본문은 현재 `{ "detail": { "code": "..." } }`(`oauth_exchange_failed` 만 `message` 동봉)이며,
+백엔드가 운영 전 `{ "error": { "code", "message" } }` 로 통일하길 권장했다. [errors.ts](errors.ts)의
+`toAuthError` 는 **두 형태를 모두 받는다** — 통일돼도 코드 변경 없이 동작한다.
+
+## App Link 셋업 체크리스트 (도메인 확정 후)
+
+1. `EXPO_PUBLIC_AUTH_LINK_HOST=auth.<서비스도메인>` 설정(`.env` / EAS 환경변수).
+2. **dev client 재빌드** — `intentFilters` 는 네이티브 매니페스트라 Metro 재시작만으론 반영되지 않는다
+   (`npx expo prebuild --clean` 후 `npx expo run:android`). Expo Go 에서는 이 도메인을 앱이 받을 수 없다.
+3. 해당 호스트에 `https://auth.<서비스도메인>/.well-known/assetlinks.json` 배포(인프라 담당, 아래 템플릿).
+   `autoVerify` 는 설치 시점에 이 파일을 확인한다 — 실패하면 https 링크가 앱이 아니라 **브라우저로 열린다**.
+4. Google Console(Web client 승인된 redirect URI)과 Kakao Developers(Redirect URI)에
+   `https://auth.<서비스도메인>/oauth/google/callback`, `.../oauth/kakao/callback` 을 정확히 등록.
+5. 확인: `adb shell pm get-app-links <applicationId>` 로 도메인 상태가 `verified` 인지 본다.
+
+```json
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "<applicationId>",
+      "sha256_cert_fingerprints": [
+        "<debug SHA-256>",
+        "<release/업로드 키 SHA-256>",
+        "<Play App Signing SHA-256>"
+      ]
+    }
+  }
+]
+```
+
+## 아직 미정 / 범위 밖
+
+- **운영 도메인** — 정해지면 위 체크리스트만 수행하면 된다(코드 변경 없음).
+- **Android `applicationId`**: 현재 `com.anonymous.BottleUniverse` (`app.json`, Expo 템플릿 기본값) — 콘솔 등록·
+  `assetlinks.json` 에 들어가는 값이므로 도메인과 함께 확정 후 교체. **서명 지문**(debug/release/Play)도 동일.
+- **iOS**: 백엔드 결정이 Android App Link 뿐이라 iOS 소셜 로그인은 범위 밖이다. `ASWebAuthenticationSession`
+  은 https redirect 를 iOS 17.4+ 에서 `preferUniversalLinks` 로만 받고(Expo 문서), 그러려면
+  `ios.associatedDomains` + `apple-app-site-association` 이 추가로 필요하다. iOS 를 지원할 때 별도 결정.
+- **Kakao 이메일 미제공 사용자 추가 정보 UX**: 현재는 `nickname` 을 표시 이름으로 쓰고 이메일은 없이 진행.
+- **이메일 인증 링크 형태**(위 딥링크 절)는 여전히 백엔드와 미확인.
 
 ## 로깅 금지 (문서 §3·§9.10)
 
 authorization code, `code_verifier`, provider token, BU access/refresh token 을
 로그·분석 이벤트·오류 리포트·URL query 에 남기지 않는다. 이 모듈은 토큰을 콘솔에 출력하지 않는다.
+
+## 테스트
+
+```sh
+node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON \
+  --import ./tests/auth/register.mjs --test tests/auth/*.test.mjs
+```
+
+의존성 추가 없이 Node 내장 러너(`node --test`, Node 22.18+/24)로 돈다. `tests/auth/hooks.mjs` 가
+`react-native`·`expo-*` 를 `tests/auth/stubs/` 의 스텁으로 바꾸고 확장자 없는 import 를 `.ts` 로 풀어 준다.
+
+- **검증하는 것**: 오류 코드 매핑, 닉네임 규칙, redirect_uri 우선순위, `app.config.js`, 요청 본문 계약
+  (`code`/`redirect_uri`/`code_verifier?`/`nickname?`), `state` 검증·취소·오류 시 code 미전송, code 1회 사용,
+  SecureStore 저장, refresh 회전·single-flight·강제 로그아웃·로그아웃, 진행 중 refresh 와 로그아웃/재로그인 경합,
+  토큰·code 의 로그 유출.
+- **검증하지 않는 것**: 실제 백엔드(문서화된 계약을 흉내 내는 가짜 서버를 상대로 함), 실제 `expo-auth-session`
+  (state 난수·PKCE 해시·Custom Tab 의 App Link 복귀), `store.tsx`/화면(닉네임 화면 전환 등 React 계층),
+  15초 fetch 타임아웃. 이 부분은 실기기 + 실제 백엔드 staging 에서 확인해야 한다.
+- 테스트는 사용자의 `.env` 를 읽지 않는다(각 파일이 필요한 `EXPO_PUBLIC_*` 를 스스로 설정).

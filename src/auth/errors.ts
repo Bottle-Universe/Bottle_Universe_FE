@@ -1,5 +1,6 @@
 // auth/errors.ts — 인증 오류 코드 + 사용자 메시지 (문서 §8).
-// 백엔드 오류 본문: { "detail": { "code": "...", "message": "..." } } 또는 422 시 문자열/배열.
+// 백엔드 오류 본문(현재): { "detail": { "code": "...", "message"?: "..." } }, FastAPI 검증 오류는 detail 이 배열.
+// 백엔드가 운영 전 통일을 권장한 { "error": { "code": "...", "message": "..." } } 도 함께 받는다.
 
 export type AuthErrorCode =
   | 'oauth_exchange_failed'
@@ -17,7 +18,10 @@ export type AuthErrorCode =
   | 'invalid_credentials' // 이메일 로그인 401 (이메일/비밀번호 불일치)
   | 'email_not_verified' // 이메일 미인증 403 (로드맵 §3.2 서술로 확인됨, 코드명은 추정)
   | 'email_conflict' // 이메일/닉네임 중복 409
-  | 'nickname_required' // 소셜 신규가입 시 닉네임 누락 (로드맵 §3.3, 코드명 추정)
+  // ── 닉네임 — 백엔드 확정 계약(소셜 로그인 API 답변) ──
+  | 'nickname_required' // 422 — 신규 소셜 가입인데 nickname 누락. 닉네임 입력 후 "새 code 로" 재시도
+  | 'nickname_already_taken' // 409 — 대소문자 무시 전체 고유. 닉네임 재입력
+  | 'invalid_nickname' // 422 — 2~20자, 한글·영문·숫자·밑줄 위반
   | 'unknown';
 
 export class AuthError extends Error {
@@ -42,22 +46,29 @@ const KNOWN: AuthErrorCode[] = [
   'email_not_verified',
   'email_conflict',
   'nickname_required',
+  'nickname_already_taken',
+  'invalid_nickname',
 ];
 
 const normalizeCode = (c: string): AuthErrorCode =>
   (KNOWN as string[]).includes(c) ? (c as AuthErrorCode) : 'unknown';
 
+// { code: string, message?: string } 모양인지 확인 — detail 과 error 두 봉투에 공용.
+const coded = (v: unknown): { code: string; message?: string } | null => {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const d = v as { code?: unknown; message?: unknown };
+  if (typeof d.code !== 'string') return null;
+  return { code: d.code, message: typeof d.message === 'string' ? d.message : undefined };
+};
+
 // FastAPI 오류 본문 → AuthError. 토큰/코드는 절대 담지 않는다.
 // context: 'oauth'(기본) = /oauth,/refresh,/me,/logout, 'email' = /email/* — 같은 HTTP status 라도
 // 엔드포인트에 따라 의미가 달라 fallback 매핑을 분리한다(예: 401 = 만료 토큰 vs 잘못된 비밀번호).
 export function toAuthError(status: number, body: unknown, context: 'oauth' | 'email' = 'oauth'): AuthError {
-  const detail = (body as { detail?: unknown } | null)?.detail;
-  if (detail && typeof detail === 'object' && !Array.isArray(detail)) {
-    const d = detail as { code?: unknown; message?: unknown };
-    if (typeof d.code === 'string') {
-      return new AuthError(normalizeCode(d.code), typeof d.message === 'string' ? d.message : d.code, status);
-    }
-  }
+  const payload = body as { detail?: unknown; error?: unknown } | null;
+  const detail = payload?.detail;
+  const c = coded(detail) ?? coded(payload?.error);
+  if (c) return new AuthError(normalizeCode(c.code), c.message ?? c.code, status);
   if (status === 422) return new AuthError('validation_error', '요청 검증 오류', status);
   if (context === 'email') {
     if (status === 401) return new AuthError('invalid_credentials', '이메일 또는 비밀번호가 올바르지 않습니다.', status);
@@ -89,8 +100,8 @@ export function authErrorMessage(e: AuthError): string {
     case 'user_unavailable':
       return '현재 사용할 수 없는 계정입니다.';
     case 'social_account_conflict':
-      // SocialNicknameScreen 재시도 경로에서 가장 흔히 뜰 원인(닉네임 중복)을 함께 안내 — 실제 코드명 확정 전까지의 최선 추정.
-      return '계정 연결 중 문제가 발생했습니다. 닉네임이 이미 사용 중이거나 다른 계정과 연결되어 있을 수 있어요. 다른 닉네임으로 다시 시도해 주세요.';
+      // 닉네임 중복은 이제 별도 코드(nickname_already_taken)라 여기는 순수 계정 연결 충돌 — 일반 오류 안내.
+      return '계정 연결 중 문제가 발생했습니다. 잠시 후 다시 시도해 주세요.';
     case 'validation_error':
       return '요청을 처리하지 못했습니다. 다시 시도해 주세요.';
     case 'network_error':
@@ -105,6 +116,10 @@ export function authErrorMessage(e: AuthError): string {
       // 정상 흐름(첫 시도)에서는 이 메시지가 안 뜬다(SocialNicknameScreen 이 조용히 뜸) —
       // 닉네임을 이미 보냈는데도 이 코드가 다시 나온 예외적인 경우에만 노출된다.
       return '닉네임 설정에 실패했습니다. 잠시 후 다시 시도해 주세요.';
+    case 'nickname_already_taken':
+      return '이미 사용 중인 닉네임입니다. 다른 닉네임을 입력해 주세요.';
+    case 'invalid_nickname':
+      return '닉네임은 2~20자의 한글·영문·숫자·밑줄(_)만 사용할 수 있어요.';
     default:
       return '로그인 중 오류가 발생했습니다.';
   }

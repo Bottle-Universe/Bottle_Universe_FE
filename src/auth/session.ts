@@ -10,6 +10,9 @@ const SKEW_MS = 30_000; // 만료 30초 전이면 미리 갱신
 let current: StoredSession | null = null;
 let refreshInFlight: Promise<StoredSession> | null = null;
 let onForcedLogout: (() => void) | null = null;
+// 세션이 바뀔 때마다(로그인·복원·로그아웃·강제 로그아웃) 증가한다. 서버 응답을 기다리던 refresh 가
+// "그 사이 사라졌거나 다른 계정으로 교체된 세션"에 결과를 쓰거나 지우지 않도록 판별하는 데 쓴다.
+let epoch = 0;
 
 // refresh 가 최종 실패(invalid_refresh_token)해 세션이 끊겼을 때 앱에 알린다.
 export function setForcedLogoutHandler(fn: (() => void) | null): void {
@@ -28,17 +31,22 @@ export function getSession(): StoredSession | null {
 }
 
 export async function setSession(r: LoginResponse): Promise<StoredSession> {
-  current = toStored(r);
-  await saveStoredSession(current);
-  return current;
+  epoch += 1;
+  refreshInFlight = null; // 새 로그인 이후의 갱신은 이전 세션의 진행 중 요청에 합류하지 않는다
+  const next = toStored(r);
+  current = next;
+  await saveStoredSession(next);
+  return next;
 }
 
 export async function restoreSession(): Promise<StoredSession | null> {
+  epoch += 1;
   current = await loadStoredSession();
   return current;
 }
 
 export async function clearSession(): Promise<void> {
+  epoch += 1;
   current = null;
   refreshInFlight = null;
   await clearStoredSession();
@@ -47,26 +55,40 @@ export async function clearSession(): Promise<void> {
 // refresh 회전 — 동시 호출은 하나의 요청으로 합류(single-flight).
 function doRefresh(): Promise<StoredSession> {
   if (refreshInFlight) return refreshInFlight;
+  const startEpoch = epoch;
   const token = current?.refreshToken;
-  refreshInFlight = (async () => {
+
+  const flight: Promise<StoredSession> = (async () => {
     if (!token) throw new AuthError('invalid_refresh_token', 'no refresh token');
+
+    let r: LoginResponse;
     try {
-      const r = await authApi.refresh(token);
-      current = toStored(r);
-      await saveStoredSession(current); // 새 access/refresh 를 함께 저장(문서 §7·§9.8)
-      return current;
+      r = await authApi.refresh(token);
     } catch (e) {
       const err = e instanceof AuthError ? e : new AuthError('unknown', (e as Error)?.message);
-      if (err.code === 'invalid_refresh_token') {
+      // 응답을 기다리는 사이 세션이 바뀌었다면(로그아웃·재로그인) 이 실패는 "지금 세션"과 무관하다 — 건드리지 않는다.
+      if (err.code === 'invalid_refresh_token' && epoch === startEpoch) {
         await clearSession();
         onForcedLogout?.();
       }
       throw err;
-    } finally {
-      refreshInFlight = null;
     }
+
+    // 성공 응답이 왔어도 그 사이 세션이 바뀌었다면 버린다(로그아웃한 세션을 되살리거나, 다른 계정의 세션을 덮어쓰면 안 된다).
+    if (epoch !== startEpoch) throw new AuthError('invalid_refresh_token', 'session changed during refresh');
+
+    const next = toStored(r);
+    current = next;
+    await saveStoredSession(next); // 새 access/refresh 를 함께 저장(문서 §7·§9.8)
+    return next;
   })();
-  return refreshInFlight;
+
+  refreshInFlight = flight;
+  // 성공·실패 어느 쪽이든 "진행 중" 표시를 해제한다. 실패한 Promise 가 남아 이후 갱신을 영구히 막으면 안 된다.
+  // (호출자보다 먼저 등록되므로 호출자가 재개될 땐 이미 해제돼 있다. 그 사이 새 flight 가 생겼다면 건드리지 않는다.)
+  const release = () => { if (refreshInFlight === flight) refreshInFlight = null; };
+  flight.then(release, release);
+  return flight;
 }
 
 // 만료가 임박했으면 갱신하고, 유효한 세션을 돌려준다.
@@ -97,13 +119,14 @@ export async function loadMe(): Promise<AuthUser> {
 }
 
 // 문서 §7·§9.9 — 서버 응답과 무관하게 기기에서 두 토큰을 제거한다.
+// 기기 정리를 서버 호출보다 "먼저" 한다: 서버 응답을 기다리는 동안 앱이 종료돼도 토큰이 남아 자동 재로그인되지
+// 않게 하고, 진행 중이던 refresh 의 응답이 로그아웃한 세션을 되살리지 못하게 한다(epoch 로 폐기됨).
 export async function logoutSession(): Promise<void> {
   const token = current?.refreshToken;
+  await clearSession();
   try {
     if (token) await authApi.logout(token);
   } catch {
-    /* 무시 — 로컬 정리는 반드시 수행 */
-  } finally {
-    await clearSession();
+    /* 무시 — 서버측 폐기는 best-effort, 기기 정리는 이미 끝났다 */
   }
 }

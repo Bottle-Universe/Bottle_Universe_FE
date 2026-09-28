@@ -23,9 +23,9 @@ export {
 } from './session';
 
 // 소셜 로그인 전체 흐름: 브라우저에서 code 받기 → 백엔드 교환 → 세션 저장.
-// nickname 은 신규 소셜 가입에만 필요(백엔드 로드맵 §3.3) — 기존 계정 로그인이면 생략해도 된다는 서술이라
-// 회원가입 화면에서 넘어온 요청에만 실어 보낸다. authorization code 는 1회용이라(문서 §8) 백엔드가
-// "닉네임 필요"를 별도 왕복으로 요구하면 code 를 다시 받아야 하므로, 처음부터 동봉하는 편이 안전하다.
+// nickname 은 요청 JSON 최상위 필드(백엔드 확정) — 신규 소셜 가입에는 필수, 기존 계정이면 생략 가능.
+// 닉네임 없이 보낸 신규 가입은 422 nickname_required 로 거절되는데, 그 시점에 authorization code 는 이미
+// 소모돼(1회용, 문서 §8) 닉네임을 받은 뒤 브라우저 로그인을 처음부터 다시 해서 새 code 를 받아야 한다.
 export async function socialLogin(provider: Provider, nickname?: string): Promise<StoredSession> {
   const res = await authorize(provider);
   const payload: { code: string; redirect_uri: string; code_verifier?: string; nickname?: string } = {
@@ -66,10 +66,12 @@ export async function verifyEmail(token: string): Promise<void> {
 }
 
 // 인증 API 의 user → 앱 Profile. 기존 프로필과 sub(UUID)가 같으면 가입일(joined)을 유지.
+// 표시 이름은 nickname 우선 — 백엔드는 항상 내려주지만, nickname 도입 전에 저장된 세션의 user 에는 없을 수 있어
+// (앱 시작 시 loadMe 가 갱신하기 전까지) display_name → email 순으로 폴백한다.
 export function toProfile(u: AuthUser, prev?: Profile | null): Profile {
   const keepJoined = prev && prev.sub === u.id ? prev.joined : Date.now();
   return {
-    name: (u.display_name || u.email || 'Explorer').trim() || 'Explorer',
+    name: (u.nickname || u.display_name || u.email || 'Explorer').trim() || 'Explorer',
     email: u.email ?? undefined,
     joined: keepJoined,
     sub: u.id,

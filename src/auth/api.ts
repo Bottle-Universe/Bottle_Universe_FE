@@ -60,7 +60,8 @@ const safeJson = (t: string): unknown => {
 
 export const authApi = {
   // 문서 §4/§5 — provider authorization code → BU access/refresh (최초 호출은 가입+로그인).
-  // nickname 은 소셜 "신규가입"에만 필요(백엔드 로드맵 §3.3) — 필드명은 docs/social-login-api.md 확정 전 추정.
+  // nickname 은 신규 소셜 가입에만 필수(기존 계정은 생략) — 백엔드 확정: code/redirect_uri 와 같은 JSON 최상위 필드.
+  // code_verifier 는 PKCE 를 쓴 경우에만 포함한다(임의 문자열 금지).
   oauth: (provider: Provider, payload: { code: string; redirect_uri: string; code_verifier?: string; nickname?: string }) =>
     http<LoginResponse>({ method: 'POST', path: `/v1/auth/oauth/${provider}`, body: payload }),
 

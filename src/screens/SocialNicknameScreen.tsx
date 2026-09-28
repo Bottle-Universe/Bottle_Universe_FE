@@ -24,6 +24,7 @@ export default function SocialNicknameScreen() {
       <T sb style={{ fontSize: 17, marginTop: 20 }}>{PROVIDER_LABEL[provider] || provider} 계정이 처음이시네요</T>
       <T style={{ fontSize: 11, color: ink(55), marginTop: 6, lineHeight: 16.5 }}>
         Bottle Universe 에서 사용할 닉네임을 설정하면 연동이 완료됩니다.
+        {'\n'}Continue 를 누르면 소셜 로그인 창이 한 번 더 열려요.
       </T>
 
       <View style={{ marginTop: 24, gap: 16 }}>

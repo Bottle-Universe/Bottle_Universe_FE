@@ -394,8 +394,10 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     } catch (e) {
       const code = auth.errorCode(e);
       // 닉네임 없이 보낸 "첫" 시도에서만 조용히 닉네임 화면을 띄운다. nickname 을 이미 실어 보냈는데도
-      // 다시 nickname_required 가 나오면(필드명 추정이 틀렸을 가능성 등) 정상 흐름이 아니므로 아래
-      // 공용 오류 처리로 흘려보내 사용자에게 실제로 보여준다 — 조용히 멈추지 않도록.
+      // 다시 nickname_required 가 나오면 정상 흐름이 아니므로 아래 공용 오류 처리로 흘려보내
+      // 사용자에게 실제로 보여준다 — 조용히 멈추지 않도록.
+      // nickname_already_taken(409) / invalid_nickname(422) 도 같은 경로: socialNicknamePrompt 가 유지돼
+      // 닉네임 화면에 오류가 뜨고, 사용자가 고쳐 쓰면(onChangeText 가 오류를 지움) Continue 로 재시도한다.
       if (code === 'nickname_required' && !nickname) {
         set({ authBusy: null, authError: null, authErrorCode: null, socialNicknamePrompt: provider });
         return;

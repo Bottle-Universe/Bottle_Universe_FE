@@ -1,0 +1,82 @@
+// redirect_uri 우선순위(명시값 > App Link > 앱 스킴)와 provider 설정 기본값.
+// config.ts 는 env 를 import 시점에 읽으므로, 쿼리 문자열로 매번 새 모듈 인스턴스를 만들어 검증한다.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Platform } from './stubs/react-native.mjs';
+
+let n = 0;
+async function load(env = {}, os = 'android') {
+  for (const k of Object.keys(process.env)) if (k.startsWith('EXPO_PUBLIC_')) delete process.env[k];
+  Object.assign(process.env, env);
+  Platform.OS = os;
+  return import(`../../src/auth/config.ts?case=${++n}`);
+}
+
+test('Android + AUTH_LINK_HOST → https App Link (백엔드 확정 형식)', async () => {
+  const c = await load({ EXPO_PUBLIC_AUTH_LINK_HOST: 'auth.example.com', EXPO_PUBLIC_GOOGLE_CLIENT_ID: 'g' });
+  assert.equal(c.providerConfig('google').redirectUri, 'https://auth.example.com/oauth/google/callback');
+  assert.equal(c.providerConfig('kakao').redirectUri, 'https://auth.example.com/oauth/kakao/callback');
+});
+
+test('호스트에 https:// 와 끝 슬래시를 붙여 넣어도 정규화', async () => {
+  const c = await load({ EXPO_PUBLIC_AUTH_LINK_HOST: ' https://auth.example.com/ ' });
+  assert.equal(c.AUTH_LINK_HOST, 'auth.example.com');
+  assert.equal(c.providerConfig('google').redirectUri, 'https://auth.example.com/oauth/google/callback');
+});
+
+test('명시 EXPO_PUBLIC_*_REDIRECT_URI 가 App Link 보다 우선(provider 별로 독립)', async () => {
+  const c = await load({
+    EXPO_PUBLIC_AUTH_LINK_HOST: 'auth.example.com',
+    EXPO_PUBLIC_GOOGLE_REDIRECT_URI: 'https://custom.example.com/cb',
+  });
+  assert.equal(c.providerConfig('google').redirectUri, 'https://custom.example.com/cb');
+  assert.equal(c.providerConfig('kakao').redirectUri, 'https://auth.example.com/oauth/kakao/callback');
+});
+
+test('호스트 미설정 → 앱 스킴 기본값(도메인 확정 전 로컬 개발)', async () => {
+  const c = await load({});
+  assert.equal(c.AUTH_LINK_HOST, undefined);
+  assert.equal(c.providerConfig('google').redirectUri, 'bottleuniverse://oauth/google/callback');
+  assert.equal(c.providerConfig('kakao').redirectUri, 'bottleuniverse://oauth/kakao/callback');
+});
+
+test('iOS·웹은 호스트가 있어도 앱 스킴 fallback(https redirect 를 받을 수 없음)', async () => {
+  for (const os of ['ios', 'web']) {
+    const c = await load({ EXPO_PUBLIC_AUTH_LINK_HOST: 'auth.example.com' }, os);
+    assert.equal(c.providerConfig('google').redirectUri, 'bottleuniverse://oauth/google/callback', os);
+  }
+});
+
+test('인증 API 주소 우선순위: AUTH_API_URL > API_URL > localhost, 끝 슬래시 제거', async () => {
+  assert.equal((await load({ EXPO_PUBLIC_AUTH_API_URL: 'http://a.test/', EXPO_PUBLIC_API_URL: 'http://b.test' })).AUTH_API_URL, 'http://a.test');
+  assert.equal((await load({ EXPO_PUBLIC_API_URL: 'http://b.test//' })).AUTH_API_URL, 'http://b.test');
+  assert.equal((await load({})).AUTH_API_URL, 'http://localhost:8000');
+});
+
+test('provider 기본값: PKCE on, Google scope, Kakao scope 비움, 엔드포인트', async () => {
+  const c = await load({ EXPO_PUBLIC_GOOGLE_CLIENT_ID: 'g', EXPO_PUBLIC_KAKAO_CLIENT_ID: 'k' });
+  const g = c.providerConfig('google');
+  const k = c.providerConfig('kakao');
+  assert.equal(g.usePKCE, true);
+  assert.equal(k.usePKCE, true);
+  assert.deepEqual(g.scopes, ['openid', 'email', 'profile']);
+  assert.deepEqual(k.scopes, []);
+  assert.equal(g.clientId, 'g');
+  assert.equal(k.clientId, 'k');
+  assert.equal(g.authorizationEndpoint, 'https://accounts.google.com/o/oauth2/v2/auth');
+  assert.equal(k.authorizationEndpoint, 'https://kauth.kakao.com/oauth/authorize');
+});
+
+test('USE_PKCE=false 는 해당 provider 만 끈다', async () => {
+  const c = await load({ EXPO_PUBLIC_GOOGLE_USE_PKCE: 'false' });
+  assert.equal(c.providerConfig('google').usePKCE, false);
+  assert.equal(c.providerConfig('kakao').usePKCE, true);
+});
+
+test('client id 미설정이면 isProviderConfigured=false', async () => {
+  const c = await load({ EXPO_PUBLIC_GOOGLE_CLIENT_ID: '   ' });
+  assert.equal(c.isProviderConfigured('google'), false);
+  assert.equal(c.isProviderConfigured('kakao'), false);
+  const d = await load({ EXPO_PUBLIC_GOOGLE_CLIENT_ID: 'g' });
+  assert.equal(d.isProviderConfigured('google'), true);
+});

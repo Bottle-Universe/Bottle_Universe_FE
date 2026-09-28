@@ -45,9 +45,13 @@ export async function authorize(provider: Provider): Promise<AuthCodeResult> {
     throw new AuthError('cancelled', 'user cancelled authorization');
   }
   if (result.type === 'error') {
-    const detail = (result.error as { description?: string; message?: string } | null)?.description
-      || (result.error as { description?: string; message?: string } | null)?.message
-      || result.params?.error;
+    const err = result.error as { code?: string; description?: string; message?: string } | null;
+    // expo-auth-session 은 콜백 state 를 스스로 검증해 불일치면 type:'error' + code 'state_mismatch' 로 돌려준다
+    // (아래 명시 비교보다 먼저 걸리는 1차 방어선 — 실제 웹 구동에서 확인). provider 오류가 아니라 보안 검증 실패로 구분한다.
+    if (err?.code === 'state_mismatch' || result.errorCode === 'state_mismatch') {
+      throw new AuthError('state_mismatch', 'authorization state mismatch');
+    }
+    const detail = err?.description || err?.message || result.params?.error;
     throw new AuthError('oauth_exchange_failed', detail || 'authorization error');
   }
   if (result.type !== 'success') {

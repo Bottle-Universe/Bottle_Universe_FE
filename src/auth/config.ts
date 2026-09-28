@@ -2,6 +2,7 @@
 // 값은 EXPO_PUBLIC_* 환경변수로 주입한다(= 클라이언트 번들에 인라인되는 공개 값. client id/redirect 만).
 // client secret 은 백엔드(Bottle_Universe_BE)만 보유하며, 프론트는 authorization code flow 의
 // "앞단"(브라우저에서 code 받기)만 담당한다. 문서 §2·§9 참고.
+import { Platform } from 'react-native';
 import { makeRedirectUri } from 'expo-auth-session';
 
 export type Provider = 'google' | 'kakao';
@@ -11,6 +12,7 @@ export type Provider = 'google' | 'kakao';
 const RAW = {
   AUTH_API_URL: process.env.EXPO_PUBLIC_AUTH_API_URL,
   API_URL: process.env.EXPO_PUBLIC_API_URL,
+  AUTH_LINK_HOST: process.env.EXPO_PUBLIC_AUTH_LINK_HOST,
   GOOGLE_CLIENT_ID: process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID,
   GOOGLE_REDIRECT_URI: process.env.EXPO_PUBLIC_GOOGLE_REDIRECT_URI,
   GOOGLE_SCOPES: process.env.EXPO_PUBLIC_GOOGLE_SCOPES,
@@ -28,11 +30,23 @@ const words = (v: string | undefined, fallback: string): string[] =>
 // 인증 API base URL — 전용 변수 우선, 없으면 스캔 백엔드와 동일 주소 재사용, 그마저 없으면 로컬.
 export const AUTH_API_URL = (clean(RAW.AUTH_API_URL) || clean(RAW.API_URL) || 'http://localhost:8000').replace(/\/+$/, '');
 
-// provider authorization 요청에 쓰는 redirect_uri.
-// 운영 callback URI 확정 전까지는 앱 스킴 기반 기본값으로 로컬 개발한다(문서 §13 미정 항목).
-// 확정되면 EXPO_PUBLIC_{GOOGLE,KAKAO}_REDIRECT_URI 에 provider 콘솔 등록값과 "완전히 동일한" 문자열을 넣는다.
+// Android App Link 도메인 — 백엔드 확정 구조: https://auth.<서비스도메인>/oauth/<provider>/callback (도메인은 미정).
+// 이 호스트에 /.well-known/assetlinks.json 이 배포돼야 하고, 같은 값으로 app.config.js 가 intentFilters 를 주입한다.
+// "https://" 나 끝 슬래시를 붙여 넣어도 호스트만 남긴다.
+export const AUTH_LINK_HOST: string | undefined = clean(RAW.AUTH_LINK_HOST)
+  ?.replace(/^https?:\/\//, '')
+  .replace(/\/+$/, '');
+
+// provider authorization 요청에 쓰는 redirect_uri. 이 문자열은 Google Console · Kakao Developers ·
+// authorization 요청 · 백엔드 POST 의 redirect_uri 에 "바이트 단위로 동일"해야 한다(백엔드 확정 사항).
+// 우선순위: ① EXPO_PUBLIC_{GOOGLE,KAKAO}_REDIRECT_URI(명시값) ② App Link(Android + AUTH_LINK_HOST 설정 시)
+//           ③ 앱 스킴 기본값 — 도메인 확정 전 로컬 개발용. Google Web client 는 커스텀 스킴을 거부하므로 Google 은 ①/② 필요.
+// ②를 Android 로 한정하는 이유: 백엔드 결정이 Android App Link 뿐이고, iOS 는 https redirect 를 받으려면
+// iOS 17.4+ 와 preferUniversalLinks 가 필요하며 웹은 팝업 origin 이 달라 https 도메인으로 돌아올 수 없다.
 const defaultRedirect = (provider: Provider): string =>
-  makeRedirectUri({ scheme: 'bottleuniverse', path: `oauth/${provider}/callback` });
+  Platform.OS === 'android' && AUTH_LINK_HOST
+    ? `https://${AUTH_LINK_HOST}/oauth/${provider}/callback`
+    : makeRedirectUri({ scheme: 'bottleuniverse', path: `oauth/${provider}/callback` });
 
 export interface ProviderConfig {
   clientId: string;

@@ -5,7 +5,8 @@
 export interface AuthUser {
   id: string; // UUID — provider 가 바뀌어도 안정적인 계정 식별자
   email: string | null;
-  display_name: string | null;
+  display_name: string | null; // provider 표시 이름 — 커뮤니티 식별자는 아래 nickname
+  nickname: string; // 커뮤니티 고유 식별자(2~20자, 대소문자 무시 전체 고유). 백엔드가 성공 응답에 항상 포함한다고 확정
   is_email_verified: boolean;
 }
 
