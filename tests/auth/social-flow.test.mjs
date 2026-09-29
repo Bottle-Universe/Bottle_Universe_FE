@@ -174,6 +174,17 @@ test('닉네임 없이 신규 가입 → 422 nickname_required, 저장 없음. �
   assert.equal(session.user.nickname, 'BottleFriend');
 });
 
+test('§9-7 가입 화면 경로: 닉네임을 먼저 받아 보내면 브라우저 1번·백엔드 1번으로 가입 완료', async () => {
+  const calls = mockFetch(async (c) =>
+    c.body.nickname ? reply(200, loginBody()) : reply(422, { detail: { code: 'nickname_required' } }));
+
+  const session = await socialLogin('kakao', 'BottleFriend');
+  assert.equal(browser.requests.length, 1);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].body.nickname, 'BottleFriend');
+  assert.equal(session.user.nickname, 'BottleFriend');
+});
+
 // ── 백엔드 오류 → 앱 오류 코드 (백엔드 확정 표) ─────────────────────────────
 
 test('백엔드 오류 표가 그대로 앱 오류 코드로 전달되고, 어떤 경우에도 세션이 저장되지 않는다', async () => {

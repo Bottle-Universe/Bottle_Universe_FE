@@ -190,6 +190,73 @@ test('loadMe: 재시도도 401 이면 그대로 실패(무한 루프 없음, 요
   assert.equal(calls.length, 3);
 });
 
+test('refresh 가 403 user_unavailable → 세션·저장소 삭제 + 강제 로그아웃(사유 전달)', async () => {
+  await S.setSession(stale());
+  const reasons = [];
+  S.setForcedLogoutHandler((e) => { reasons.push(e.code); });
+  mockFetch(async () => reply(403, { detail: { code: 'user_unavailable' } }));
+
+  await assert.rejects(S.ensureFreshSession(), (e) => e.code === 'user_unavailable');
+  assert.deepEqual(reasons, ['user_unavailable']);
+  assert.equal(S.getSession(), null);
+  assert.equal(secure.store.has(KEY), false);
+});
+
+test('loadMe: 403 user_unavailable → 세션·저장소 삭제 + 강제 로그아웃 1회', async () => {
+  await S.setSession(loginBody());
+  const reasons = [];
+  S.setForcedLogoutHandler((e) => { reasons.push(e.code); });
+  mockFetch(async () => reply(403, { detail: { code: 'user_unavailable' } }));
+
+  await assert.rejects(S.loadMe(), (e) => e.code === 'user_unavailable');
+  assert.deepEqual(reasons, ['user_unavailable']);
+  assert.equal(S.getSession(), null);
+  assert.equal(secure.store.has(KEY), false);
+});
+
+test('loadMe: 401 후 refresh 도 invalid_refresh_token → 강제 로그아웃은 1회만', async () => {
+  await S.setSession(loginBody());
+  const reasons = [];
+  S.setForcedLogoutHandler((e) => { reasons.push(e.code); });
+  mockFetch(async (c) =>
+    c.path === '/v1/auth/refresh'
+      ? reply(401, { detail: { code: 'invalid_refresh_token' } })
+      : reply(401, { detail: { code: 'invalid_access_token' } }));
+
+  await assert.rejects(S.loadMe(), (e) => e.code === 'invalid_refresh_token');
+  assert.deepEqual(reasons, ['invalid_refresh_token']);
+  assert.equal(S.getSession(), null);
+});
+
+test('§3 운영 빌드(__DEV__=false)에서 http API 주소면 요청 자체를 보내지 않는다(config_missing)', async () => {
+  await S.setSession(loginBody());
+  const calls = mockFetch(async () => reply(200, loginBody().user));
+  globalThis.__DEV__ = false;
+  try {
+    await assert.rejects(S.loadMe(), (e) => e.code === 'config_missing');
+    assert.equal(calls.length, 0, 'http 로 토큰이 전송되면 안 된다');
+  } finally {
+    delete globalThis.__DEV__;
+  }
+  // 개발 빌드(또는 __DEV__ 없음)는 로컬 http 허용
+  await S.loadMe();
+  assert.equal(calls.length, 1);
+});
+
+test('loadMe: 5xx/네트워크 오류로는 세션을 끊지 않는다(앱 시작 시 저장된 user 로 진입 가능)', async () => {
+  await S.setSession(loginBody());
+  let forced = 0;
+  S.setForcedLogoutHandler(() => { forced += 1; });
+
+  mockFetch(async () => reply(500));
+  await assert.rejects(S.loadMe(), (e) => e.status === 500);
+  mockFetch(async () => new TypeError('fetch failed'));
+  await assert.rejects(S.loadMe(), (e) => e.code === 'network_error');
+
+  assert.equal(forced, 0);
+  assert.equal(S.getSession()?.refreshToken, 'REFRESH-1');
+});
+
 // ── 로그아웃 ─────────────────────────────────────────────────────────────
 
 test('logout: POST /v1/auth/logout 에 현재 refresh token, 기기 토큰 제거', async () => {

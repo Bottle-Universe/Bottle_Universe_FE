@@ -1,6 +1,6 @@
 // auth/api.ts — Bottle Universe 인증 API 클라이언트 (문서 §3–§7).
 // 규칙: authorization code, provider token, BU 토큰을 URL query·분석 이벤트·로그에 남기지 않는다(문서 §3).
-import { AUTH_API_URL } from './config';
+import { AUTH_API_URL, isInsecureAuthApi } from './config';
 import type { Provider } from './config';
 import type {
   AuthUser,
@@ -25,6 +25,8 @@ interface Req {
 }
 
 async function http<T>({ method, path, body, accessToken, context = 'oauth' }: Req): Promise<T> {
+  // 문서 §3 — 운영 빌드에서 http 주소면 code·토큰을 평문으로 보내기 전에 막는다.
+  if (isInsecureAuthApi()) throw new AuthError('config_missing', 'auth API must use HTTPS in release builds');
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   let res: Response;

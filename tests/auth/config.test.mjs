@@ -80,3 +80,18 @@ test('client id 미설정이면 isProviderConfigured=false', async () => {
   const d = await load({ EXPO_PUBLIC_GOOGLE_CLIENT_ID: 'g' });
   assert.equal(d.isProviderConfigured('google'), true);
 });
+
+test('§3 HTTPS 강제: 운영 빌드에서만 http 주소를 거부, https 는 허용', async () => {
+  const http = await load({ EXPO_PUBLIC_AUTH_API_URL: 'http://api.example.com' });
+  const https = await load({ EXPO_PUBLIC_AUTH_API_URL: 'https://api.example.com' });
+  assert.equal(http.isInsecureAuthApi(), false, '__DEV__ 없음(Node/개발) → 허용');
+  globalThis.__DEV__ = true;
+  try {
+    assert.equal(http.isInsecureAuthApi(), false, '개발 빌드 → 허용');
+    globalThis.__DEV__ = false;
+    assert.equal(http.isInsecureAuthApi(), true, '운영 빌드 + http → 거부');
+    assert.equal(https.isInsecureAuthApi(), false, '운영 빌드 + https → 허용');
+  } finally {
+    delete globalThis.__DEV__;
+  }
+});

@@ -2,6 +2,7 @@
 // access token 만료 감지 → 단일 갱신(single-flight, 문서 §9.7) → access/refresh 원자적 회전 저장(문서 §9.8).
 import { authApi } from './api';
 import { AuthError } from './errors';
+import type { AuthErrorCode } from './errors';
 import type { AuthUser, LoginResponse, StoredSession } from './types';
 import { loadStoredSession, saveStoredSession, clearStoredSession } from './storage';
 
@@ -9,14 +10,26 @@ const SKEW_MS = 30_000; // 만료 30초 전이면 미리 갱신
 
 let current: StoredSession | null = null;
 let refreshInFlight: Promise<StoredSession> | null = null;
-let onForcedLogout: (() => void) | null = null;
+let onForcedLogout: ((reason: AuthError) => void) | null = null;
 // 세션이 바뀔 때마다(로그인·복원·로그아웃·강제 로그아웃) 증가한다. 서버 응답을 기다리던 refresh 가
 // "그 사이 사라졌거나 다른 계정으로 교체된 세션"에 결과를 쓰거나 지우지 않도록 판별하는 데 쓴다.
 let epoch = 0;
 
-// refresh 가 최종 실패(invalid_refresh_token)해 세션이 끊겼을 때 앱에 알린다.
-export function setForcedLogoutHandler(fn: (() => void) | null): void {
+// 서버가 세션을 끊었을 때(refresh 폐기 invalid_refresh_token / 사용 불가 계정 user_unavailable) 앱에 알린다.
+// reason 으로 안내 문구를 구분한다(문서 §8).
+export function setForcedLogoutHandler(fn: ((reason: AuthError) => void) | null): void {
   onForcedLogout = fn;
+}
+
+// 문서 §8 — 이 코드들은 "로컬 토큰 삭제"가 프론트 처리다. 네트워크 오류·5xx 로는 세션을 끊지 않는다.
+const ENDS_SESSION: AuthErrorCode[] = ['invalid_refresh_token', 'user_unavailable'];
+
+// 요청을 보낸 뒤 세션이 바뀌지 않았을 때만(epoch 동일) 세션을 지우고 앱에 통지한다 —
+// 낡은 요청의 실패가 그 사이 로그아웃/재로그인한 세션을 건드리지 않도록.
+async function endSessionIfCurrent(err: AuthError, startEpoch: number): Promise<void> {
+  if (!ENDS_SESSION.includes(err.code) || epoch !== startEpoch) return;
+  await clearSession();
+  onForcedLogout?.(err);
 }
 
 const toStored = (r: LoginResponse): StoredSession => ({
@@ -67,10 +80,7 @@ function doRefresh(): Promise<StoredSession> {
     } catch (e) {
       const err = e instanceof AuthError ? e : new AuthError('unknown', (e as Error)?.message);
       // 응답을 기다리는 사이 세션이 바뀌었다면(로그아웃·재로그인) 이 실패는 "지금 세션"과 무관하다 — 건드리지 않는다.
-      if (err.code === 'invalid_refresh_token' && epoch === startEpoch) {
-        await clearSession();
-        onForcedLogout?.();
-      }
+      await endSessionIfCurrent(err, startEpoch);
       throw err;
     }
 
@@ -105,15 +115,20 @@ export async function getValidAccessToken(): Promise<string> {
 }
 
 // 문서 §7 — 내 정보. 401(invalid_access_token) 이면 1회 갱신 후 재시도.
+// 403 user_unavailable 이면 세션을 끊는다(문서 §8 "사용 불가 계정 안내 후 로컬 토큰 삭제").
 export async function loadMe(): Promise<AuthUser> {
   const s = await ensureFreshSession();
+  const startEpoch = epoch;
   try {
-    return await authApi.me(s.accessToken);
-  } catch (e) {
-    if (e instanceof AuthError && (e.code === 'invalid_access_token' || e.code === 'missing_access_token')) {
-      const r = await doRefresh();
-      return authApi.me(r.accessToken);
+    try {
+      return await authApi.me(s.accessToken);
+    } catch (e) {
+      if (!(e instanceof AuthError && (e.code === 'invalid_access_token' || e.code === 'missing_access_token'))) throw e;
+      const r = await doRefresh(); // 실패 시 doRefresh 가 이미 세션을 정리했다(epoch 증가 → 아래에서 중복 통지 없음)
+      return await authApi.me(r.accessToken);
     }
+  } catch (e) {
+    if (e instanceof AuthError) await endSessionIfCurrent(e, startEpoch);
     throw e;
   }
 }

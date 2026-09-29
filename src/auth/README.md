@@ -13,8 +13,9 @@
 ## 흐름
 
 ```
-LoginScreen "Continue with ~" ─▶ store.socialLogin(provider)          # 닉네임 없이 1차 시도
-  └▶ auth.socialLogin(provider)            (src/auth/index.ts)
+SignUpScreen "Sign up with ~"  ─▶ store.socialLogin(provider, nickname)   # 가입: 닉네임 먼저(문서 §9-7), 왕복 1번
+LoginScreen "Continue with ~"  ─▶ store.socialLogin(provider)             # 로그인: 닉네임 생략
+  └▶ auth.socialLogin(provider, nickname?) (src/auth/index.ts)
        ├─ authorize(provider)              social.ts  · expo-auth-session 로 브라우저 열기
        │    · state 자동 생성 + callback 에서 비교 (문서 §2·§9.2)
        │    · PKCE(S256) — usePKCE 시 code_verifier 동봉 (문서 §2)
@@ -23,25 +24,26 @@ LoginScreen "Continue with ~" ─▶ store.socialLogin(provider)          # 닉�
        └─ setSession(LoginResponse)        session.ts · 토큰 저장
              └─ storage.ts · expo-secure-store(네이티브) / AsyncStorage(웹)
 
-# 신규 계정이면 위 호출이 nickname_required 로 거절됨(로드맵 §3.3) → SocialNicknameScreen 표시
+# 로그인 화면에서 신규 계정이면 nickname_required(422) 로 거절됨 → SocialNicknameScreen 표시(문서 §8)
 SocialNicknameScreen "Continue" ─▶ store.submitSocialNickname()
   └▶ store.socialLogin(provider, nickname) ─▶ (위와 동일, code 새로 받아 재연동)
 ```
 
-**소셜 로그인/가입은 화면이 하나** — LoginScreen 의 "Continue with Google/Kakao"만 있으면 되고, 기존/신규
-계정 여부는 백엔드가 판정한다. SignUpScreen 은 이메일 가입 전용이며 소셜 버튼이 없다. authorization
-code 는 1회용(문서 §8)이라 신규 계정 판정 시 브라우저가 한 번 더 열린다 — 백엔드도 "닉네임 없이 요청해
-`422 nickname_required` 를 받으면 닉네임 입력 후 소셜 로그인을 다시 시작해 새 code 를 받아야 한다"고 확정했다.
-백엔드가 MVP 에서 가장 단순하다고 권한 "로그인 시작 전에 닉네임부터 받기"와의 차이: 그 방식은 신규 사용자의
-브라우저 왕복이 1번이지만 **기존 사용자도 쓸 일 없는 닉네임을 먼저 입력**해야 한다. 지금 구현은 그 반대로
-기존 사용자를 방해하지 않고, 신규 사용자만 왕복이 2번이다(신규 가입은 1회성이라 이쪽을 택했다).
+**명세 §9-7 기준** — 소셜 가입은 SignUpScreen 에서 provider 인증 **전에** 닉네임을 받고 OAuth 요청에 함께 보낸다
+(브라우저 왕복 1번). 백엔드가 "MVP 에서 가장 단순한 흐름"으로 권장한 방식과도 같다. 기존 사용자 로그인은 LoginScreen 에서 닉네임 없이 보낸다. 가입 화면에서 이미 가입된 소셜
+계정으로 진행해도 백엔드가 기존 사용자로 로그인시킨다.
+신규 사용자가 가입 대신 로그인 버튼을 누른 경우는 §8 대로 `422 nickname_required` → 닉네임 입력 →
+**새 code 로** 재요청한다(authorization code 는 1회용이라 브라우저가 한 번 더 열린다).
 
+- **HTTPS 강제**: 운영 빌드(`__DEV__ === false`)에서 인증 API 주소가 `https://` 가 아니면 요청 전에
+  `config_missing` 으로 막는다(문서 §3). 개발 빌드는 로컬 `http://` 허용.
 - **토큰 저장**: access+refresh+user 를 하나의 JSON 값으로 저장 → 회전 시 원자적 교체(문서 §7).
   네이티브는 Android Keystore / iOS Keychain(`expo-secure-store`), 웹은 SecureStore 미지원이라 AsyncStorage 폴백.
 - **갱신**: `ensureFreshSession()` 이 만료 30초 전부터 `POST /v1/auth/refresh` 회전.
   동시 401 은 `refreshInFlight` 하나로 합류(single-flight, 문서 §9.7). 성공 시 두 토큰 함께 교체(§9.8).
-- **강제 로그아웃**: refresh 가 `invalid_refresh_token` 이면 세션·로컬 프로필을 비우고
-  `setForcedLogoutHandler` 로 앱에 통지(store 가 안내 문구 표시).
+- **강제 로그아웃**: refresh/`me` 가 `invalid_refresh_token` 또는 `403 user_unavailable` 이면 세션·로컬 프로필을 비우고
+  `setForcedLogoutHandler(reason)` 로 앱에 통지(store 가 사유별 안내 문구 표시). 앱 시작 시 복원 중에 끊긴 세션은
+  저장된 user 로 되살리지 않는다. 네트워크 오류·5xx 로는 끊지 않는다.
 - **로그아웃**: `POST /v1/auth/logout` 실패 여부와 무관하게 기기 토큰 제거(문서 §9.9).
 - **계정 식별자**: `db.accountId()` 가 `profile.sub`(BU user UUID) 를 우선 사용 →
   Kakao 이메일 미제공(문서 §6) 이어도 시음 기록이 안정적으로 유지된다.
@@ -122,7 +124,27 @@ Android `intentFilters`(`autoVerify: true`, `https://<host>/oauth*`)를 덧붙�
    `autoVerify` 는 설치 시점에 이 파일을 확인한다 — 실패하면 https 링크가 앱이 아니라 **브라우저로 열린다**.
 4. Google Console(Web client 승인된 redirect URI)과 Kakao Developers(Redirect URI)에
    `https://auth.<서비스도메인>/oauth/google/callback`, `.../oauth/kakao/callback` 을 정확히 등록.
-5. 확인: `adb shell pm get-app-links <applicationId>` 로 도메인 상태가 `verified` 인지 본다.
+5. 확인: `adb shell pm get-app-links com.bottleuniverse.app` 로 도메인 상태가 `verified` 인지 본다.
+
+## 패키지명과 서명 키
+
+`applicationId` = **`com.bottleuniverse.app`** (`app.json` `android.package`, 확정). 첫 Play 업로드 이후 변경 불가.
+
+| 키 | 어디서 쓰나 | SHA-256 지문 |
+| --- | --- | --- |
+| debug | `npx expo run:android` 로컬 빌드. prebuild 가 만드는 `android/app/debug.keystore` | `FA:C6:17:45:DC:09:03:78:6F:B9:ED:E6:2A:96:2B:39:9F:73:48:F0:BB:6F:89:9B:83:32:66:75:91:03:3B:9C` (SHA-1 `5E:8F:16:06:2E:A3:CD:2C:4A:0D:54:78:76:BA:A6:F3:8C:AB:F6:25`) |
+| upload (release) | EAS Build(`eas.json`). 키스토어는 EAS 가 생성·보관 | `eas credentials -p android` 로 생성 후 확인 |
+| Play App Signing | Play 스토어 배포본. Google 이 생성 | 첫 AAB 업로드 후 Play Console → 앱 무결성에서 확인 |
+
+Kakao Developers 는 hex 지문이 아니라 **키 해시**(SHA-1 바이트의 Base64)를 받는다. debug 키 해시: `Xo8WBi6jzSxKDVR4drqm84yr9iU=`.
+다른 키는 `node -e "console.log(Buffer.from('<SHA-1 콜론 제거>','hex').toString('base64'))"` 로 변환한다.
+
+⚠️ **debug 키는 React Native 템플릿에 들어 있는 공개 키**다(모든 RN/Expo 앱이 기본으로 같은 키를 쓴다).
+누구나 이 키로 서명한 앱을 만들 수 있으므로 **운영 도메인의 `assetlinks.json`과 운영 OAuth client 에는 넣지 않는다.**
+debug 빌드로 소셜 로그인을 테스트하려면 개발/스테이징용 도메인·client 에만 등록한다.
+(참고: `~/.android/debug.keystore` 는 Android Studio 가 PC 마다 만드는 별개 키라 Expo 빌드와 무관하다.)
+
+운영 도메인 `assetlinks.json`:
 
 ```json
 [
@@ -130,10 +152,9 @@ Android `intentFilters`(`autoVerify: true`, `https://<host>/oauth*`)를 덧붙�
     "relation": ["delegate_permission/common.handle_all_urls"],
     "target": {
       "namespace": "android_app",
-      "package_name": "<applicationId>",
+      "package_name": "com.bottleuniverse.app",
       "sha256_cert_fingerprints": [
-        "<debug SHA-256>",
-        "<release/업로드 키 SHA-256>",
+        "<EAS 업로드 키 SHA-256>",
         "<Play App Signing SHA-256>"
       ]
     }
@@ -141,11 +162,15 @@ Android `intentFilters`(`autoVerify: true`, `https://<host>/oauth*`)를 덧붙�
 ]
 ```
 
+개발/스테이징 도메인은 위 목록에 debug SHA-256 을 추가한다.
+
+**EAS 빌드 시 환경변수**: `.env` 는 gitignore 라 EAS 로 업로드되지 않는다. `EXPO_PUBLIC_*`(특히 `app.config.js` 가
+빌드 시 읽는 `EXPO_PUBLIC_AUTH_LINK_HOST`)는 EAS 환경변수(development / preview / production)에 따로 등록해야 한다.
+
 ## 아직 미정 / 범위 밖
 
 - **운영 도메인** — 정해지면 위 체크리스트만 수행하면 된다(코드 변경 없음).
-- **Android `applicationId`**: 현재 `com.anonymous.BottleUniverse` (`app.json`, Expo 템플릿 기본값) — 콘솔 등록·
-  `assetlinks.json` 에 들어가는 값이므로 도메인과 함께 확정 후 교체. **서명 지문**(debug/release/Play)도 동일.
+- **EAS 업로드 키·Play App Signing 지문** — `eas init`(Expo 계정 연결) → `eas credentials` 로 키 생성 후 기입.
 - **iOS**: 백엔드 결정이 Android App Link 뿐이라 iOS 소셜 로그인은 범위 밖이다. `ASWebAuthenticationSession`
   은 https redirect 를 iOS 17.4+ 에서 `preferUniversalLinks` 로만 받고(Expo 문서), 그러려면
   `ios.associatedDomains` + `apple-app-site-association` 이 추가로 필요하다. iOS 를 지원할 때 별도 결정.

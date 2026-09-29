@@ -9,7 +9,7 @@
 
 import { execSync } from 'node:child_process';
 
-const PACKAGE = 'com.anonymous.BottleUniverse'; // app.json android.package
+const PACKAGE = 'com.bottleuniverse.app'; // app.json android.package
 const SCHEME = 'exp+bottleuniverse';            // dev-client 기본 스킴 (exp+<slug 소문자>)
 const CANDIDATE_PORTS = [8081, 8082, 8083, 8084];
 

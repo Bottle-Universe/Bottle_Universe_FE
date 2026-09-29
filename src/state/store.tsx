@@ -106,7 +106,7 @@ interface StoreValue {
   resendVerification: () => Promise<void>;
   verifyEmailToken: (token: string) => Promise<void>; // 인증 딥링크의 token 제출
   dismissEmailVerify: () => void; // 인증 결과 오버레이 닫기
-  socialLogin: (provider: SocialProvider, nickname?: string) => Promise<void>; // Google/Kakao OAuth — Login 화면의 "Continue with ~" 하나로 로그인/가입 겸용
+  socialLogin: (provider: SocialProvider, nickname?: string) => Promise<void>; // Google/Kakao OAuth — 로그인 화면은 닉네임 없이, 가입 화면은 닉네임을 먼저 받아 호출(문서 §9-7)
   submitSocialNickname: () => void; // 신규 소셜 계정 판정(nickname_required) 후 닉네임 입력받아 같은 provider 로 재연동
   cancelSocialNickname: () => void;
   logout: () => void;
@@ -146,10 +146,10 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   // 프로필 로드 — ① 저장된 소셜 세션 복구(+토큰 검증) ② 없으면 로컬 프로필 ③ 그것도 없으면 고스트 데모.
   useEffect(() => {
     let alive = true;
-    // refresh 최종 실패로 세션이 끊기면 로컬 프로필도 비우고 안내 (문서 §8)
-    auth.setForcedLogoutHandler(() => {
+    // 서버가 세션을 끊으면(refresh 폐기 / 사용 불가 계정) 로컬 프로필도 비우고 사유별로 안내 (문서 §8)
+    auth.setForcedLogoutHandler((reason) => {
       db.clearProfile();
-      set({ profile: null, authError: '세션이 만료되었습니다. 다시 로그인해 주세요.', authErrorCode: null });
+      set({ profile: null, authError: auth.errorMessage(reason), authErrorCode: null });
     });
     (async () => {
       const stored = await db.getProfile().catch(() => null);
@@ -157,7 +157,14 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
         const session = await auth.restoreSession();
         if (session) {
           let user = session.user;
-          try { user = await auth.loadMe(); } catch { /* 오프라인 등 — 저장된 user 로 우선 진입 */ }
+          try {
+            user = await auth.loadMe();
+          } catch {
+            // 서버가 세션을 끊었다면(invalid_refresh_token·user_unavailable) 강제 로그아웃 핸들러가 이미 토큰·프로필을
+            // 정리하고 안내를 띄웠다 — 저장된 user 로 로그인 상태를 되살리지 않는다.
+            if (!auth.getSession()) return;
+            /* 그 외(오프라인·5xx 등) — 저장된 user 로 우선 진입 */
+          }
           if (!alive) return;
           const p = auth.toProfile(user, stored);
           p.provider = stored?.provider ?? p.provider;
@@ -376,8 +383,10 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   const dismissEmailVerify = useCallback(() => set({ emailVerify: null }), [set]);
 
   // Google/Kakao OAuth — 브라우저에서 code 받기 → 백엔드 교환 → 세션 저장 → 프로필 반영 (문서 §2·§4·§5)
-  // 로그인 화면의 "Continue with ~" 하나로 로그인/가입을 겸한다 — 닉네임 없이 먼저 시도하고,
-  // 백엔드가 nickname_required 로 거절하면(=신규 계정) socialNicknamePrompt 를 띄운다(로드맵 §3.3).
+  // 가입 화면 "Sign up with ~" 는 닉네임을 먼저 받아 함께 보낸다(문서 §9-7, 브라우저 왕복 1번).
+  // 로그인 화면 "Continue with ~" 는 닉네임 없이 보내고, 백엔드가 nickname_required 로 거절하면(=신규 계정)
+  // socialNicknamePrompt 를 띄워 닉네임을 받은 뒤 새 code 로 재요청한다(문서 §8).
+  // nickname_already_taken / invalid_nickname 은 authError 로 표시돼, 가입 화면이든 닉네임 화면이든 그 자리에서 고쳐 재시도.
   const socialLogin = useCallback(async (provider: SocialProvider, nickname?: string) => {
     if (stRef.current.authBusy) return;
     set({ authBusy: provider, authError: null, authErrorCode: null });

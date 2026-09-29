@@ -1,7 +1,9 @@
-// 회원가입 화면 — 닉네임/이메일/비밀번호 이메일 가입 전용.
+// 회원가입 화면 — 이메일 가입 + Google/Kakao 가입.
 // AccountScreen 이 비로그인 상태(st.authView==='signup')일 때 렌더한다.
-// Google/Kakao 는 여기서 따로 가입받지 않는다 — LoginScreen 의 "Continue with ~" 하나로 로그인/가입을
-// 겸하고, 신규 계정이면 SocialNicknameScreen 에서 닉네임만 받는다(최초 연동 직후 설정 방식).
+// 소셜 가입은 명세 §9-7 대로 provider 인증 "전에" 닉네임을 받는다 — 맨 위 Nickname 을 이메일/소셜이 공용으로 쓰고,
+// "Sign up with ~" 는 그 닉네임을 OAuth 요청에 실어 보낸다(브라우저 왕복 1번). 이미 가입된 소셜 계정이면
+// 백엔드가 기존 사용자로 로그인시킨다(문서 §4 "기존 소셜 계정 로그인에서는 생략 가능").
+// 로그인 화면의 "Continue with ~" 는 닉네임 없이 보내고, 신규 계정이면 422 nickname_required → SocialNicknameScreen(문서 §8).
 //
 // 닉네임 규칙(2~20자, 한글·영문·숫자·밑줄)과 "이메일 인증 전 로그인 차단"은 백엔드 로드맵 §3.2 서술 기준.
 // 비밀번호 최소 길이(8자)는 백엔드 정책이 아직 없어 프론트가 임시로 거는 하한선 — 서버 규칙이 정해지면 맞출 것.
@@ -9,13 +11,13 @@ import React from 'react';
 import { View } from 'react-native';
 import { ink } from '../theme/tokens';
 import { useBU } from '../state/store';
-import { Btn, Field, FormNotice, T } from '../components/ui';
+import { Btn, Field, FormNotice, OrDivider, T } from '../components/ui';
 import { isValidNickname } from '../auth/nickname';
 
 const MIN_PASSWORD = 8;
 
 export default function SignUpScreen() {
-  const { st, set, emailSignup } = useBU();
+  const { st, set, emailSignup, socialLogin } = useBU();
   const busy = st.authBusy;
   const nickname = st.authName.trim();
   const nicknameValid = isValidNickname(nickname);
@@ -86,9 +88,26 @@ export default function SignUpScreen() {
             textStyle={{ fontSize: 11 }}
           />
         </View>
-        <T style={{ fontSize: 10.5, color: ink(45), textAlign: 'center' }}>
-          Using Google or Kakao? Go to the login screen and tap "Continue with ~" instead.
+
+        <OrDivider />
+
+        <T style={{ fontSize: 10.5, lineHeight: 16.3, color: ink(55) }}>
+          Or sign up with Google or Kakao — only the nickname above is needed.
         </T>
+        <Btn
+          kind="secondary"
+          block
+          label={busy === 'google' ? 'Connecting…' : 'Sign up with Google'}
+          disabled={!nicknameValid || !!busy}
+          onPress={() => socialLogin('google', nickname)}
+        />
+        <Btn
+          kind="secondary"
+          block
+          label={busy === 'kakao' ? 'Connecting…' : 'Sign up with Kakao'}
+          disabled={!nicknameValid || !!busy}
+          onPress={() => socialLogin('kakao', nickname)}
+        />
       </View>
     </View>
   );

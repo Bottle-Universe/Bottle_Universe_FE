@@ -13,7 +13,7 @@ export type AuthErrorCode =
   | 'network_error'
   | 'cancelled' // 사용자가 브라우저에서 로그인 취소
   | 'state_mismatch' // CSRF state 불일치 (프론트 검증 실패)
-  | 'config_missing' // client id 등 미설정
+  | 'config_missing' // client id 미설정, 운영 빌드에서 http API 주소(문서 §3)
   // ── 이메일 가입/로그인 — 백엔드 코드명 미확인, docs/social-login-api.md 상당 문서 확정 전까지 추정값 ──
   | 'invalid_credentials' // 이메일 로그인 401 (이메일/비밀번호 불일치)
   | 'email_not_verified' // 이메일 미인증 403 (로드맵 §3.2 서술로 확인됨, 코드명은 추정)
@@ -90,7 +90,7 @@ export function authErrorMessage(e: AuthError): string {
     case 'state_mismatch':
       return '보안 검증에 실패했습니다. 처음부터 다시 시도해 주세요.';
     case 'config_missing':
-      return '소셜 로그인이 아직 설정되지 않았습니다. 관리자에게 문의해 주세요.';
+      return '로그인 설정이 올바르지 않습니다. 관리자에게 문의해 주세요.'; // client id 미설정 또는 운영 빌드의 http API 주소
     case 'oauth_exchange_failed':
       return '소셜 인증에 실패했습니다. 잠시 후 처음부터 다시 시도해 주세요.';
     case 'missing_access_token':

@@ -30,6 +30,11 @@ const words = (v: string | undefined, fallback: string): string[] =>
 // 인증 API base URL — 전용 변수 우선, 없으면 스캔 백엔드와 동일 주소 재사용, 그마저 없으면 로컬.
 export const AUTH_API_URL = (clean(RAW.AUTH_API_URL) || clean(RAW.API_URL) || 'http://localhost:8000').replace(/\/+$/, '');
 
+// 문서 §3 — 운영 환경은 HTTPS 만 허용. 개발 빌드(__DEV__)와 Node 테스트(__DEV__ 없음)는 로컬 http 를 허용한다.
+// 호출 시점에 판정한다(__DEV__ 는 런타임 전역).
+export const isReleaseBuild = (): boolean => typeof __DEV__ !== 'undefined' && __DEV__ === false;
+export const isInsecureAuthApi = (url: string = AUTH_API_URL): boolean => isReleaseBuild() && !/^https:\/\//i.test(url);
+
 // Android App Link 도메인 — 백엔드 확정 구조: https://auth.<서비스도메인>/oauth/<provider>/callback (도메인은 미정).
 // 이 호스트에 /.well-known/assetlinks.json 이 배포돼야 하고, 같은 값으로 app.config.js 가 intentFilters 를 주입한다.
 // "https://" 나 끝 슬래시를 붙여 넣어도 호스트만 남긴다.
