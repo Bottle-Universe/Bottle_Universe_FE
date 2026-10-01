@@ -18,6 +18,7 @@ export {
   ensureFreshSession,
   getValidAccessToken,
   loadMe,
+  authorizedFetch,
   logoutSession as logout,
   setForcedLogoutHandler,
 } from './session';

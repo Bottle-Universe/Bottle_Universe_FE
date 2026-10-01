@@ -46,6 +46,12 @@
       "expo-web-browser",
       "expo-secure-store"
     ],
-    "backgroundColor": "#101322"
+    "backgroundColor": "#101322",
+    "extra": {
+      "eas": {
+        "projectId": "8f041032-038a-4538-8ae2-6b2c943f9df0"
+      }
+    },
+    "owner": "bottle-universes-team"
   }
 }

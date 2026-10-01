@@ -359,3 +359,78 @@ test('경합 D: 낡은 refresh 의 성공 응답이 그 사이 로그인한 다�
   assert.equal(S.getSession()?.refreshToken, 'REFRESH-NEW', '이전 계정의 토큰이 새 세션을 덮어씀');
   assert.equal(stored().refreshToken, 'REFRESH-NEW');
 });
+
+// ── authorizedFetch (v0.2 §6 보호 API 공통 규칙) ─────────────────────────
+
+const API_X = 'http://api.test/v1/tastings';
+const e401 = (code) => reply(401, { error: { code, message: 'm' } });
+
+test('authorizedFetch: Bearer 첨부, 호출자 헤더 보존, 응답 본문을 호출자가 읽을 수 있다', async () => {
+  await S.setSession(loginBody());
+  const calls = mockFetch(async () => reply(200, { items: [1] }));
+  const res = await S.authorizedFetch(API_X, { method: 'GET', headers: { 'X-Trace': 't' } });
+  assert.equal(calls[0].headers.Authorization, 'Bearer ACCESS-1');
+  assert.equal(calls[0].headers['X-Trace'], 't');
+  assert.deepEqual(await res.json(), { items: [1] });
+});
+
+test('authorizedFetch: 401 invalid_access_token → refresh 1회 → 새 토큰으로 재시도, 재시도 응답 본문 읽기 가능', async () => {
+  await S.setSession(loginBody());
+  const calls = mockFetch(async (c) => {
+    if (c.path === '/v1/auth/refresh') return reply(200, rotated(2));
+    return c.headers.Authorization === 'Bearer ACCESS-1' ? e401('invalid_access_token') : reply(200, { ok: true });
+  });
+  const res = await S.authorizedFetch(API_X);
+  assert.deepEqual(calls.map((c) => c.path), ['/v1/tastings', '/v1/auth/refresh', '/v1/tastings']);
+  assert.equal(calls[2].headers.Authorization, 'Bearer ACCESS-2');
+  assert.deepEqual(await res.json(), { ok: true });
+});
+
+test('authorizedFetch: 다른 401(missing_access_token 등)·재시도 401 은 그대로 반환 — refresh 남발·무한 루프 없음', async () => {
+  await S.setSession(loginBody());
+  let calls = mockFetch(async () => e401('missing_access_token'));
+  assert.equal((await S.authorizedFetch(API_X)).status, 401);
+  assert.equal(calls.length, 1);
+
+  calls = mockFetch(async (c) => (c.path === '/v1/auth/refresh' ? reply(200, rotated(2)) : e401('invalid_access_token')));
+  assert.equal((await S.authorizedFetch(API_X)).status, 401);
+  assert.equal(calls.length, 3, '요청 → refresh → 재시도 1번으로 끝');
+});
+
+test('authorizedFetch: 동시 401 3건도 refresh 는 1번(single-flight)', async () => {
+  await S.setSession(loginBody());
+  const calls = mockFetch(async (c) => {
+    if (c.path === '/v1/auth/refresh') { await sleep(10); return reply(200, rotated(2)); }
+    return c.headers.Authorization === 'Bearer ACCESS-1' ? e401('invalid_access_token') : reply(200, {});
+  });
+  const rs = await Promise.all([S.authorizedFetch(API_X), S.authorizedFetch(API_X), S.authorizedFetch(API_X)]);
+  assert.ok(rs.every((r) => r.status === 200));
+  assert.equal(calls.filter((c) => c.path === '/v1/auth/refresh').length, 1);
+});
+
+test('authorizedFetch: refresh 실패(invalid_refresh_token) → 세션 정리·강제 로그아웃, 예외 전달', async () => {
+  await S.setSession(loginBody());
+  const reasons = [];
+  S.setForcedLogoutHandler((e) => reasons.push(e.code));
+  mockFetch(async (c) => (c.path === '/v1/auth/refresh' ? e401('invalid_refresh_token') : e401('invalid_access_token')));
+  await assert.rejects(S.authorizedFetch(API_X), (e) => e.code === 'invalid_refresh_token');
+  assert.deepEqual(reasons, ['invalid_refresh_token']);
+  assert.equal(S.getSession(), null);
+});
+
+test('authorizedFetch: 403 user_unavailable → 세션 정리·강제 로그아웃, 응답은 호출자에게', async () => {
+  await S.setSession(loginBody());
+  const reasons = [];
+  S.setForcedLogoutHandler((e) => reasons.push(e.code));
+  mockFetch(async () => reply(403, { error: { code: 'user_unavailable', message: 'm' } }));
+  const res = await S.authorizedFetch(API_X);
+  assert.equal(res.status, 403);
+  assert.deepEqual(reasons, ['user_unavailable']);
+  assert.equal(S.getSession(), null);
+});
+
+test('authorizedFetch: 세션 없으면 missing_access_token, 요청 안 보냄', async () => {
+  const calls = mockFetch(async () => reply(200, {}));
+  await assert.rejects(S.authorizedFetch(API_X), (e) => e.code === 'missing_access_token');
+  assert.equal(calls.length, 0);
+});

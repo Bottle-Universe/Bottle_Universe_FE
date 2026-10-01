@@ -142,7 +142,7 @@ Android `intentFilters`(`autoVerify: true`, `https://<host>/oauth*`·`/auth/veri
 | 키 | 어디서 쓰나 | SHA-256 지문 |
 | --- | --- | --- |
 | debug | `npx expo run:android` 로컬 빌드. prebuild 가 만드는 `android/app/debug.keystore` | `FA:C6:17:45:DC:09:03:78:6F:B9:ED:E6:2A:96:2B:39:9F:73:48:F0:BB:6F:89:9B:83:32:66:75:91:03:3B:9C` (SHA-1 `5E:8F:16:06:2E:A3:CD:2C:4A:0D:54:78:76:BA:A6:F3:8C:AB:F6:25`) |
-| upload (release) | EAS Build(`eas.json`). 키스토어는 EAS 가 생성·보관 | `eas credentials -p android` 로 생성 후 확인 |
+| upload (release) | EAS Build(`eas.json`, `@bottle-universes-team/BottleUniverse`). 키스토어는 EAS 가 생성·보관 | `CE:52:71:FA:24:44:FC:69:29:13:F2:51:76:7C:DB:80:ED:8D:9B:F0:2B:F2:F6:32:36:1A:E0:9F:33:4B:93:84` (SHA-1 `35:A3:3E:D7:ED:55:17:9B:B7:08:DA:35:02:78:28:EF:79:E0:66:CE`, Kakao 키 해시 `NaM+1+1VF5u3CNo1Ango73ngZs4=`) |
 | Play App Signing | Play 스토어 배포본. Google 이 생성 | 첫 AAB 업로드 후 Play Console → 앱 무결성에서 확인 |
 
 Kakao Developers 는 hex 지문이 아니라 **키 해시**(SHA-1 바이트의 Base64)를 받는다. debug 키 해시: `Xo8WBi6jzSxKDVR4drqm84yr9iU=`.
@@ -163,7 +163,7 @@ debug 빌드로 소셜 로그인을 테스트하려면 개발/스테이징용 �
       "namespace": "android_app",
       "package_name": "com.bottleuniverse.app",
       "sha256_cert_fingerprints": [
-        "<EAS 업로드 키 SHA-256>",
+        "CE:52:71:FA:24:44:FC:69:29:13:F2:51:76:7C:DB:80:ED:8D:9B:F0:2B:F2:F6:32:36:1A:E0:9F:33:4B:93:84",
         "<Play App Signing SHA-256>"
       ]
     }
@@ -179,7 +179,7 @@ debug 빌드로 소셜 로그인을 테스트하려면 개발/스테이징용 �
 ## 아직 미정 / 범위 밖
 
 - **운영 도메인** — 정해지면 위 체크리스트만 수행하면 된다(코드 변경 없음).
-- **EAS 업로드 키·Play App Signing 지문** — `eas init`(Expo 계정 연결) → `eas credentials` 로 키 생성 후 기입.
+- **Play App Signing 지문** — Play Console 에 앱 생성 후 첫 AAB 업로드 시 발급. `assetlinks.json`·Kakao 키 해시에 추가.
 - **iOS**: 백엔드 결정이 Android App Link 뿐이라 iOS 소셜 로그인은 범위 밖이다. `ASWebAuthenticationSession`
   은 https redirect 를 iOS 17.4+ 에서 `preferUniversalLinks` 로만 받고(Expo 문서), 그러려면
   `ios.associatedDomains` + `apple-app-site-association` 이 추가로 필요하다. iOS 를 지원할 때 별도 결정.
@@ -193,8 +193,7 @@ authorization code, `code_verifier`, provider token, BU access/refresh token 을
 ## 테스트
 
 ```sh
-node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON \
-  --import ./tests/auth/register.mjs --test tests/auth/*.test.mjs
+npm run test:auth
 ```
 
 의존성 추가 없이 Node 내장 러너(`node --test`, Node 22.18+/24)로 돈다. `tests/auth/hooks.mjs` 가
@@ -208,3 +207,22 @@ node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PAC
   (state 난수·PKCE 해시·Custom Tab 의 App Link 복귀), `store.tsx`/화면(닉네임 화면 전환 등 React 계층),
   15초 fetch 타임아웃. 이 부분은 실기기 + 실제 백엔드 staging 에서 확인해야 한다.
 - 테스트는 사용자의 `.env` 를 읽지 않는다(각 파일이 필요한 `EXPO_PUBLIC_*` 를 스스로 설정).
+
+### 백엔드 없이 화면 흐름 확인 — mock 인증 서버
+
+```sh
+npm run mock:auth          # http://localhost:8000 에 v0.2 를 흉내 낸 가짜 인증 서버(실제 백엔드와 동시에 띄우지 말 것)
+npm run web -- --clear     # http://localhost:8081
+```
+
+[scripts/mock-auth-server.mjs](../../scripts/mock-auth-server.mjs) — 소셜 가입(실제 Google/Kakao 로그인 창 → 받은 code 를 형식·1회 사용만 검사),
+닉네임 오류, 이메일 가입·인증(링크는 mock 콘솔에 출력)·로그인, refresh 회전, 로그아웃, v0.2 오류 envelope 를 흉내 낸다.
+provider 마다 사용자 1명(첫 로그인 = 신규)이고 상태는 메모리에만 있다. 보조 엔드포인트:
+`POST /__mock/reset`(초기화), `/__mock/expire-access`(access 무효화 → refresh 확인), `/__mock/disable` `{"nickname"}`(→ `user_unavailable`),
+`GET /__mock/state`. 환경변수 `MOCK_ACCESS_TTL`(초), `MOCK_EMAIL_FAIL=1`(가입 시 503).
+**실제 provider code 교환·PKCE 검증은 하지 않으므로** 최종 확인은 실제 백엔드와의 공동 테스트로 한다.
+
+### 보호 API 호출 — `authorizedFetch`
+
+인증이 필요한 새 API 는 `auth.authorizedFetch(url, init)` 로 호출한다. Bearer 첨부, `invalid_access_token` 에서만 refresh 1회 후 재시도
+(동시 요청은 refresh 하나로 묶음), `user_unavailable`·refresh 실패 시 세션 정리까지 v0.2 §6 규칙을 처리한다.

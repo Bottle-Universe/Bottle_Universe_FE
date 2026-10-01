@@ -77,7 +77,7 @@ export default function SignUpScreen() {
           onPress={emailSignup}
         />
         <T style={{ fontSize: 10.5, lineHeight: 16.3, color: ink(55) }}>
-          We'll email a verification link — confirm it before logging in.
+          We'll email a verification link — opening it signs you in.
         </T>
 
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 }}>

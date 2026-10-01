@@ -1,6 +1,7 @@
 // auth/session.ts — 세션 수명주기.
 // access token 만료 감지 → 단일 갱신(single-flight, 문서 §9.7) → access/refresh 원자적 회전 저장(문서 §9.8).
 import { authApi } from './api';
+import { isInsecureAuthApi } from './config';
 import { AuthError } from './errors';
 import type { AuthErrorCode } from './errors';
 import type { AuthUser, LoginResponse, StoredSession } from './types';
@@ -132,6 +133,40 @@ export async function loadMe(): Promise<AuthUser> {
     if (e instanceof AuthError) await endSessionIfCurrent(e, startEpoch);
     throw e;
   }
+}
+
+// 인증이 필요한 API 호출용 fetch — v0.2 §6 규칙을 한곳에서 지킨다(시음 기록 동기화 등 보호 API 가 생기면 이걸 쓴다).
+//  - Bearer access token 자동 첨부(만료 임박이면 먼저 갱신)
+//  - 401 invalid_access_token 에서만 refresh 1회 → 원래 요청 재시도. 동시 요청은 refresh 하나로 묶인다(single-flight)
+//  - 재시도도 401 이면 그대로 돌려준다(무한 루프 없음). refresh 실패(invalid_refresh_token)는 doRefresh 가 세션을 정리
+//  - 403 user_unavailable 은 세션을 끊는다
+// 응답 본문은 호출자가 읽는다(오류 판별용으로 복제본만 읽음). 운영 빌드에서 http 주소는 요청 전에 막는다(§3).
+export async function authorizedFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  if (isInsecureAuthApi(url)) throw new AuthError('config_missing', 'protected API must use HTTPS in release builds');
+  const send = (token: string) =>
+    fetch(url, { ...init, headers: { ...(init.headers as Record<string, string> | undefined), Authorization: `Bearer ${token}` } });
+
+  const s = await ensureFreshSession();
+  const startEpoch = epoch;
+  let res = await send(s.accessToken);
+  let code = await errorCodeOf(res);
+  if (res.status === 401 && code === 'invalid_access_token') {
+    const r = await doRefresh();
+    res = await send(r.accessToken);
+    code = await errorCodeOf(res);
+  }
+  if (res.status === 403 && code === 'user_unavailable') {
+    await endSessionIfCurrent(new AuthError('user_unavailable', 'forbidden', 403), startEpoch);
+  }
+  return res;
+}
+
+// 오류 응답의 error.code(v0.2) 또는 detail.code(구버전). 본문은 복제본으로 읽어 호출자가 다시 읽을 수 있게 둔다.
+async function errorCodeOf(res: Response): Promise<string | null> {
+  if (res.ok) return null;
+  const body = (await res.clone().json().catch(() => null)) as { error?: { code?: unknown }; detail?: { code?: unknown } } | null;
+  const c = body?.error?.code ?? body?.detail?.code;
+  return typeof c === 'string' ? c : null;
 }
 
 // 문서 §7·§9.9 — 서버 응답과 무관하게 기기에서 두 토큰을 제거한다.
