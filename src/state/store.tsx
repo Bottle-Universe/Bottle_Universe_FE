@@ -11,6 +11,7 @@ import { clusterFor } from '../data/adapter';
 import { track } from '../analytics/events';
 import * as auth from '../auth';
 import * as Linking from 'expo-linking';
+import { Platform } from 'react-native';
 
 export type Tab = 'scan' | 'universe' | 'quests' | 'acct';
 export type UniMode = 'space' | 'globe';
@@ -343,11 +344,18 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       await auth.emailSignup({ email, password, nickname });
       set({
         authBusy: null, authError: null, authErrorCode: null, authView: 'login',
-        authNotice: `${email} 로 인증 메일을 보냈습니다. 메일함을 확인한 뒤 로그인해 주세요.`,
+        authNotice: `${email} 로 인증 메일을 보냈습니다. 메일의 링크를 열면 바로 로그인됩니다.`,
         authPassword: '', authPasswordConfirm: '',
       });
     } catch (e) {
-      set({ authBusy: null, authError: auth.errorMessage(e), authErrorCode: auth.errorCode(e) });
+      const code = auth.errorCode(e);
+      // v0.2 §5 — 메일 발송 실패(503)는 계정이 이미 생겼을 수 있고, 이미 가입된 이메일(409)은 로그인/재발송 대상이다.
+      // 둘 다 가입을 반복하지 않도록 로그인 화면(입력한 이메일 유지, 재발송 버튼 노출)으로 보낸다.
+      const toLogin = code === 'email_delivery_failed' || code === 'email_already_registered';
+      set({
+        authBusy: null, authError: auth.errorMessage(e), authErrorCode: code,
+        ...(toLogin ? { authView: 'login' as const, authPassword: '', authPasswordConfirm: '' } : {}),
+      });
     }
   }, [set]);
 
@@ -359,21 +367,28 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     set({ authBusy: 'email', authError: null });
     try {
       await auth.resendVerification(email);
-      set({ authBusy: null, authError: null, authErrorCode: null, authNotice: `${email} 로 인증 메일을 다시 보냈습니다.` });
+      // v0.2 §5 — 재발송은 대상 여부와 무관하게 같은 202 를 준다(계정 존재 여부 비노출). 새 링크가 나가면 이전 링크는 무효.
+      set({
+        authBusy: null, authError: null, authErrorCode: null,
+        authNotice: `인증이 필요한 계정이면 ${email} 로 새 인증 메일을 보냈습니다. 이전 링크는 더 이상 쓸 수 없어요.`,
+      });
     } catch (e) {
       set({ authBusy: null, authError: auth.errorMessage(e), authErrorCode: auth.errorCode(e) });
     }
   }, [set]);
 
-  // 이메일 인증 딥링크(bottleuniverse://verify?token=...) 로 열렸을 때 token 제출.
-  // ⚠ 백엔드가 실제로 이 URL 스킴으로 메일을 보내는지 미확인 — 확정 전까지의 가정(auth/README.md 참고).
+  // 이메일 인증 링크로 열렸을 때 token 제출 — 백엔드 v0.2 §5: 성공 시 토큰이 발급돼 바로 로그인된다.
   const verifyEmailToken = useCallback(async (token: string) => {
     set({ emailVerify: { status: 'verifying', message: null } });
     try {
-      await auth.verifyEmail(token);
+      const session = await auth.verifyEmail(token);
+      const prev = await db.getProfile().catch(() => null);
+      const p = auth.toProfile(session.user, prev);
+      await db.setProfile(p);
       set({
-        emailVerify: { status: 'success', message: null },
-        authView: 'login', authNotice: '이메일 인증이 완료됐습니다. 로그인해 주세요.',
+        profile: p, emailVerify: { status: 'success', message: null },
+        authError: null, authErrorCode: null, authNotice: null,
+        authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
       });
     } catch (e) {
       set({ emailVerify: { status: 'error', message: auth.errorMessage(e) } });
@@ -442,15 +457,24 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     });
   }, [set]);
 
-  // 이메일 인증 딥링크 수신 — 콜드스타트(메일 앱에서 탭해 앱이 새로 뜸)와 포그라운드(이미 실행 중) 둘 다 처리.
-  // 링크 형태는 bottleuniverse://verify?token=... 로 가정(앱 스킴 기반 — 위 socialLogin 의 기본 redirect URI 와 동일한 임시 방편).
+  // 이메일 인증 링크 수신 — 콜드스타트(메일 앱에서 탭해 앱이 새로 뜸)와 포그라운드(이미 실행 중) 둘 다 처리.
+  // 백엔드 v0.2 §5.1 링크 형태:
+  //   Android 개발  bottleuniverse://verify?token=...
+  //   Expo Web      http://localhost:8081/auth/verify-email?token=...   (백엔드 EMAIL_VERIFICATION_URL 로 전달한 경로)
+  //   Android 운영  https://auth.<도메인>/auth/verify-email?token=...  (App Link — app.config.js 가 intent filter 주입)
   useEffect(() => {
     const handle = (url: string | null) => {
       if (!url) return;
       const parsed = Linking.parse(url);
-      const token = parsed.queryParams?.token;
-      const isVerify = parsed.path === 'verify' || parsed.hostname === 'verify';
-      if (isVerify && typeof token === 'string' && token) verifyEmailToken(token);
+      // 웹의 Linking.parse 는 URLSearchParams 가 이미 decode 한 값을 한 번 더 decodeURIComponent 한다 —
+      // 백엔드 v0.2 §5.1 "이미 decode 한 token 은 다시 decode 하지 않는다"에 맞춰 웹은 URLSearchParams 값을 그대로 쓴다.
+      const token = Platform.OS === 'web' ? new URL(url).searchParams.get('token') : parsed.queryParams?.token;
+      const path = (parsed.path || '').replace(/^\/+|\/+$/g, '');
+      const isVerify = path === 'verify' || parsed.hostname === 'verify' || path === 'auth/verify-email';
+      if (!isVerify || typeof token !== 'string' || !token) return;
+      // 웹: 주소창·히스토리에 token 이 남지 않게 지운다(1회용이라도 화면 공유·새로고침 시 재제출 방지).
+      if (Platform.OS === 'web' && typeof window !== 'undefined') window.history.replaceState(null, '', '/');
+      verifyEmailToken(token);
     };
     Linking.getInitialURL().then(handle);
     const sub = Linking.addEventListener('url', ({ url }) => handle(url));

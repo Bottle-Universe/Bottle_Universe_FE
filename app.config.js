@@ -23,8 +23,11 @@ module.exports = ({ config }) => {
         {
           autoVerify: true,
           action: 'VIEW',
-          // /oauth/google/callback, /oauth/kakao/callback 을 모두 포함
-          data: { scheme: 'https', host, pathPrefix: '/oauth' },
+          // /oauth/google/callback, /oauth/kakao/callback(OAuth) + /auth/verify-email(이메일 인증, 백엔드 v0.2 §5.1·§8)
+          data: [
+            { scheme: 'https', host, pathPrefix: '/oauth' },
+            { scheme: 'https', host, pathPrefix: '/auth/verify-email' },
+          ],
           category: ['BROWSABLE', 'DEFAULT'],
         },
       ],

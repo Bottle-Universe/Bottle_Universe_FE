@@ -6,6 +6,9 @@ import { ink } from '../theme/tokens';
 import { useBU } from '../state/store';
 import { Btn, Field, FormNotice, OrDivider, T } from '../components/ui';
 
+// 인증 메일 재발송 버튼을 보여줄 오류 — 미인증 로그인, 발송 실패(503), 이미 가입된 이메일(409) (백엔드 v0.2 §5·§7)
+const RESEND_CODES = ['email_not_verified', 'email_delivery_failed', 'email_already_registered'];
+
 export default function LoginScreen() {
   const { st, set, emailLogin, socialLogin, resendVerification, login } = useBU();
   const busy = st.authBusy;
@@ -37,7 +40,7 @@ export default function LoginScreen() {
 
         {st.authNotice ? <FormNotice tone="info">{st.authNotice}</FormNotice> : null}
         {st.authError ? <FormNotice tone="error">{st.authError}</FormNotice> : null}
-        {st.authErrorCode === 'email_not_verified' ? (
+        {RESEND_CODES.includes(st.authErrorCode ?? '') ? (
           <Btn
             kind="ghost"
             label={busy === 'email' ? 'Sending…' : 'Resend verification email'}

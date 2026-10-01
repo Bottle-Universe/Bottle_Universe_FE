@@ -1,27 +1,34 @@
-// auth/errors.ts — 인증 오류 코드 + 사용자 메시지 (문서 §8).
-// 백엔드 오류 본문(현재): { "detail": { "code": "...", "message"?: "..." } }, FastAPI 검증 오류는 detail 이 배열.
-// 백엔드가 운영 전 통일을 권장한 { "error": { "code": "...", "message": "..." } } 도 함께 받는다.
+// auth/errors.ts — 인증 오류 코드 + 사용자 메시지 (백엔드 인증 계약 v0.2 §7).
+// v0.2 오류 본문: { "error": { "code": "...", "message": "...", "fields"?: [...] } } — fields 는 validation_error 에만.
+// 프론트는 error.code 로만 분기하고 message 문자열에 의존하지 않는다.
+// v0.1 형식 { "detail": { "code" } } 과 FastAPI 기본 검증 오류(detail 배열)도 계속 받는다(구버전 서버 대비).
 
 export type AuthErrorCode =
-  | 'oauth_exchange_failed'
-  | 'missing_access_token'
-  | 'invalid_access_token'
-  | 'invalid_refresh_token'
-  | 'user_unavailable'
-  | 'social_account_conflict'
-  | 'validation_error'
+  // ── 백엔드 v0.2 오류 계약 ──
+  | 'invalid_redirect_uri' // 400 — 서버 redirect 허용 목록에 없음. provider 교환 전 거절이라 code 는 소모되지 않음
+  | 'invalid_or_expired_verification_token' // 400 — 이메일 인증 링크 만료·사용됨 → 재발송
+  | 'oauth_exchange_failed' // 401 — 새 OAuth 로그인부터 재시작. refresh 금지
+  | 'invalid_credentials' // 401 — 이메일 로그인 실패. refresh 금지
+  | 'missing_access_token' // 401
+  | 'invalid_access_token' // 401 — 보호 API 에서만 refresh 1회
+  | 'invalid_refresh_token' // 401 — 토큰 삭제 후 재로그인
+  | 'email_not_verified' // 403
+  | 'user_unavailable' // 403 — 토큰 삭제, 자동 갱신 중단
+  | 'email_already_registered' // 409 — 로그인 또는 인증 메일 재발송 안내
+  | 'nickname_already_taken' // 409 — NFKC·대소문자 무시 전체 고유
+  | 'social_account_conflict' // 409
+  | 'nickname_required' // 422 — 신규 소셜 가입. 닉네임 입력 후 "새 code 로" 재시도
+  | 'invalid_nickname' // 422 — 2~20자, 한글 완성형·영문·숫자·밑줄
+  | 'validation_error' // 422 — error.fields 에 위치·유형
+  | 'not_found' // 404
+  | 'method_not_allowed' // 405
+  | 'internal_server_error' // 500 — 무한 재시도 금지
+  | 'email_delivery_failed' // 503 — 가입 계정은 이미 생겼을 수 있음 → 가입 반복 대신 재발송
+  // ── 프론트 전용 ──
   | 'network_error'
   | 'cancelled' // 사용자가 브라우저에서 로그인 취소
   | 'state_mismatch' // CSRF state 불일치 (프론트 검증 실패)
-  | 'config_missing' // client id 미설정, 운영 빌드에서 http API 주소(문서 §3)
-  // ── 이메일 가입/로그인 — 백엔드 코드명 미확인, docs/social-login-api.md 상당 문서 확정 전까지 추정값 ──
-  | 'invalid_credentials' // 이메일 로그인 401 (이메일/비밀번호 불일치)
-  | 'email_not_verified' // 이메일 미인증 403 (로드맵 §3.2 서술로 확인됨, 코드명은 추정)
-  | 'email_conflict' // 이메일/닉네임 중복 409
-  // ── 닉네임 — 백엔드 확정 계약(소셜 로그인 API 답변) ──
-  | 'nickname_required' // 422 — 신규 소셜 가입인데 nickname 누락. 닉네임 입력 후 "새 code 로" 재시도
-  | 'nickname_already_taken' // 409 — 대소문자 무시 전체 고유. 닉네임 재입력
-  | 'invalid_nickname' // 422 — 2~20자, 한글·영문·숫자·밑줄 위반
+  | 'config_missing' // client id 미설정, 운영 빌드에서 http API 주소
   | 'unknown';
 
 export class AuthError extends Error {
@@ -36,24 +43,31 @@ export class AuthError extends Error {
 }
 
 const KNOWN: AuthErrorCode[] = [
+  'invalid_redirect_uri',
+  'invalid_or_expired_verification_token',
   'oauth_exchange_failed',
+  'invalid_credentials',
   'missing_access_token',
   'invalid_access_token',
   'invalid_refresh_token',
-  'user_unavailable',
-  'social_account_conflict',
-  'invalid_credentials',
   'email_not_verified',
-  'email_conflict',
-  'nickname_required',
+  'user_unavailable',
+  'email_already_registered',
   'nickname_already_taken',
+  'social_account_conflict',
+  'nickname_required',
   'invalid_nickname',
+  'validation_error',
+  'not_found',
+  'method_not_allowed',
+  'internal_server_error',
+  'email_delivery_failed',
 ];
 
 const normalizeCode = (c: string): AuthErrorCode =>
   (KNOWN as string[]).includes(c) ? (c as AuthErrorCode) : 'unknown';
 
-// { code: string, message?: string } 모양인지 확인 — detail 과 error 두 봉투에 공용.
+// { code: string, message?: string } 모양인지 확인 — error 와 detail 두 봉투에 공용.
 const coded = (v: unknown): { code: string; message?: string } | null => {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
   const d = v as { code?: unknown; message?: unknown };
@@ -61,28 +75,29 @@ const coded = (v: unknown): { code: string; message?: string } | null => {
   return { code: d.code, message: typeof d.message === 'string' ? d.message : undefined };
 };
 
-// FastAPI 오류 본문 → AuthError. 토큰/코드는 절대 담지 않는다.
-// context: 'oauth'(기본) = /oauth,/refresh,/me,/logout, 'email' = /email/* — 같은 HTTP status 라도
-// 엔드포인트에 따라 의미가 달라 fallback 매핑을 분리한다(예: 401 = 만료 토큰 vs 잘못된 비밀번호).
+// 오류 본문 → AuthError. 토큰/코드는 절대 담지 않는다(백엔드도 password/token/code 원문을 반환하지 않음).
+// context: 'oauth'(기본) = /oauth,/refresh,/me,/logout, 'email' = /email/* — 본문 없는 응답(프록시 오류 등)의
+// status fallback 만 엔드포인트별로 다르다(예: 401 = 만료 토큰 vs 잘못된 비밀번호).
 export function toAuthError(status: number, body: unknown, context: 'oauth' | 'email' = 'oauth'): AuthError {
   const payload = body as { detail?: unknown; error?: unknown } | null;
   const detail = payload?.detail;
-  const c = coded(detail) ?? coded(payload?.error);
+  const c = coded(payload?.error) ?? coded(detail);
   if (c) return new AuthError(normalizeCode(c.code), c.message ?? c.code, status);
   if (status === 422) return new AuthError('validation_error', '요청 검증 오류', status);
   if (context === 'email') {
     if (status === 401) return new AuthError('invalid_credentials', '이메일 또는 비밀번호가 올바르지 않습니다.', status);
     if (status === 403) return new AuthError('email_not_verified', '이메일 인증이 필요합니다.', status);
-    if (status === 409) return new AuthError('email_conflict', '이미 사용 중인 이메일 또는 닉네임입니다.', status);
+    if (status === 409) return new AuthError('email_already_registered', '이미 가입된 이메일입니다.', status);
   } else {
     if (status === 401) return new AuthError('invalid_access_token', 'unauthorized', status);
     if (status === 403) return new AuthError('user_unavailable', 'forbidden', status);
     if (status === 409) return new AuthError('social_account_conflict', 'conflict', status);
   }
+  if (status >= 500) return new AuthError('internal_server_error', `HTTP ${status}`, status);
   return new AuthError('unknown', typeof detail === 'string' ? detail : `HTTP ${status}`, status);
 }
 
-// 사용자 노출 메시지(한국어) — 문서 §8 "프론트 처리" 열 기반.
+// 사용자 노출 메시지(한국어) — v0.2 §7 "프론트 처리" 열 기반. 백엔드 message 는 노출하지 않는다.
 export function authErrorMessage(e: AuthError): string {
   switch (e.code) {
     case 'cancelled':
@@ -90,7 +105,8 @@ export function authErrorMessage(e: AuthError): string {
     case 'state_mismatch':
       return '보안 검증에 실패했습니다. 처음부터 다시 시도해 주세요.';
     case 'config_missing':
-      return '로그인 설정이 올바르지 않습니다. 관리자에게 문의해 주세요.'; // client id 미설정 또는 운영 빌드의 http API 주소
+    case 'invalid_redirect_uri':
+      return '로그인 설정이 올바르지 않습니다. 관리자에게 문의해 주세요.'; // client id·redirect 허용 목록·운영 빌드 http 주소
     case 'oauth_exchange_failed':
       return '소셜 인증에 실패했습니다. 잠시 후 처음부터 다시 시도해 주세요.';
     case 'missing_access_token':
@@ -100,18 +116,25 @@ export function authErrorMessage(e: AuthError): string {
     case 'user_unavailable':
       return '현재 사용할 수 없는 계정입니다.';
     case 'social_account_conflict':
-      // 닉네임 중복은 이제 별도 코드(nickname_already_taken)라 여기는 순수 계정 연결 충돌 — 일반 오류 안내.
       return '계정 연결 중 문제가 발생했습니다. 잠시 후 다시 시도해 주세요.';
     case 'validation_error':
+    case 'not_found':
+    case 'method_not_allowed':
       return '요청을 처리하지 못했습니다. 다시 시도해 주세요.';
+    case 'internal_server_error':
+      return '서버에 일시적인 문제가 있습니다. 잠시 후 다시 시도해 주세요.';
     case 'network_error':
       return '네트워크 연결을 확인해 주세요.';
     case 'invalid_credentials':
       return '이메일 또는 비밀번호가 올바르지 않습니다.';
     case 'email_not_verified':
       return '이메일 인증이 필요합니다. 받은 편지함의 인증 링크를 확인해 주세요.';
-    case 'email_conflict':
-      return '이미 사용 중인 이메일 또는 닉네임입니다.';
+    case 'email_already_registered':
+      return '이미 가입된 이메일입니다. 로그인하거나 인증 메일을 다시 받아 주세요.';
+    case 'invalid_or_expired_verification_token':
+      return '인증 링크가 만료되었거나 이미 사용되었습니다. 로그인 화면에서 인증 메일을 다시 받아 주세요.';
+    case 'email_delivery_failed':
+      return '인증 메일을 보내지 못했습니다. 잠시 후 인증 메일 재발송을 눌러 주세요.';
     case 'nickname_required':
       // 정상 흐름(첫 시도)에서는 이 메시지가 안 뜬다(SocialNicknameScreen 이 조용히 뜸) —
       // 닉네임을 이미 보냈는데도 이 코드가 다시 나온 예외적인 경우에만 노출된다.

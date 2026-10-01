@@ -1,4 +1,4 @@
-// 닉네임 형식(백엔드 확정: 2~20자, 한글·영문·숫자·밑줄만).
+// 닉네임 형식(백엔드 v0.2: 2~20자, 한글 완성형·영문·숫자·밑줄만, NFKC 정규화).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isValidNickname } from '../../src/auth/nickname.ts';
@@ -26,7 +26,10 @@ test('앞뒤 공백은 trim 후 판정(전송 경로도 trim 한다)', () => {
   assert.equal(isValidNickname('   '), false);
 });
 
-test('[미확인] 자모 단독(ㄱㄴ)은 현재 허용 — 서버가 거부하면 invalid_nickname 으로 돌아온다', () => {
-  // 백엔드에 "한글" 범위를 확인하기 전까지의 현재 동작을 기록해 둔 특성화 테스트다.
-  assert.equal(isValidNickname('ㄱㄴ'), true);
+test('한글은 완성형만 — 자모 단독(ㄱㄴ, ㅏㅓ)은 거부 (백엔드 v0.2)', () => {
+  for (const v of ['ㄱㄴ', 'ㅏㅓ', '가ㄱ']) assert.equal(isValidNickname(v), false, v);
+});
+
+test('NFKC 정규화 후 판정 — 전각 영문·숫자는 허용 (서버와 같은 기준)', () => {
+  assert.equal(isValidNickname('ＡＢ１２'), true);
 });

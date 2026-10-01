@@ -6,7 +6,7 @@
 // 로그인 화면의 "Continue with ~" 는 닉네임 없이 보내고, 신규 계정이면 422 nickname_required → SocialNicknameScreen(문서 §8).
 //
 // 닉네임 규칙(2~20자, 한글·영문·숫자·밑줄)과 "이메일 인증 전 로그인 차단"은 백엔드 로드맵 §3.2 서술 기준.
-// 비밀번호 최소 길이(8자)는 백엔드 정책이 아직 없어 프론트가 임시로 거는 하한선 — 서버 규칙이 정해지면 맞출 것.
+// 비밀번호 10~128자 — 백엔드 v0.2 §5 가입 규칙. 최종 판정은 서버(422 validation_error).
 import React from 'react';
 import { View } from 'react-native';
 import { ink } from '../theme/tokens';
@@ -14,7 +14,8 @@ import { useBU } from '../state/store';
 import { Btn, Field, FormNotice, OrDivider, T } from '../components/ui';
 import { isValidNickname } from '../auth/nickname';
 
-const MIN_PASSWORD = 8;
+const MIN_PASSWORD = 10;
+const MAX_PASSWORD = 128;
 
 export default function SignUpScreen() {
   const { st, set, emailSignup, socialLogin } = useBU();
@@ -22,7 +23,7 @@ export default function SignUpScreen() {
   const nickname = st.authName.trim();
   const nicknameValid = isValidNickname(nickname);
   const passwordsMatch = st.authPassword.length > 0 && st.authPassword === st.authPasswordConfirm;
-  const canSubmit = nicknameValid && st.authEmail.trim().length > 0 && st.authPassword.length >= MIN_PASSWORD && passwordsMatch;
+  const canSubmit = nicknameValid && st.authEmail.trim().length > 0 && st.authPassword.length >= MIN_PASSWORD && st.authPassword.length <= MAX_PASSWORD && passwordsMatch;
 
   return (
     <View>

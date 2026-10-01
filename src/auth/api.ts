@@ -4,12 +4,11 @@ import { AUTH_API_URL, isInsecureAuthApi } from './config';
 import type { Provider } from './config';
 import type {
   AuthUser,
+  EmailAcceptedResponse,
   EmailLoginPayload,
   EmailResendPayload,
   EmailSignupPayload,
-  EmailSignupResponse,
   EmailVerifyPayload,
-  EmailVerifyResponse,
   LoginResponse,
 } from './types';
 import { AuthError, toAuthError } from './errors';
@@ -79,15 +78,15 @@ export const authApi = {
     http<{ message: string }>({ method: 'POST', path: '/v1/auth/logout', body: { refresh_token: refreshToken } }),
 };
 
-// 이메일 가입/로그인 (백엔드 로드맵 §3.2). 요청/응답 스키마는 서술로부터 추정 — types.ts 상단 주석 참고.
+// 이메일 가입/로그인 (백엔드 인증 계약 v0.2 §5).
 export const emailAuthApi = {
   signup: (payload: EmailSignupPayload) =>
-    http<EmailSignupResponse>({ method: 'POST', path: '/v1/auth/email/signup', body: payload, context: 'email' }),
+    http<EmailAcceptedResponse>({ method: 'POST', path: '/v1/auth/email/signup', body: payload, context: 'email' }),
   resend: (payload: EmailResendPayload) =>
-    http<EmailSignupResponse>({ method: 'POST', path: '/v1/auth/email/resend', body: payload, context: 'email' }),
+    http<EmailAcceptedResponse>({ method: 'POST', path: '/v1/auth/email/resend', body: payload, context: 'email' }),
+  // 인증 성공은 로그인 응답과 같다 — 즉시 로그인(토큰 발급).
   verify: (payload: EmailVerifyPayload) =>
-    http<EmailVerifyResponse>({ method: 'POST', path: '/v1/auth/email/verify', body: payload, context: 'email' }),
-  // 로그인 성공 응답은 OAuth 와 동일한 토큰 계약이라고 가정(백엔드 로드맵 §3.4 "BU 토큰" 공통 정책).
+    http<LoginResponse>({ method: 'POST', path: '/v1/auth/email/verify', body: payload, context: 'email' }),
   login: (payload: EmailLoginPayload) =>
     http<LoginResponse>({ method: 'POST', path: '/v1/auth/email/login', body: payload, context: 'email' }),
 };

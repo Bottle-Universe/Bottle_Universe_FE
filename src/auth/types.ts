@@ -27,19 +27,20 @@ export interface StoredSession {
   user: AuthUser;
 }
 
-// ── 이메일 가입/로그인 (백엔드 로드맵 §3.2) ──────────────────────────────
-// 정확한 요청/응답 스키마는 이 저장소에 명세가 없어 §3.2 서술과 OAuth 계약(§6)에 맞춰 추정했다.
-// docs/social-login-api.md 상당의 이메일 전용 문서가 확정되면 이 파일과 auth/api.ts 를 맞춰 갱신할 것.
+// ── 이메일 가입/로그인 (백엔드 인증 계약 v0.2 §5) ─────────────────────────
+// signup 202 → 토큰 없음(인증 전 로그인 차단) / resend 202(대상 여부와 무관하게 같은 응답)
+// verify 200 → LoginResponse(즉시 로그인) / login 200 → LoginResponse
 
 export interface EmailSignupPayload {
-  email: string;
-  password: string;
-  nickname: string; // 2~20자, 한글·영문·숫자·밑줄 (§3.2)
+  email: string; // 서버가 소문자로 정규화
+  password: string; // 10~128자
+  nickname: string; // 2~20자, 한글 완성형·영문·숫자·밑줄
+  display_name?: string | null; // 선택, 1~100자
 }
 
 export interface EmailLoginPayload {
   email: string;
-  password: string;
+  password: string; // 1~128자
 }
 
 export interface EmailResendPayload {
@@ -47,17 +48,10 @@ export interface EmailResendPayload {
 }
 
 export interface EmailVerifyPayload {
-  token: string;
+  token: string; // 20~256자, 24시간 유효, 1회용
 }
 
-// 가입 직후엔 이메일이 미인증 상태라 토큰을 바로 내주지 않는다고 가정(§3.2 "인증 전 로그인 차단").
-// 정확한 필드가 확정되기 전까지 message 외 필드는 unknown 으로 열어 둔다.
-export interface EmailSignupResponse {
-  message?: string;
-  [k: string]: unknown;
-}
-
-export interface EmailVerifyResponse {
-  message?: string;
-  [k: string]: unknown;
+// signup: {"message":"verification_email_sent"}, resend: {"message":"verification_email_sent_if_eligible"}
+export interface EmailAcceptedResponse {
+  message: string;
 }

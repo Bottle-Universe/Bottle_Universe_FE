@@ -61,6 +61,7 @@ test('provider 기본값: PKCE on, Google scope, Kakao scope 비움, 엔드포�
   assert.equal(k.usePKCE, true);
   assert.deepEqual(g.scopes, ['openid', 'email', 'profile']);
   assert.deepEqual(k.scopes, []);
+  assert.equal(k.extraParams, undefined, 'Kakao scope 미설정 → scope 파라미터 없음(콘솔 기본 동의창)');
   assert.equal(g.clientId, 'g');
   assert.equal(k.clientId, 'k');
   assert.equal(g.authorizationEndpoint, 'https://accounts.google.com/o/oauth2/v2/auth');
@@ -94,4 +95,15 @@ test('§3 HTTPS 강제: 운영 빌드에서만 http 주소를 거부, https 는 
   } finally {
     delete globalThis.__DEV__;
   }
+});
+
+test('Kakao scope 는 쉼표 구분으로 extraParams.scope 에 — 공백·쉼표 어느 쪽으로 적어도 같음 (백엔드 v0.2 §3.2)', async () => {
+  for (const raw of ['profile_nickname,account_email', 'profile_nickname account_email', ' profile_nickname , account_email ']) {
+    const k = (await load({ EXPO_PUBLIC_KAKAO_SCOPES: raw })).providerConfig('kakao');
+    assert.deepEqual(k.scopes, [], 'scopes 배열은 비워야 라이브러리가 공백 join 으로 덮어쓰지 않는다');
+    assert.deepEqual(k.extraParams, { scope: 'profile_nickname,account_email' }, raw);
+  }
+  // Google 은 그대로 공백 구분 배열(라이브러리가 공백으로 join)
+  const g = (await load({ EXPO_PUBLIC_GOOGLE_SCOPES: 'openid,email profile' })).providerConfig('google');
+  assert.deepEqual(g.scopes, ['openid', 'email', 'profile']);
 });

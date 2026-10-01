@@ -20,7 +20,10 @@ test('호스트 설정 → autoVerify https intentFilter 주입, 기존 android 
     {
       autoVerify: true,
       action: 'VIEW',
-      data: { scheme: 'https', host: 'auth.example.com', pathPrefix: '/oauth' },
+      data: [
+        { scheme: 'https', host: 'auth.example.com', pathPrefix: '/oauth' },
+        { scheme: 'https', host: 'auth.example.com', pathPrefix: '/auth/verify-email' },
+      ],
       category: ['BROWSABLE', 'DEFAULT'],
     },
   ]);
@@ -30,7 +33,7 @@ test('호스트 설정 → autoVerify https intentFilter 주입, 기존 android 
 
 test('https:// 와 끝 슬래시가 붙은 값도 호스트만 남김(src/auth/config.ts 와 같은 정규화)', () => {
   process.env.EXPO_PUBLIC_AUTH_LINK_HOST = ' https://auth.example.com/ ';
-  assert.equal(factory({ config: base() }).android.intentFilters[0].data.host, 'auth.example.com');
+  assert.equal(factory({ config: base() }).android.intentFilters[0].data[0].host, 'auth.example.com');
 });
 
 test('이미 있는 intentFilters 는 덮어쓰지 않고 뒤에 추가', () => {
@@ -40,7 +43,7 @@ test('이미 있는 intentFilters 는 덮어쓰지 않고 뒤에 추가', () => 
   const out = factory({ config: cfg });
   assert.equal(out.android.intentFilters.length, 2);
   assert.equal(out.android.intentFilters[0].data.scheme, 'mailto');
-  assert.equal(out.android.intentFilters[1].data.host, 'auth.example.com');
+  assert.equal(out.android.intentFilters[1].data[0].host, 'auth.example.com');
 });
 
 test('입력 config 를 변형하지 않는다', () => {

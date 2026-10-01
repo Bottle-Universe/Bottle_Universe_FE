@@ -114,7 +114,7 @@ export async function getValidAccessToken(): Promise<string> {
   return s.accessToken;
 }
 
-// 문서 §7 — 내 정보. 401(invalid_access_token) 이면 1회 갱신 후 재시도.
+// v0.2 §6 — 내 정보. 401 invalid_access_token 이면 1회 갱신 후 재시도.
 // 403 user_unavailable 이면 세션을 끊는다(문서 §8 "사용 불가 계정 안내 후 로컬 토큰 삭제").
 export async function loadMe(): Promise<AuthUser> {
   const s = await ensureFreshSession();
@@ -123,7 +123,8 @@ export async function loadMe(): Promise<AuthUser> {
     try {
       return await authApi.me(s.accessToken);
     } catch (e) {
-      if (!(e instanceof AuthError && (e.code === 'invalid_access_token' || e.code === 'missing_access_token'))) throw e;
+      // 백엔드 v0.2 §6 — 보호 API 의 invalid_access_token 에서만 refresh 1회. missing_access_token 은 재로그인 대상.
+      if (!(e instanceof AuthError && e.code === 'invalid_access_token')) throw e;
       const r = await doRefresh(); // 실패 시 doRefresh 가 이미 세션을 정리했다(epoch 증가 → 아래에서 중복 통지 없음)
       return await authApi.me(r.accessToken);
     }

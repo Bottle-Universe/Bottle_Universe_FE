@@ -45,8 +45,8 @@ export async function emailLogin(email: string, password: string): Promise<Store
   return setSession(login);
 }
 
-// 이메일 가입 — 백엔드 로드맵 §3.2: 인증 전에는 로그인이 막히므로 토큰을 바로 내주지 않는다고 가정.
-// 성공해도 세션을 만들지 않는다(사용자는 인증 메일 확인 후 emailLogin 으로 들어온다).
+// 이메일 가입 — v0.2 §5: 202, 토큰 없음(인증 전 로그인 차단). 성공해도 세션을 만들지 않는다
+// (사용자는 인증 링크를 열면 verifyEmail 로 바로 로그인된다).
 export async function emailSignup(payload: { email: string; password: string; nickname: string }): Promise<void> {
   await emailAuthApi.signup({
     email: payload.email.trim().toLowerCase(),
@@ -59,10 +59,11 @@ export async function resendVerification(email: string): Promise<void> {
   await emailAuthApi.resend({ email: email.trim().toLowerCase() });
 }
 
-// 이메일 인증 링크의 token 을 백엔드로 제출해 계정을 활성화한다. 세션은 만들지 않음
-// (인증 후 사용자가 이메일/비밀번호로 emailLogin 하는 흐름 — §3.2).
-export async function verifyEmail(token: string): Promise<void> {
-  await emailAuthApi.verify({ token });
+// 이메일 인증 링크의 token 을 백엔드로 제출 — v0.2 §5: 성공 응답이 로그인 응답과 같아 즉시 로그인(세션 저장).
+// token 은 링크 파서가 이미 decode 한 값을 그대로 보낸다(다시 decode 하지 않는다).
+export async function verifyEmail(token: string): Promise<StoredSession> {
+  const login = await emailAuthApi.verify({ token });
+  return setSession(login);
 }
 
 // 인증 API 의 user → 앱 Profile. 기존 프로필과 sub(UUID)가 같으면 가입일(joined)을 유지.

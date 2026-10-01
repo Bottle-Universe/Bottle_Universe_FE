@@ -1,14 +1,9 @@
 # src/auth — 로그인 (이메일 / Google / Kakao)
 
-`Bottle Universe 소셜 로그인 연동 명세 v0.1` + 백엔드 로드맵 §3.2(이메일 인증)·§3.3(소셜 닉네임)을
-**프론트 관점으로만** 구현한 모듈. 백엔드(`Bottle_Universe_BE`)는 이미 authorization code 교환,
-이메일 가입/인증/로그인, BU 토큰 발급을 갖추고 있다. 프론트는 OAuth 앞단(브라우저에서 code 받기),
-이메일 폼 제출, 토큰 수명주기, 인증 메일 딥링크 수신을 담당한다.
-
-**소셜 로그인 계약은 백엔드 답변으로 확정**됐다(아래 "백엔드 확정 계약"). 반면 **이메일** 가입/인증
-(`EmailSignupPayload` 등, [types.ts](types.ts))과 이메일 쪽 오류 코드(`invalid_credentials`, `email_conflict`,
-`email_not_verified` 코드명)는 **아직 확정 문서가 없어 로드맵 서술에서 역추론한 추정값**이다.
-문서가 오면 `types.ts`/`api.ts`/`errors.ts`를 대조해 갱신할 것.
+**백엔드 인증 계약 v0.2**(2026-10-01, `Bottle_Universe_BE` `docs/social-login-api.md`·`email-auth-api.md`·
+`auth-integration-checklist.md`)를 **프론트 관점으로** 구현한 모듈. 백엔드는 authorization code 교환,
+이메일 가입/인증/로그인, BU 토큰 발급을 담당하고, 프론트는 OAuth 앞단(브라우저에서 code 받기·state 검증),
+이메일 폼 제출, 토큰 수명주기, 인증 링크 수신을 담당한다. 소셜·이메일 계약 모두 v0.2 로 **확정**됐다.
 
 ## 흐름
 
@@ -48,23 +43,26 @@ SocialNicknameScreen "Continue" ─▶ store.submitSocialNickname()
 - **계정 식별자**: `db.accountId()` 가 `profile.sub`(BU user UUID) 를 우선 사용 →
   Kakao 이메일 미제공(문서 §6) 이어도 시음 기록이 안정적으로 유지된다.
 
-## 이메일 인증 딥링크 (`bottleuniverse://verify?token=...`)
+## 이메일 인증 링크
 
-가입([SignUpScreen.tsx](../screens/SignUpScreen.tsx))이 성공하면 백엔드가 인증 메일을 보낸다(로드맵 §3.2).
-그 메일 속 링크를 사용자가 탭했을 때 앱이 `token`을 받아 `POST /v1/auth/email/verify`를 호출해야 하는데,
-지금은 **`bottleuniverse://verify?token=<token>` 커스텀 스킴으로 온다고 가정**하고 수신부만 구현해 뒀다.
+가입([SignUpScreen.tsx](../screens/SignUpScreen.tsx)) → 202(토큰 없음) → 백엔드가 인증 메일 발송.
+링크를 열면 앱/웹이 `token` 을 `POST /v1/auth/email/verify` 로 보내고, **성공 응답이 로그인 응답과 같아 즉시 로그인**된다
+(링크 GET 만으로는 인증되지 않는다). token 은 20~256자, 24시간 유효, 1회용. 재발송하면 이전 링크는 무효.
+
+| 환경 | 링크 (백엔드 v0.2 §5.1) |
+| --- | --- |
+| Android 개발 | `bottleuniverse://verify?token=...` |
+| Expo Web | `http://localhost:8081/auth/verify-email?token=...` — 백엔드 `EMAIL_VERIFICATION_URL` 에 이 경로 전달 |
+| Android 운영 | `https://auth.<도메인>/auth/verify-email?token=...` — App Link(`app.config.js` 가 intent filter 주입) |
 
 - 수신: [store.tsx](../state/store.tsx)의 `useEffect`가 `Linking.getInitialURL()`(콜드스타트) +
-  `Linking.addEventListener('url', ...)`(포그라운드)로 URL을 받아 `parse()`한 뒤
-  `path === 'verify' | hostname === 'verify'` && `queryParams.token`이면 `verifyEmailToken(token)` 호출.
-- 처리: `verifyEmailToken` → `auth.verifyEmail(token)` → 성공/실패를 `st.emailVerify`에 저장.
-- 표시: [EmailVerifyScreen.tsx](../screens/EmailVerifyScreen.tsx)를 `App.tsx` 최상위(z7)에 오버레이로 렌더 —
-  앱이 어느 화면에 있든(인트로 위에도) 링크를 열면 바로 보인다.
-
-⚠️ **확정 전 가정**: 실제 메일 링크가 이 커스텀 스킴인지, 아니면 백엔드가 직접 호스팅하는
-`https://` 페이지(서버가 자체적으로 인증 처리하고 앱 호출이 아예 불필요한 방식)인지 백엔드와 확인 안 됨.
-후자라면 이 딥링크 수신부는 조용히 아무 일도 안 하고, `verify` 관련 프론트 코드가 불필요해진다.
-전자로 확정되면 OAuth callback URI(위 §13)와 똑같이 도메인/App Link 여부만 정하면 된다.
+  `Linking.addEventListener('url', ...)`(포그라운드)로 URL을 받아 경로가 `verify`(호스트) 또는 `auth/verify-email` 이면 처리.
+  웹은 `Linking.parse` 가 값을 한 번 더 decode 하므로 `URLSearchParams` 값을 그대로 쓰고, 처리 후 주소창의 token 을 지운다.
+- 처리: `verifyEmailToken` → `auth.verifyEmail(token)` → 세션 저장 + 프로필 반영, 결과를 `st.emailVerify`에 저장.
+- 표시: [EmailVerifyScreen.tsx](../screens/EmailVerifyScreen.tsx)를 `App.tsx` 최상위(z7)에 오버레이로 렌더.
+- 개발 서버는 `EMAIL_BACKEND=console` 이라 메일 대신 백엔드 로그에 링크가 찍힌다 — 그 링크를 브라우저에 열어 검증.
+- 가입 실패 `503 email_delivery_failed`(계정은 생겼을 수 있음)·`409 email_already_registered` 는 가입 반복 대신
+  로그인 화면 + 재발송 버튼으로 보낸다.
 
 ## 설정 (`.env`)
 
@@ -78,42 +76,53 @@ SocialNicknameScreen "Continue" ─▶ store.submitSocialNickname()
 | `EXPO_PUBLIC_GOOGLE_REDIRECT_URI` | 명시 redirect(최우선). provider 콘솔 등록값과 완전히 동일해야 함. 우선순위: 이 값 → App Link(Android+`AUTH_LINK_HOST`) → `bottleuniverse://oauth/google/callback` |
 | `EXPO_PUBLIC_KAKAO_CLIENT_ID` | Kakao **REST API 키**(문서 §11). Native App Key 아님 |
 | `EXPO_PUBLIC_KAKAO_REDIRECT_URI` | 위와 동일 규칙 |
-| `EXPO_PUBLIC_{GOOGLE,KAKAO}_SCOPES` | 선택. Google 기본 `openid email profile`, Kakao 기본 비움 |
+| `EXPO_PUBLIC_{GOOGLE,KAKAO}_SCOPES` | 선택. Google 기본 `openid email profile`(공백 구분). Kakao 기본 비움(콘솔 기본 동의창), 지정 시 쉼표 구분 동의항목 ID |
 | `EXPO_PUBLIC_{GOOGLE,KAKAO}_USE_PKCE` | 선택. 기본 `true`(S256). `false` 시 `code_verifier` 미전송 |
 
 `app.json` 에 `"scheme": "bottleuniverse"` 추가됨(도메인 확정 전 로컬 개발용 기본 redirect URI).
 [app.config.js](../../app.config.js) 는 `app.json` 을 그대로 두고 `EXPO_PUBLIC_AUTH_LINK_HOST` 가 있을 때만
-Android `intentFilters`(`autoVerify: true`, `https://<host>/oauth*`)를 덧붙인다. 없으면 no-op.
+Android `intentFilters`(`autoVerify: true`, `https://<host>/oauth*`·`/auth/verify-email*`)를 덧붙인다. 없으면 no-op.
 
-## 백엔드 확정 계약 (소셜 로그인)
+## 백엔드 확정 계약 (v0.2)
 
 - **callback 구조 = Android App Link**: 앱이 App Link 로 `code`/`state` 를 받는다 → 앱이 `state` 검증 →
-  `POST /v1/auth/oauth/{provider}` 로 `code` 전달 → BU 토큰 수신. "백엔드 callback 후 `bottleuniverse://`
-  딥링크" 방식은 도입하지 않는다(이전에 여기 적어 뒀던 https→스킴 302 브리지 페이지는 **불필요**).
+  `POST /v1/auth/oauth/{provider}` 로 `code` 전달 → BU 토큰 수신. "백엔드 callback 후 딥링크" 방식은 도입하지 않는다.
 - **`state` = 앱 책임**: 매 로그인마다 예측 불가능한 값 생성, callback 값이 다르면 중단([social.ts](social.ts)).
-  백엔드는 `state` 를 받지도 검증하지도 않는다.
-- **PKCE = S256 권장**: `code_verifier` 는 로그인 시도 동안만 메모리에 보관, PKCE 를 썼을 때만 전송.
-  임의 문자열이나 Swagger 의 `"string"` 금지.
-- **`redirect_uri`**: `https://auth.<서비스도메인>/oauth/{google|kakao}/callback` 형식으로 통일.
-  Google Console · Kakao Developers · authorization 요청 · 백엔드 POST 4곳이 **바이트 단위로 동일**해야 한다.
-  (백엔드는 운영 전 서버측 redirect_uri allowlist 검증을 추가할 예정 — 등록한 문자열과 다르면 거절된다.)
-- **`nickname`**: 요청 JSON 최상위 필드. 신규 사용자 생성엔 필수, 기존 소셜 계정은 생략 가능.
-  2~20자, 한글·영문·숫자·밑줄, 대소문자 무시 전체 고유. 성공 응답의 `user.nickname` 은 항상 존재
-  → `toProfile()` 이 표시 이름으로 사용한다.
+  백엔드 요청에는 `state` 필드가 없다.
+- **PKCE = S256**: `code_verifier` 는 로그인 시도 동안만 보관, PKCE 를 썼을 때만 전송(서버 최대 256자).
+- **`redirect_uri`**: 서버 허용 목록과 콘솔 등록값이 **바이트 단위로 동일**해야 한다. 목록 밖이면 `400 invalid_redirect_uri`
+  (provider 교환 전 거절이라 code 는 소모되지 않음). 개발용 `http://localhost:8081/oauth/{google,kakao}/callback` 등록·허용 완료,
+  운영은 `https://auth.<도메인>/oauth/{google,kakao}/callback`.
+- **`nickname`**: 요청 JSON 최상위 필드. 신규 사용자 생성엔 필수, 기존 계정은 생략 가능. 2~20자, 한글 완성형·영문·숫자·밑줄,
+  NFKC 정규화·대소문자 무시 전체 고유. **기존 계정(같은 소셜 계정 또는 검증된 이메일로 연결)이 닉네임을 동봉하면 무시하고
+  200 + 기존 닉네임**을 준다(가입 화면에서 기존 사용자가 진행해도 안전). 성공 응답에 `is_new_user` 는 없다.
+- **Google**: Web client ID + 시스템 브라우저 + App Link 방식이라 Android OAuth client 는 쓰지 않는다. scope `openid email profile`.
+- **Kakao**: scope 는 **쉼표 구분**(예: `profile_nickname,account_email`) — [config.ts](config.ts)가 `extraParams.scope` 로 보낸다.
+  이메일 미제공 사용자는 `email=null`, `is_email_verified=false`.
+- **토큰**: access 15분(`expires_in` 초), refresh 30일·회전. `/me` 의 `invalid_access_token` 에서만 refresh 1회
+  (`missing_access_token` 은 재로그인). OAuth·이메일 로그인 실패와 refresh 자체 실패는 자동 갱신에 넣지 않는다.
 
-| HTTP | `detail.code` | 프론트 처리 |
+오류 본문(v0.2): `{ "error": { "code", "message", "fields"? } }` — `fields` 는 `validation_error` 에만. 프론트는 `error.code` 로만
+분기한다([errors.ts](errors.ts)). 구버전 `{ "detail": { "code" } }` 도 계속 받는다.
+
+| HTTP | `error.code` | 프론트 처리 |
 | --- | --- | --- |
-| 401 | `oauth_exchange_failed` | code 만료·재사용, redirect URI/PKCE 불일치, provider 설정 오류 → 새 OAuth 로그인부터 재시작 |
-| 403 | `user_unavailable` | 토큰 삭제 후 안내 |
-| 409 | `nickname_already_taken` | 닉네임 화면 유지 + 재입력 안내 |
+| 400 | `invalid_redirect_uri` | 설정 오류 안내(서버 목록·콘솔·요청 URI 대조) |
+| 400 | `invalid_or_expired_verification_token` | 링크 만료·사용됨 안내 → 재발송 |
+| 401 | `oauth_exchange_failed` | 새 OAuth 로그인부터 재시작. refresh 금지 |
+| 401 | `invalid_credentials` | 이메일/비밀번호 확인. refresh 금지 |
+| 401 | `missing_access_token` / `invalid_refresh_token` | 토큰 삭제 후 재로그인 |
+| 401 | `invalid_access_token` | 보호 API 에서 refresh 1회, 실패 시 재로그인 |
+| 403 | `email_not_verified` | 인증·재발송 안내(로그인 화면 재발송 버튼) |
+| 403 | `user_unavailable` | 토큰 삭제·사용 불가 안내, 자동 갱신 중단 |
+| 409 | `email_already_registered` | 로그인 화면 + 재발송 버튼 |
+| 409 | `nickname_already_taken` | 닉네임 재입력(소셜 신규 가입은 새 code 로) |
 | 409 | `social_account_conflict` | 일반 오류 안내 |
-| 422 | `nickname_required` | 신규 가입 → 닉네임 화면 → **새 code 로** 재시도 |
-| 422 | `invalid_nickname` | 닉네임 화면 유지 + 형식 안내 |
-| 422 | FastAPI 검증 오류(`detail` 이 배열) | 요청 구성 오류(`code`/`redirect_uri` 누락·길이 초과 등) — `validation_error` |
-
-오류 본문은 현재 `{ "detail": { "code": "..." } }`(`oauth_exchange_failed` 만 `message` 동봉)이며,
-백엔드가 운영 전 `{ "error": { "code", "message" } }` 로 통일하길 권장했다. [errors.ts](errors.ts)의
-`toAuthError` 는 **두 형태를 모두 받는다** — 통일돼도 코드 변경 없이 동작한다.
+| 422 | `nickname_required` | 닉네임 화면 → **새 code 로** 재시도 |
+| 422 | `invalid_nickname` / `validation_error` | 형식 안내 / 요청 구성 확인 |
+| 404·405 | `not_found` / `method_not_allowed` | 일반 오류 안내 |
+| 500 | `internal_server_error` | 일반 오류 안내, 무한 재시도 금지 |
+| 503 | `email_delivery_failed` | 잠시 후 재발송 |
 
 ## App Link 셋업 체크리스트 (도메인 확정 후)
 
@@ -175,7 +184,6 @@ debug 빌드로 소셜 로그인을 테스트하려면 개발/스테이징용 �
   은 https redirect 를 iOS 17.4+ 에서 `preferUniversalLinks` 로만 받고(Expo 문서), 그러려면
   `ios.associatedDomains` + `apple-app-site-association` 이 추가로 필요하다. iOS 를 지원할 때 별도 결정.
 - **Kakao 이메일 미제공 사용자 추가 정보 UX**: 현재는 `nickname` 을 표시 이름으로 쓰고 이메일은 없이 진행.
-- **이메일 인증 링크 형태**(위 딥링크 절)는 여전히 백엔드와 미확인.
 
 ## 로깅 금지 (문서 §3·§9.10)
 

@@ -53,8 +53,8 @@ cd backend
 # 매번 실행
 source .venv/bin/activate                    # 프롬프트에 (.venv) 표시
 export ANTHROPIC_API_KEY=sk-ant-...          # 사진 자동 인식용 (없으면 이름검색만)
-uvicorn bottleuniverse.api:app --host 0.0.0.0 --port 8000
-#   → http://localhost:8000/health  (인덱스 빌드 ~16초 뒤 "status":"ok")
+uvicorn bottleuniverse.api:app --host 0.0.0.0 --port 8001   # 8000 은 인증 백엔드(Bottle_Universe_BE)
+#   → http://localhost:8001/health  (인덱스 빌드 ~16초 뒤 "status":"ok")
 ```
 
 ### 터미널 ② — 프론트 (Expo 앱)
@@ -64,18 +64,18 @@ uvicorn bottleuniverse.api:app --host 0.0.0.0 --port 8000
 cd /경로/Bottle_Universe
 rm -rf node_modules           # 이전에 꼬인 설치가 있다면 정리
 npm install
-cp .env.example .env          # EXPO_PUBLIC_API_URL=http://localhost:8000 확인
+cp .env.example .env          # 스캔 EXPO_PUBLIC_API_URL=:8001, 인증 EXPO_PUBLIC_AUTH_API_URL=:8000 확인
 
 # 매번 실행
 npx expo start --web --clear  # 브라우저 미리보기 (가장 빠름)
 npx expo start --clear        # QR을 Expo Go(실기기)로 스캔
 ```
 
-> **실기기(Expo Go)로 볼 때**는 `.env`의 `EXPO_PUBLIC_API_URL`을 `localhost`가 아니라 개발 PC의 **LAN IP**(예: `http://192.168.0.10:8000`)로 바꿔야 폰이 백엔드에 닿습니다. 웹 미리보기(`--web`)는 `localhost` 그대로면 됩니다.
+> **실기기(Expo Go)로 볼 때**는 `.env`의 `EXPO_PUBLIC_API_URL`을 `localhost`가 아니라 개발 PC의 **LAN IP**(예: `http://192.168.0.10:8001`)로 바꿔야 폰이 백엔드에 닿습니다. 웹 미리보기(`--web`)는 `localhost` 그대로면 됩니다.
 
 ### 동작 확인 & 폴백
 
-- 백엔드 준비 여부: `curl -s http://localhost:8000/health` → `"extractor":"vision-llm"`이면 사진 인식 준비 완료. `"stub"`이면 `ANTHROPIC_API_KEY`가 안 걸린 것(사진 인식 비활성, 이름 검색만 동작).
+- 백엔드 준비 여부: `curl -s http://localhost:8001/health` → `"extractor":"vision-llm"`이면 사진 인식 준비 완료. `"stub"`이면 `ANTHROPIC_API_KEY`가 안 걸린 것(사진 인식 비활성, 이름 검색만 동작).
 - **백엔드가 없어도** 앱은 뜹니다 — 자동 인식 대신 **이름으로 검색해 등록**하는 폴백으로 전환됩니다(사진과 무관하게 아무거나 자동 등록되지 않습니다).
 - **데이터셋**: `backend/주류_통합_데이터셋.csv`(113MB)는 용량 때문에 저장소에서 제외됩니다(gitignore). 백엔드를 돌리려면 이 CSV를 `backend/`에 두세요 — 없으면 인덱스가 비어 조회가 MISS만 반환합니다.
 

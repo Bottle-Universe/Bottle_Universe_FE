@@ -24,8 +24,9 @@ const RAW = {
 } as const;
 
 const clean = (v?: string): string | undefined => (v && v.trim() ? v.trim() : undefined);
+// 공백·쉼표 어느 쪽으로 적어도 같은 목록으로 읽는다(Google 은 공백, Kakao 는 쉼표 구분이 provider 규격).
 const words = (v: string | undefined, fallback: string): string[] =>
-  (clean(v) ?? fallback).split(/\s+/).filter(Boolean);
+  (clean(v) ?? fallback).split(/[\s,]+/).filter(Boolean);
 
 // 인증 API base URL — 전용 변수 우선, 없으면 스캔 백엔드와 동일 주소 재사용, 그마저 없으면 로컬.
 export const AUTH_API_URL = (clean(RAW.AUTH_API_URL) || clean(RAW.API_URL) || 'http://localhost:8000').replace(/\/+$/, '');
@@ -76,15 +77,20 @@ export function providerConfig(provider: Provider): ProviderConfig {
       extraParams: { prompt: 'select_account' },
     };
   }
+  // Kakao 는 scope 를 "쉼표"로 구분한다(백엔드 v0.2 §3.2, 예: profile_nickname,account_email).
+  // expo-auth-session 은 scopes 배열을 공백으로 join 하고 extraParams.scope 를 덮어쓰므로,
+  // Kakao 는 scopes 를 비우고 extraParams.scope 에 쉼표로 직접 넣는다.
+  // 동의 항목 정책 미정 → 기본은 비움(콘솔에 설정된 기본 동의창).
+  const kakaoScopes = words(RAW.KAKAO_SCOPES, '');
   return {
     // Kakao REST API 키(KAKAO_CLIENT_ID 와 동일). Native App Key 아님(문서 §11).
     clientId: clean(RAW.KAKAO_CLIENT_ID) ?? '',
     redirectUri: clean(RAW.KAKAO_REDIRECT_URI) ?? defaultRedirect('kakao'),
-    // Kakao 동의 항목 정책 미정 → 기본은 비움(앱 기본 동의창). 필요 시 'account_email profile_nickname' 지정.
-    scopes: words(RAW.KAKAO_SCOPES, ''),
+    scopes: [],
     usePKCE: clean(RAW.KAKAO_USE_PKCE) !== 'false',
     authorizationEndpoint: 'https://kauth.kakao.com/oauth/authorize',
     tokenEndpoint: 'https://kauth.kakao.com/oauth/token',
+    extraParams: kakaoScopes.length ? { scope: kakaoScopes.join(',') } : undefined,
   };
 }
 

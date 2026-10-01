@@ -144,7 +144,7 @@ test('네트워크 오류/5xx 로는 로그아웃시키지 않는다 — 세션 
   mockFetch(async () => new TypeError('fetch failed'));
   await assert.rejects(S.ensureFreshSession(), (e) => e.code === 'network_error');
   mockFetch(async () => reply(500));
-  await assert.rejects(S.ensureFreshSession(), (e) => e.code === 'unknown' && e.status === 500);
+  await assert.rejects(S.ensureFreshSession(), (e) => e.code === 'internal_server_error' && e.status === 500);
 
   assert.equal(forced, 0);
   assert.equal(S.getSession()?.refreshToken, 'REFRESH-1');
@@ -188,6 +188,13 @@ test('loadMe: 재시도도 401 이면 그대로 실패(무한 루프 없음, 요
     c.path === '/v1/auth/refresh' ? reply(200, rotated(2)) : reply(401, { detail: { code: 'invalid_access_token' } }));
   await assert.rejects(S.loadMe(), (e) => e.code === 'invalid_access_token');
   assert.equal(calls.length, 3);
+});
+
+test('loadMe: missing_access_token 은 refresh 하지 않는다(v0.2 §6 — invalid_access_token 에서만 갱신)', async () => {
+  await S.setSession(loginBody());
+  const calls = mockFetch(async () => reply(401, { error: { code: 'missing_access_token', message: 'm' } }));
+  await assert.rejects(S.loadMe(), (e) => e.code === 'missing_access_token');
+  assert.deepEqual(calls.map((c) => c.path), ['/v1/auth/me']);
 });
 
 test('refresh 가 403 user_unavailable → 세션·저장소 삭제 + 강제 로그아웃(사유 전달)', async () => {
