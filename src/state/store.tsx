@@ -107,7 +107,7 @@ interface StoreValue {
   resendVerification: () => Promise<void>;
   verifyEmailToken: (token: string) => Promise<void>; // 인증 딥링크의 token 제출
   dismissEmailVerify: () => void; // 인증 결과 오버레이 닫기
-  socialLogin: (provider: SocialProvider, nickname?: string) => Promise<void>; // Google/Kakao OAuth — 로그인 화면은 닉네임 없이, 가입 화면은 닉네임을 먼저 받아 호출(문서 §9-7)
+  socialLogin: (provider: SocialProvider, nickname?: string, opts?: { reauth?: boolean }) => Promise<void>; // Google/Kakao OAuth — 로그인 화면은 닉네임 없이, 가입 화면은 닉네임을 먼저 받아 호출(문서 §9-7)
   submitSocialNickname: () => void; // 신규 소셜 계정 판정(nickname_required) 후 닉네임 입력받아 같은 provider 로 재연동
   cancelSocialNickname: () => void;
   logout: () => void;
@@ -402,11 +402,11 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   // 로그인 화면 "Continue with ~" 는 닉네임 없이 보내고, 백엔드가 nickname_required 로 거절하면(=신규 계정)
   // socialNicknamePrompt 를 띄워 닉네임을 받은 뒤 새 code 로 재요청한다(문서 §8).
   // nickname_already_taken / invalid_nickname 은 authError 로 표시돼, 가입 화면이든 닉네임 화면이든 그 자리에서 고쳐 재시도.
-  const socialLogin = useCallback(async (provider: SocialProvider, nickname?: string) => {
+  const socialLogin = useCallback(async (provider: SocialProvider, nickname?: string, opts: { reauth?: boolean } = {}) => {
     if (stRef.current.authBusy) return;
     set({ authBusy: provider, authError: null, authErrorCode: null });
     try {
-      const session = await auth.socialLogin(provider, nickname);
+      const session = await auth.socialLogin(provider, nickname, opts);
       const prev = await db.getProfile().catch(() => null);
       const p = auth.toProfile(session.user, prev);
       p.provider = provider;
@@ -439,7 +439,8 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     const provider = stRef.current.socialNicknamePrompt;
     const nickname = stRef.current.authName.trim();
     if (!provider || !nickname) return;
-    socialLogin(provider, nickname);
+    // reauth: 방금 로그인한 계정을 그대로 쓰므로 계정 선택 화면을 생략 → 두 번째 창은 입력 없이 잠깐 열렸다 닫힌다.
+    socialLogin(provider, nickname, { reauth: true });
   }, [socialLogin]);
 
   const cancelSocialNickname = useCallback(() => {

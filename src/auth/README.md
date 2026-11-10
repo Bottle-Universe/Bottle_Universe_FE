@@ -21,7 +21,8 @@ LoginScreen "Continue with ~"  ─▶ store.socialLogin(provider)             # 
 
 # 로그인 화면에서 신규 계정이면 nickname_required(422) 로 거절됨 → SocialNicknameScreen 표시(문서 §8)
 SocialNicknameScreen "Continue" ─▶ store.submitSocialNickname()
-  └▶ store.socialLogin(provider, nickname) ─▶ (위와 동일, code 새로 받아 재연동)
+  └▶ store.socialLogin(provider, nickname, { reauth: true }) ─▶ (위와 동일, code 새로 받아 재연동)
+       # reauth: Google prompt=select_account 생략 → 방금 고른 계정으로 바로 복귀(계정 선택은 첫 창에서 1번만)
 ```
 
 **명세 §9-7 기준** — 소셜 가입은 SignUpScreen 에서 provider 인증 **전에** 닉네임을 받고 OAuth 요청에 함께 보낸다

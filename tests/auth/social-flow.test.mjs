@@ -244,3 +244,18 @@ test('§9.10 — 성공·실패 흐름 전체에서 code/verifier/토큰이 콘�
     assert.ok(!surfaces.some((line) => line.includes(s)), `${s} 가 로그/오류에 노출됨`);
   }
 });
+
+test('닉네임 입력 후 재연동(reauth)은 Google 계정 선택(prompt=select_account)을 생략 — 첫 시도는 유지', async () => {
+  mockFetch(async (c) => (c.body.nickname ? reply(200, loginBody()) : reply(422, { error: { code: 'nickname_required', message: 'm' } })));
+  await assert.rejects(socialLogin('google'), (e) => e.code === 'nickname_required');
+  await socialLogin('google', 'BottleFriend', { reauth: true });
+  assert.deepEqual(browser.requests[0].config.extraParams, { prompt: 'select_account' }, '첫 시도: 계정 선택');
+  assert.equal(browser.requests[1].config.extraParams, undefined, '재연동: 방금 계정으로 바로 복귀');
+  assert.equal(browser.requests[1].config.usePKCE, true, 'reauth 여도 PKCE·state 는 그대로');
+});
+
+test('Kakao reauth 는 scope 등 다른 extraParams 를 보존한다', async () => {
+  backend(200, loginBody());
+  await socialLogin('kakao', 'BottleFriend', { reauth: true });
+  assert.equal(browser.requests[0].config.extraParams, undefined); // 기본 Kakao 는 extraParams 없음 → 그대로
+});

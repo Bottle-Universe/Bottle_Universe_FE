@@ -4,6 +4,7 @@ import type { Profile } from '../data/db';
 import type { AuthUser, StoredSession } from './types';
 import { authApi, emailAuthApi } from './api';
 import { authorize } from './social';
+import type { AuthorizeOptions } from './social';
 import { setSession } from './session';
 import { AuthError, authErrorMessage } from './errors';
 
@@ -27,8 +28,9 @@ export {
 // nickname 은 요청 JSON 최상위 필드(백엔드 확정) — 신규 소셜 가입에는 필수, 기존 계정이면 생략 가능.
 // 닉네임 없이 보낸 신규 가입은 422 nickname_required 로 거절되는데, 그 시점에 authorization code 는 이미
 // 소모돼(1회용, 문서 §8) 닉네임을 받은 뒤 브라우저 로그인을 처음부터 다시 해서 새 code 를 받아야 한다.
-export async function socialLogin(provider: Provider, nickname?: string): Promise<StoredSession> {
-  const res = await authorize(provider);
+// 그 재연동은 opts.reauth 로 호출해 계정 선택 화면을 생략한다(social.ts AuthorizeOptions).
+export async function socialLogin(provider: Provider, nickname?: string, opts: AuthorizeOptions = {}): Promise<StoredSession> {
+  const res = await authorize(provider, opts);
   const payload: { code: string; redirect_uri: string; code_verifier?: string; nickname?: string } = {
     code: res.code,
     redirect_uri: res.redirectUri,
