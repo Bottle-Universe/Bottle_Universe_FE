@@ -1,12 +1,16 @@
 // 바틀 상세 — 풀스크린 push (z 최상) · dc.html data-screen-label="바틀 상세" 439–521행 사양
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, ScrollView, View } from 'react-native';
 import Svg, { Polygon, Text as SvgText } from 'react-native-svg';
 import { BU, Bottle } from '../data/bottles';
 import { countryEn, regionEn } from '../data/dogam';
 import { useBU, isDrunk } from '../state/store';
 import { C, font, ink } from '../theme/tokens';
-import { T, Tag, Btn } from '../components/ui';
+import { T, Tag, Btn, FormNotice } from '../components/ui';
+import ReviewSheet from './ReviewSheet';
+import { useMyReview } from '../reviews/useMyReview';
+import { Review, reviewApi, reviewErrorMessage } from '../reviews/api';
+import { AXIS_INFO, FLAVOR_AXES, ratedCount } from '../reviews/axes';
 
 // 섹션 오버라인 — 10px · letter-spacing .11em · uppercase · 55% 잉크 (상세 화면 로컬 규격)
 function SectionLabel({ children, top }: { children: string; top: number }) {
@@ -63,6 +67,11 @@ export default function DetailScreen() {
       scrollRef.current?.scrollTo({ y: 0, animated: false });
     }
   }, [st.detailId]);
+
+  // 내 리뷰 — 시음(마스킹 해제)한 바틀에서만. 게스트(로컬 데모)는 세션이 없어 로그인 안내.
+  const [reviewOn, setReviewOn] = useState(false);
+  const my = useMyReview(d ? d.id : null, !!d && !masked && !!st.profile && !st.profile.ghost);
+  useEffect(() => { setReviewOn(false); }, [st.detailId]);
 
   const close = () => set({ page: null });
 
@@ -219,6 +228,16 @@ export default function DetailScreen() {
         </>
         )}
 
+        {/* 내 리뷰 — 향미 강도 평가(짧은 리뷰) 또는 장문(긴 리뷰). 시음한 바틀만 */}
+        {!masked && (
+          <MyReviewSection
+            productId={d.id}
+            state={my}
+            onOpen={() => setReviewOn(true)}
+            onSignIn={() => set({ page: null, tab: 'acct' })}
+          />
+        )}
+
         {/* 하단 액션 — 시음: 지구본에서 원산지 위치 보기 / 미시음: 스캐너로 등록 유도 */}
         <View style={{ marginTop: 24 }}>
           {masked ? (
@@ -235,6 +254,141 @@ export default function DetailScreen() {
           )}
         </View>
       </ScrollView>
+
+      {reviewOn && (
+        <ReviewSheet
+          productId={d.id}
+          name={d.ko}
+          existing={my.review}
+          onClose={() => setReviewOn(false)}
+          onSaved={(r) => { my.apply(r); setReviewOn(false); }}
+        />
+      )}
     </Animated.View>
+  );
+}
+
+// 내 리뷰 요약 + 작성/수정/삭제. 집계(항목별 평균)는 서버가 하므로 여기선 내 점수만 보여준다.
+function MyReviewSection({
+  productId, state, onOpen, onSignIn,
+}: {
+  productId: string;
+  state: ReturnType<typeof useMyReview>;
+  onOpen: () => void;
+  onSignIn: () => void;
+}) {
+  const { review, loading, error, signedIn, reload, apply } = state;
+  const [busy, setBusy] = useState<null | 'delete' | 'retry'>(null);
+  const [confirmDel, setConfirmDel] = useState(false);
+  const [actErr, setActErr] = useState<string | null>(null);
+  useEffect(() => { setConfirmDel(false); setActErr(null); }, [productId, review?.id]);
+
+  const del = async () => {
+    if (!confirmDel) { setConfirmDel(true); return; }
+    setBusy('delete'); setActErr(null);
+    try { await reviewApi.remove(productId); apply(null); } catch (e) { setActErr(reviewErrorMessage(e)); }
+    setBusy(null); setConfirmDel(false);
+  };
+  const retry = async () => {
+    setBusy('retry'); setActErr(null);
+    try { apply(await reviewApi.retryAnalysis(productId)); } catch (e) { setActErr(reviewErrorMessage(e)); }
+    setBusy(null);
+  };
+
+  let content: React.ReactNode;
+  if (!signedIn) {
+    content = (
+      <>
+        <T style={{ fontSize: 12, lineHeight: 18, color: ink(60), marginTop: 6 }}>
+          Sign in to rate this bottle's flavor and help refine its profile.
+        </T>
+        <Btn kind="secondary" label="Sign in to review" onPress={onSignIn} style={{ alignSelf: 'flex-start', marginTop: 10 }} textStyle={{ fontSize: 12.5 }} />
+      </>
+    );
+  } else if (loading && !review) {
+    content = <T style={{ fontSize: 12, color: ink(50), marginTop: 6 }}>Loading your review…</T>;
+  } else if (error && !review) {
+    content = (
+      <>
+        <View style={{ marginTop: 6 }}><FormNotice tone="error">{reviewErrorMessage(error)}</FormNotice></View>
+        <Btn kind="ghost" label="Try again" onPress={reload} style={{ alignSelf: 'flex-start', marginLeft: -8, marginTop: 4 }} textStyle={{ fontSize: 12 }} />
+      </>
+    );
+  } else if (!review) {
+    content = (
+      <>
+        <T style={{ fontSize: 12, lineHeight: 18, color: ink(60), marginTop: 6 }}>
+          Tasted it? Share how strong each flavor note was — quick sliders or a written note.
+        </T>
+        <Btn kind="secondary" label="+ Add a review" onPress={onOpen} style={{ alignSelf: 'flex-start', marginTop: 10 }} textStyle={{ fontSize: 12.5 }} />
+      </>
+    );
+  } else {
+    content = (
+      <>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 }}>
+          <Tag kind="accent">{review.type === 'short' ? 'Quick review' : 'Written review'}</Tag>
+          {review.type === 'long' && <AnalysisTag review={review} />}
+        </View>
+        {review.type === 'long' && !!review.body && (
+          <T numberOfLines={4} style={{ fontSize: 12.5, lineHeight: 19, color: ink(80), marginTop: 8 }}>{review.body}</T>
+        )}
+        <MyScores review={review} />
+        {!!actErr && <View style={{ marginTop: 8 }}><FormNotice tone="error">{actErr}</FormNotice></View>}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 8, marginLeft: -8 }}>
+          <Btn kind="ghost" label="Edit" onPress={busy ? undefined : onOpen} textStyle={{ fontSize: 12 }} />
+          {review.type === 'long' && review.analysis?.status === 'failed' && (
+            <Btn kind="ghost" label={busy === 'retry' ? 'Retrying…' : 'Retry analysis'} disabled={!!busy} onPress={retry} textStyle={{ fontSize: 12 }} />
+          )}
+          <Btn
+            kind="ghost"
+            label={busy === 'delete' ? 'Deleting…' : confirmDel ? 'Tap again to delete' : 'Delete'}
+            disabled={!!busy}
+            onPress={del}
+            textStyle={{ fontSize: 12, color: confirmDel ? C.accent2_700 : ink(55) }}
+          />
+          {confirmDel && !busy && <Btn kind="ghost" label="Cancel" onPress={() => setConfirmDel(false)} textStyle={{ fontSize: 12, color: ink(55) }} />}
+        </View>
+      </>
+    );
+  }
+
+  return (
+    <View style={{ marginTop: 28 }}>
+      <SectionLabel top={0}>My review</SectionLabel>
+      {content}
+    </View>
+  );
+}
+
+function AnalysisTag({ review }: { review: Review }) {
+  const s = review.analysis?.status;
+  if (s === 'done') {
+    const n = ratedCount(review.scores);
+    return <Tag kind="neutral">{n > 0 ? `Analyzed · ${n} notes` : 'Analyzed · no flavor notes found'}</Tag>;
+  }
+  if (s === 'failed') return <Tag kind="accent2">Analysis failed</Tag>;
+  return <Tag kind="neutral">Analyzing flavor…</Tag>;
+}
+
+// 내가 매긴(또는 분석된) 축만 막대로 — null 축은 생략
+function MyScores({ review }: { review: Review }) {
+  const axes = FLAVOR_AXES.filter((ax) => review.scores[ax] != null);
+  if (!axes.length) return null;
+  return (
+    <View style={{ marginTop: 10, gap: 6 }}>
+      {axes.map((ax) => {
+        const v = review.scores[ax] as number;
+        return (
+          <View key={ax} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <T style={{ width: 104, fontSize: 11, color: ink(65) }}>{AXIS_INFO[ax].label}</T>
+            <View style={{ flex: 1, height: 4, borderRadius: 2, backgroundColor: C.neutral200, overflow: 'hidden' }}>
+              <View style={{ width: `${v * 10}%`, height: '100%', backgroundColor: C.accent }} />
+            </View>
+            <T sb style={{ width: 20, fontSize: 11, textAlign: 'right' }}>{String(v)}</T>
+          </View>
+        );
+      })}
+    </View>
   );
 }

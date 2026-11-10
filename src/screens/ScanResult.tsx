@@ -8,14 +8,12 @@ import { canAutoRecognize, Candidate } from '../scan/recognizer';
 import { countryEn, regionEn } from '../data/dogam';
 import { C, font, ink, shadow } from '../theme/tokens';
 import { Btn, T, Tag } from '../components/ui';
+import { FLAVOR_AXES } from '../reviews/axes';
 
 const CAT_KO: Record<Cat, string> = { sake: 'Sake', wine: 'Wine', beer: 'Beer', whisky: 'Whisky' };
 
 // 15축 순서 (백엔드 axes.py와 동일)
-const AXES_ORDER = [
-  'sweetness', 'acidity', 'umami', 'tannin', 'body', 'carbonation', 'alcohol_burn', 'finish',
-  'fruity', 'floral_herbal', 'nutty_roast', 'woody_vanilla', 'spicy', 'yeasty_earthy', 'peaty_smoky',
-];
+const AXES_ORDER = FLAVOR_AXES;
 
 // 등록 전 향미 미리보기 — 15축 컴팩트 막대. 미언급(null) 축은 흐리게.
 function FlavorBars({ flavor, color }: { flavor: { scores: Record<string, number | null>; coverage?: number }; color: string }) {
