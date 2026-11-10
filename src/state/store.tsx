@@ -363,7 +363,12 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   const resendVerification = useCallback(async () => {
     const s = stRef.current;
     const email = s.authEmail.trim();
-    if (!email || s.authBusy) return;
+    if (s.authBusy) return;
+    // 인증 링크에서 넘어온 경우 등 이메일 칸이 비어 있으면 조용히 무시하지 않고 입력을 요청한다(재발송 버튼은 유지)
+    if (!email) {
+      set({ authError: '인증 메일을 받을 이메일 주소를 입력한 뒤 재발송을 눌러 주세요.' });
+      return;
+    }
     set({ authBusy: 'email', authError: null });
     try {
       await auth.resendVerification(email);
@@ -391,7 +396,12 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
         authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
       });
     } catch (e) {
-      set({ emailVerify: { status: 'error', message: auth.errorMessage(e) } });
+      // 로그인 화면으로 넘어가도 같은 안내와 (만료·사용된 링크면) 재발송 버튼이 보이도록 오류 코드를 남긴다(이메일 v0.2 §6)
+      const message = auth.errorMessage(e);
+      set({
+        emailVerify: { status: 'error', message },
+        authView: 'login', authError: message, authErrorCode: auth.errorCode(e), authNotice: null,
+      });
     }
   }, [set]);
 

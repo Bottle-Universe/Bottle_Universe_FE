@@ -13,6 +13,7 @@ import { ink } from '../theme/tokens';
 import { useBU } from '../state/store';
 import { Btn, Field, FormNotice, OrDivider, T } from '../components/ui';
 import { isValidNickname } from '../auth/nickname';
+import { isValidEmail } from '../auth/email';
 
 const MIN_PASSWORD = 10;
 const MAX_PASSWORD = 128;
@@ -23,7 +24,8 @@ export default function SignUpScreen() {
   const nickname = st.authName.trim();
   const nicknameValid = isValidNickname(nickname);
   const passwordsMatch = st.authPassword.length > 0 && st.authPassword === st.authPasswordConfirm;
-  const canSubmit = nicknameValid && st.authEmail.trim().length > 0 && st.authPassword.length >= MIN_PASSWORD && st.authPassword.length <= MAX_PASSWORD && passwordsMatch;
+  const emailValid = isValidEmail(st.authEmail);
+  const canSubmit = nicknameValid && emailValid && st.authPassword.length >= MIN_PASSWORD && st.authPassword.length <= MAX_PASSWORD && passwordsMatch;
 
   return (
     <View>
@@ -48,6 +50,9 @@ export default function SignUpScreen() {
           autoCapitalize="none"
           autoCorrect={false}
         />
+        {st.authEmail.trim().length > 0 && !emailValid ? (
+          <T style={{ fontSize: 10.5, color: ink(55), marginTop: -10 }}>Enter a valid email address (e.g. you@example.com)</T>
+        ) : null}
         <Field
           label="Password"
           value={st.authPassword}

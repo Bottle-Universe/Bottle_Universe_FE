@@ -31,16 +31,38 @@ export type AuthErrorCode =
   | 'config_missing' // client id 미설정, 운영 빌드에서 http API 주소
   | 'unknown';
 
+// validation_error 의 잘못된 필드 — v0.2 error.fields 의 location(예 ['body','email'])·type(예 'string_too_short').
+// 입력 원문은 서버가 돌려주지 않는다.
+export interface AuthErrorField { location: (string | number)[]; type: string }
+
 export class AuthError extends Error {
   code: AuthErrorCode;
   status: number | null;
-  constructor(code: AuthErrorCode, message?: string, status: number | null = null) {
+  fields: AuthErrorField[];
+  constructor(code: AuthErrorCode, message?: string, status: number | null = null, fields: AuthErrorField[] = []) {
     super(message || code);
     this.name = 'AuthError';
     this.code = code;
     this.status = status;
+    this.fields = fields;
   }
 }
+
+// error.fields(v0.2) 또는 FastAPI 기본 detail 배열([{loc, type}])에서 필드 목록을 꺼낸다. 모양이 다르면 버린다.
+function toFields(v: unknown, locKey: 'location' | 'loc'): AuthErrorField[] {
+  if (!Array.isArray(v)) return [];
+  return v.flatMap((f) => {
+    const o = f as Record<string, unknown> | null;
+    const loc = o?.[locKey];
+    return Array.isArray(loc) && typeof o?.type === 'string'
+      ? [{ location: loc.filter((x): x is string | number => typeof x === 'string' || typeof x === 'number'), type: o.type }]
+      : [];
+  });
+}
+
+// 잘못된 필드 이름(location 의 마지막 문자열 요소) — 'email', 'password', 'nickname' 등
+const fieldNames = (fields: AuthErrorField[]): Set<string> =>
+  new Set(fields.map((f) => [...f.location].reverse().find((x): x is string => typeof x === 'string') ?? ''));
 
 const KNOWN: AuthErrorCode[] = [
   'invalid_redirect_uri',
@@ -67,12 +89,12 @@ const KNOWN: AuthErrorCode[] = [
 const normalizeCode = (c: string): AuthErrorCode =>
   (KNOWN as string[]).includes(c) ? (c as AuthErrorCode) : 'unknown';
 
-// { code: string, message?: string } 모양인지 확인 — error 와 detail 두 봉투에 공용.
-const coded = (v: unknown): { code: string; message?: string } | null => {
+// { code: string, message?: string, fields? } 모양인지 확인 — error 와 detail 두 봉투에 공용.
+const coded = (v: unknown): { code: string; message?: string; fields: AuthErrorField[] } | null => {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
-  const d = v as { code?: unknown; message?: unknown };
+  const d = v as { code?: unknown; message?: unknown; fields?: unknown };
   if (typeof d.code !== 'string') return null;
-  return { code: d.code, message: typeof d.message === 'string' ? d.message : undefined };
+  return { code: d.code, message: typeof d.message === 'string' ? d.message : undefined, fields: toFields(d.fields, 'location') };
 };
 
 // 오류 본문 → AuthError. 토큰/코드는 절대 담지 않는다(백엔드도 password/token/code 원문을 반환하지 않음).
@@ -82,8 +104,8 @@ export function toAuthError(status: number, body: unknown, context: 'oauth' | 'e
   const payload = body as { detail?: unknown; error?: unknown } | null;
   const detail = payload?.detail;
   const c = coded(payload?.error) ?? coded(detail);
-  if (c) return new AuthError(normalizeCode(c.code), c.message ?? c.code, status);
-  if (status === 422) return new AuthError('validation_error', '요청 검증 오류', status);
+  if (c) return new AuthError(normalizeCode(c.code), c.message ?? c.code, status, c.fields);
+  if (status === 422) return new AuthError('validation_error', '요청 검증 오류', status, toFields(detail, 'loc'));
   if (context === 'email') {
     if (status === 401) return new AuthError('invalid_credentials', '이메일 또는 비밀번호가 올바르지 않습니다.', status);
     if (status === 403) return new AuthError('email_not_verified', '이메일 인증이 필요합니다.', status);
@@ -95,6 +117,18 @@ export function toAuthError(status: number, body: unknown, context: 'oauth' | 'e
   }
   if (status >= 500) return new AuthError('internal_server_error', `HTTP ${status}`, status);
   return new AuthError('unknown', typeof detail === 'string' ? detail : `HTTP ${status}`, status);
+}
+
+// validation_error → 어느 입력을 고쳐야 하는지 안내(v0.2 §7 "error.fields 로 필드 확인").
+// 다시 시도해도 같은 결과라 "다시 시도" 대신 고칠 항목을 알려 준다. 알 수 없는 필드면 일반 문구.
+function validationMessage(fields: AuthErrorField[]): string {
+  const names = fieldNames(fields);
+  if (names.has('email')) return '이메일 주소 형식을 확인해 주세요.';
+  if (names.has('password')) return '비밀번호 길이를 확인해 주세요. 가입은 10~128자, 로그인은 128자 이하입니다.';
+  if (names.has('nickname')) return '닉네임은 2~20자의 한글·영문·숫자·밑줄(_)만 사용할 수 있어요.';
+  if (names.has('display_name')) return '표시 이름은 1~100자로 입력해 주세요.';
+  if (names.has('token')) return '인증 링크가 올바르지 않습니다. 로그인 화면에서 인증 메일을 다시 받아 주세요.';
+  return '입력값을 처리하지 못했습니다. 입력 내용을 확인해 주세요.';
 }
 
 // 사용자 노출 메시지(한국어) — v0.2 §7 "프론트 처리" 열 기반. 백엔드 message 는 노출하지 않는다.
@@ -118,6 +152,7 @@ export function authErrorMessage(e: AuthError): string {
     case 'social_account_conflict':
       return '계정 연결 중 문제가 발생했습니다. 잠시 후 다시 시도해 주세요.';
     case 'validation_error':
+      return validationMessage(e.fields);
     case 'not_found':
     case 'method_not_allowed':
       return '요청을 처리하지 못했습니다. 다시 시도해 주세요.';

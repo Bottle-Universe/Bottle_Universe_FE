@@ -54,8 +54,8 @@ export const reviewErrorMessage = (e: unknown): string => {
   switch (code) {
     case 'login_required': return 'Please sign in to write a review.';
     case 'product_unavailable': return 'Reviews are not available for this bottle yet.';
-    case 'validation_error': return (e as ReviewError).message && (e as ReviewError).message !== code
-      ? (e as ReviewError).message : 'Please check your review and try again.';
+    // 서버 message 는 화면에 노출하지 않는다 — 프론트 상수만 사용(OAuth 명세 v1.0 §7·§10)
+    case 'validation_error': return 'Please check your review and try again.';
     case 'rate_limited': return 'Too many requests — please try again in a moment.';
     case 'network_error': return 'Could not reach the server. Check your connection.';
     default: return 'Something went wrong. Please try again.';

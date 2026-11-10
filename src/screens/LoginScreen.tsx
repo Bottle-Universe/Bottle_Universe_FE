@@ -6,8 +6,9 @@ import { ink } from '../theme/tokens';
 import { useBU } from '../state/store';
 import { Btn, Field, FormNotice, OrDivider, T } from '../components/ui';
 
-// 인증 메일 재발송 버튼을 보여줄 오류 — 미인증 로그인, 발송 실패(503), 이미 가입된 이메일(409) (백엔드 v0.2 §5·§7)
-const RESEND_CODES = ['email_not_verified', 'email_delivery_failed', 'email_already_registered'];
+// 인증 메일 재발송 버튼을 보여줄 오류 — 미인증 로그인, 발송 실패(503), 이미 가입된 이메일(409),
+// 만료·사용된 인증 링크(400) (백엔드 v0.2 §5·§7, 이메일 §6 "링크 무효 안내 후 재발송")
+const RESEND_CODES = ['email_not_verified', 'email_delivery_failed', 'email_already_registered', 'invalid_or_expired_verification_token'];
 
 export default function LoginScreen() {
   const { st, set, emailLogin, socialLogin, resendVerification, login } = useBU();
@@ -22,7 +23,12 @@ export default function LoginScreen() {
         <Field
           label="Email"
           value={st.authEmail}
-          onChangeText={(v) => set({ authEmail: v, authError: null, authErrorCode: null })}
+          // 재발송으로 복구하는 오류면 이메일을 고치는 동안에도 재발송 버튼을 남긴다
+          // (인증 링크 실패로 넘어오면 이메일 칸이 비어 있어 여기서 입력해야 한다)
+          onChangeText={(v) => set((s) => ({
+            authEmail: v, authError: null,
+            authErrorCode: RESEND_CODES.includes(s.authErrorCode ?? '') ? s.authErrorCode : null,
+          }))}
           placeholder="you@example.com"
           keyboardType="email-address"
           autoCapitalize="none"

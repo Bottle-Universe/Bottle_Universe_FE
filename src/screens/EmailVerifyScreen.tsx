@@ -12,9 +12,18 @@ export default function EmailVerifyScreen() {
   const v = st.emailVerify;
   if (!v) return null;
 
+  // 메일 링크로 앱/웹을 새로 열면 첫 진입 인트로(introOn)가 떠 있으므로 함께 닫는다.
+  // 성공: 이미 로그인됨 → 계정 탭.
+  const start = () => {
+    dismissEmailVerify();
+    set({ introOn: false, tab: 'acct', page: null });
+  };
+  // 실패: 로그인 화면에서 오류 안내 + 재발송(store 가 authError/authErrorCode 를 남김).
+  // 새로 연 브라우저는 데모(고스트) 계정이라 계정 탭이 로그인 화면이 아니므로 고스트면 비워 로그인 화면을 띄운다.
+  // (콜드스타트 때 프로필 로드가 인증 응답보다 늦게 끝날 수 있어, store 가 아니라 사용자가 누르는 이 시점에 처리한다.)
   const goToLogin = () => {
     dismissEmailVerify();
-    set({ tab: 'acct', page: null, authView: 'login' });
+    set((s) => ({ introOn: false, tab: 'acct', page: null, authView: 'login', profile: s.profile?.ghost ? null : s.profile }));
   };
 
   return (
@@ -31,7 +40,7 @@ export default function EmailVerifyScreen() {
           <T style={{ fontSize: 12, color: ink(60), marginTop: 8, textAlign: 'center', lineHeight: 18 }}>
             인증이 완료되어 로그인되었습니다.
           </T>
-          <Btn kind="primary" label="시작하기" onPress={goToLogin} style={{ marginTop: 28 }} />
+          <Btn kind="primary" label="시작하기" onPress={start} style={{ marginTop: 28 }} />
         </>
       )}
       {v.status === 'error' && (

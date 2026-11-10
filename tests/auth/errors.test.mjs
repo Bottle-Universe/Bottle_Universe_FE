@@ -79,3 +79,34 @@ test('백엔드 message 나 토큰/코드 원문은 사용자 문구에 섞이�
     assert.ok(!msg.includes('SECRET-CODE-123'), `${c} 사용자 문구에 원문 message 가 노출됨`);
   }
 });
+
+// ── validation_error 필드 안내 (v0.2 §7 "error.fields 로 필드 확인") ──
+
+test('error.fields 를 보존하고, 틀린 필드에 맞는 안내를 준다("다시 시도" 문구 아님)', () => {
+  const e = toAuthError(422, v02('validation_error', { fields: [{ location: ['body', 'email'], type: 'value_error' }] }), 'email');
+  assert.equal(e.code, 'validation_error');
+  assert.deepEqual(e.fields, [{ location: ['body', 'email'], type: 'value_error' }]);
+  assert.match(authErrorMessage(e), /이메일 주소 형식/);
+  const byField = (name) => authErrorMessage(toAuthError(422, v02('validation_error', { fields: [{ location: ['body', name], type: 'x' }] })));
+  assert.match(byField('password'), /비밀번호 길이/);
+  assert.match(byField('nickname'), /닉네임은 2~20자/);
+  assert.match(byField('display_name'), /표시 이름/);
+  assert.match(byField('token'), /인증 링크/);
+});
+
+test('알 수 없는 필드·fields 없음은 일반 안내로 떨어진다', () => {
+  const unknownField = toAuthError(422, v02('validation_error', { fields: [{ location: ['body'], type: 'json_invalid' }] }));
+  const noFields = toAuthError(422, v02('validation_error'));
+  for (const e of [unknownField, noFields]) assert.match(authErrorMessage(e), /입력 내용을 확인/);
+});
+
+test('구버전 FastAPI detail 배열의 loc 도 필드로 읽는다', () => {
+  const e = toAuthError(422, { detail: [{ loc: ['body', 'password'], type: 'string_too_short', msg: 'x' }] }, 'email');
+  assert.equal(e.code, 'validation_error');
+  assert.deepEqual(e.fields, [{ location: ['body', 'password'], type: 'string_too_short' }]);
+});
+
+test('모양이 다른 fields 항목은 버린다(문자열·location 누락)', () => {
+  const e = toAuthError(422, v02('validation_error', { fields: ['email', { type: 'x' }, { location: ['body', 'email'], type: 'value_error' }] }));
+  assert.equal(e.fields.length, 1);
+});
