@@ -10,6 +10,7 @@
 import { Cat } from '../data/bottles';
 import { Candidate, countryToIso } from './match';
 import { clusterFor } from '../data/adapter';
+import { AuthError, authorizedFetch, getSession } from '../auth';
 
 export type { Candidate } from './match';
 
@@ -41,7 +42,7 @@ export const hasApiBase = (): boolean => API_BASE.length > 0;
 export const canAutoRecognize = hasApiBase;
 
 // ── 백엔드 응답 타입(부분) ─────────────────────────────────────────────
-interface BackProduct {
+export interface BackProduct {
   id: string | number; name: string; category: string | null; variety?: string | null;
   country?: string | null; region?: string | null; abv?: number | null;
   attributes?: Record<string, unknown> | null; description?: string | null; source?: string | null;
@@ -65,7 +66,7 @@ function catKey(category: string | null | undefined): Cat | null {
 
 // 백엔드 product → 프론트 Candidate. 백엔드엔 향미 클러스터(cl)가 없으므로
 // category + variety/description/속성으로 프론트와 동일한 clusterFor로 파생한다.
-function productToCandidate(p: BackProduct, score: number, isoHint: string): Candidate {
+export function productToCandidate(p: BackProduct, score: number, isoHint: string): Candidate {
   const cat = catKey(p.category) ?? 'whisky';
   const attrText = p.attributes ? Object.values(p.attributes).map((v) => String(v ?? '')).join(' ') : '';
   const desc = [p.variety, p.description, p.name, attrText].filter(Boolean).join(' ');
@@ -129,11 +130,21 @@ export async function recognizeImage(imageBase64: string | null): Promise<Recogn
   if (!imageBase64) return { candidates: [], source: 'vlm', error: 'NO_IMAGE' };
   if (!hasApiBase()) return { candidates: [], source: 'vlm', error: 'NO_KEY' };
   try {
-    const res = await fetch(`${API_BASE}/scan_base64`, {
+    const init: RequestInit = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ image_base64: imageBase64 }),
-    });
+    };
+    // 로그인 상태면 토큰을 붙여 서버 스캔 기록(GET /v1/users/me/scans)에 남긴다. 토큰 문제로 실패하면 비로그인 스캔으로 다시 보낸다.
+    let res: Response;
+    if (getSession()) {
+      try { res = await authorizedFetch(`${API_BASE}/scan_base64`, init); } catch (e) {
+        if (!(e instanceof AuthError) || e.code === 'network_error') throw e;
+        res = await fetch(`${API_BASE}/scan_base64`, init);
+      }
+    } else {
+      res = await fetch(`${API_BASE}/scan_base64`, init);
+    }
     if (!res.ok) return { candidates: [], source: 'vlm', error: 'HTTP_' + res.status };
     const payload = (await res.json()) as { extraction?: BackExtraction; result?: BackResult };
     return toRecognition(payload.extraction ?? {}, payload.result ?? {}, 'vlm');

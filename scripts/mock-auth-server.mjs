@@ -182,7 +182,7 @@ const routes = {
   'POST /__mock/deactivate-product': (b) => { inactiveProducts.add(String(b?.product_id || '')); return { status: 200, body: { inactive: [...inactiveProducts] } }; },
 
   // ── 테스트 보조(실제 API 아님) ──
-  'POST /__mock/reset': () => { reset(); resetReviews(); return { status: 200, body: { message: 'reset' } }; },
+  'POST /__mock/reset': () => { reset(); resetReviews(); resetTasted(); return { status: 200, body: { message: 'reset' } }; },
   'GET /__mock/state': () => ({
     status: 200,
     body: { users: [...users.values()].map((u) => ({ ...publicUser(u), active: u.active })), social: Object.fromEntries(social) },
@@ -285,8 +285,50 @@ const reviewOut = (r) => {
   };
 };
 
+// ── 보관함(마셔 봄) API (실서버 v0.2.0 openapi 흉내: PUT/GET /v1/users/me/products…) ─────────────
+// 상품 카탈로그는 없다 — user:… 와 MOCK_UNKNOWN_PRODUCTS(기본 rochefort,dassai39)만 404 product_not_found.
+// 목록 상품 정보는 id 만 의미 있다(name=id, country 빈값) — 프론트는 시드·도감 샤드에서 채운다.
+const UNKNOWN = new Set((process.env.MOCK_UNKNOWN_PRODUCTS ?? 'rochefort,dassai39').split(',').map((s) => s.trim()).filter(Boolean));
+let tasted = new Map(); // userId → Map(productId → { tasted_at, created_at, updated_at })
+const resetTasted = () => { tasted = new Map(); };
+const knownProduct = (pid) => { if (pid.startsWith('user:') || UNKNOWN.has(pid)) fail(404, 'product_not_found'); };
+const userTasted = (u) => { if (!tasted.has(u.id)) tasted.set(u.id, new Map()); return tasted.get(u.id); };
+const mockProduct = (pid) => ({ id: pid, name: pid, brand: '', category: '위스키', country: '', region: '', abv: null, image_url: null, is_active: true });
+function putTasted(u, pid, b) {
+  knownProduct(pid);
+  const at = b?.tasted_at == null ? new Date() : new Date(b.tasted_at);
+  if (b?.tasted_at != null && (typeof b.tasted_at !== 'string' || !/[zZ]|[+-]\d\d:?\d\d$/.test(b.tasted_at) || isNaN(at))) {
+    fail(422, 'validation_error', [{ location: ['body', 'tasted_at'], type: 'timezone_aware' }]);
+  }
+  const m = userTasted(u); const now = new Date().toISOString(); const prev = m.get(pid);
+  m.set(pid, { tasted_at: at.toISOString(), created_at: prev?.created_at || now, updated_at: now });
+  return { product_id: pid, is_favorite: false, tasted: true, tasted_at: at.toISOString(), updated_at: now };
+}
+routes['GET /v1/users/me/products'] = (_b, req) => {
+  const u = currentUser(req);
+  const q = new URL(req.url, 'http://x').searchParams;
+  const limit = Math.min(50, Math.max(1, Number(q.get('limit') || 20)));
+  const off = Number(q.get('cursor') || 0);
+  const all = q.get('filter') === 'favorite' ? [] : [...userTasted(u)].sort((a, b) => b[1].tasted_at.localeCompare(a[1].tasted_at));
+  const page = all.slice(off, off + limit).map(([pid, t]) => ({ product: mockProduct(pid), is_favorite: false, ...t }));
+  return { status: 200, body: { items: page, next_cursor: off + limit < all.length ? String(off + limit) : null } };
+};
+// 테스트 보조 — 닉네임 사용자의 서버 시음 기록을 직접 넣기/보기
+routes['POST /__mock/seed-tasted'] = (b) => {
+  const u = [...users.values()].find((x) => nickKey(x.nickname) === nickKey(String(b?.nickname || '')));
+  if (!u) fail(404, 'not_found');
+  for (const pid of b.product_ids || []) putTasted(u, String(pid), { tasted_at: b.tasted_at ?? null });
+  return { status: 200, body: { tasted: [...userTasted(u).keys()] } };
+};
+routes['GET /__mock/tasted'] = () => ({ status: 200, body: Object.fromEntries([...tasted].map(([uid, m]) => [users.get(uid)?.nickname || uid, [...m.keys()]])) });
+
 // [method, 경로 정규식, handler(body, req, params)] — 고정 경로(routes)에 없을 때 순서대로 맞춘다
 const patternRoutes = [
+  ['PUT', /^\/v1\/users\/me\/products\/([^/]+)\/tasted$/, (b, req, [pid]) => ({ status: 200, body: putTasted(currentUser(req), pid, b) })],
+  ['DELETE', /^\/v1\/users\/me\/products\/([^/]+)\/tasted$/, (_b, req, [pid]) => {
+    const u = currentUser(req); knownProduct(pid); userTasted(u).delete(pid);
+    return { status: 200, body: { product_id: pid, is_favorite: false, tasted: false, tasted_at: null, updated_at: null } };
+  }],
   ['POST', /^\/v1\/products\/([^/]+)\/reviews$/, (b, req, [pid]) => {
     const u = currentUser(req); reviewable(pid);
     const key = `${u.id}|${pid}`;

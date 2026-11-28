@@ -10,6 +10,8 @@ import { countryToIso } from '../scan/match';
 import { clusterFor } from '../data/adapter';
 import { track } from '../analytics/events';
 import * as auth from '../auth';
+import * as collection from '../collection/api';
+import { serverToRecord } from '../collection/records';
 import * as Linking from 'expo-linking';
 import { Platform } from 'react-native';
 
@@ -187,12 +189,27 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   const acct = accountId(st.profile);
   useEffect(() => {
     let alive = true;
-    db.getTasted(acct).then((recs) => {
+    const refresh = () => { bus.emit('bu-data-updated'); set((s) => ({ dataVersion: s.dataVersion + 1 })); };
+    (async () => {
+      const recs = await db.getTasted(acct);
       if (!alive) return;
       BU.resetTasted(recs);
-      bus.emit('bu-data-updated');
-      set((s) => ({ dataVersion: s.dataVersion + 1 }));
-    });
+      refresh();
+      // 로그인 계정이면 서버 보관함과 합친다 — 서버에만 있는 기록은 받고, 로컬에만 있는 기록은 올린다.
+      // 실패해도 로컬 기록·화면은 그대로(다음 로그인·계정 로드 때 다시 시도).
+      if (!collection.canSync() || acct === 'ghost' || acct === 'anon') return;
+      try {
+        const localOnly = await db.getLocalOnly(acct);
+        const out = await collection.syncTasted(BU.tastedList(), localOnly, serverToRecord);
+        if (!alive) return;
+        await db.addLocalOnly(acct, out.unavailable);
+        if (out.pulled.length) {
+          out.pulled.forEach((r) => { if (!BU.drunk.has(r.id)) BU.addTastedRec(r); });
+          refresh();
+        }
+        await db.setTasted(acct, BU.tastedList()); // 옛 id 이전분·받은 기록까지 로컬에 저장
+      } catch { /* 서버 목록 조회 실패 — 로컬만 사용 */ }
+    })();
     return () => { alive = false; };
   }, [acct, set]);
 
@@ -214,7 +231,12 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     if (BU.drunk.has(rec.id)) return;
     const withTime: TastedRecord = { ...rec, at: rec.at ?? Date.now() };
     BU.addTastedRec(withTime);
-    db.addTasted(accountId(stRef.current.profile), withTime);
+    const acctId = accountId(stRef.current.profile);
+    db.addTasted(acctId, withTime);
+    // 로그인 계정이면 서버 보관함에도 기록. 서버 상품이 아니면 로컬 전용으로 기억, 실패는 다음 동기화 때 재시도.
+    if (collection.canSync() && acctId !== 'ghost' && acctId !== 'anon') {
+      collection.pushTasted(withTime).then((r) => { if (r === 'unavailable') db.addLocalOnly(acctId, [withTime.id]); });
+    }
     track('register', { id: rec.id, cat: rec.cat, iso: rec.iso, cl: rec.cl });
     bus.emit('bu-data-updated');
     setTimeout(() => bus.emit('bu-pulse', { id: withTime.id }), 200);

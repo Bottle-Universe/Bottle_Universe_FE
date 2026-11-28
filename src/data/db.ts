@@ -17,6 +17,7 @@ export interface Profile {
 const PROFILE_KEY = 'bu:profile';
 const tastedKey = (accountId: string) => `bu:tasted:${accountId}`;
 const recoFbKey = (accountId: string) => `bu:recofb:${accountId}`;
+const localOnlyKey = (accountId: string) => `bu:tasted-localonly:${accountId}`;
 
 // 추천 카드 피드백 — 바틀 id → like | dislike. dislike 는 다음 추천부터 제외된다(analytics/reco.ts hidden).
 export type RecoFeedback = Record<string, 'like' | 'dislike'>;
@@ -65,6 +66,20 @@ export const db = {
     if (!cur.some((r) => r.id === rec.id)) cur.push(rec);
     await this.setTasted(id, cur);
     return cur;
+  },
+
+  // 서버 보관함에 올릴 수 없는 바틀 id(404 product_not_found) — 다음 동기화부터 다시 보내지 않는다 (collection/api.ts)
+  async getLocalOnly(id: string): Promise<Set<string>> {
+    try {
+      const a = JSON.parse((await storage.getItem(localOnlyKey(id))) || '[]');
+      return new Set(Array.isArray(a) ? a.filter((x): x is string => typeof x === 'string') : []);
+    } catch { return new Set(); }
+  },
+  async addLocalOnly(id: string, ids: string[]): Promise<void> {
+    if (!ids.length) return;
+    const cur = await this.getLocalOnly(id);
+    ids.forEach((x) => cur.add(x));
+    try { await storage.setItem(localOnlyKey(id), JSON.stringify([...cur])); } catch { /* noop */ }
   },
 
   // 추천 피드백 (계정별, 기기에만 저장 — 서버 전송 없음)
