@@ -1,0 +1,108 @@
+// 추천(analytics/reco.ts)·취향 리포트 동점 표기(analytics/taste.ts)·추천 피드백 저장(data/db.ts).
+// 실행: npm run test:analytics
+import { test, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+
+const { BU } = await import('../../src/data/bottles.ts');
+const { recommend, TODAY_MAX } = await import('../../src/analytics/reco.ts');
+const { topLabel, tasteProfile } = await import('../../src/analytics/taste.ts');
+const { db } = await import('../../src/data/db.ts');
+
+const rec = (id, at) => {
+  const b = BU.get(id);
+  assert.ok(b, `seed ${id}`);
+  return { id, iso: null, cat: b.cat, cl: b.cl, abv: b.abv, n: b.ko, at };
+};
+const use = (records) => { BU.resetTasted(records); return records; };
+
+beforeEach(() => use([]));
+
+// ── 1. 동점일 때 한 계열로 쏠리지 않는다 ──
+
+test('네 계열이 1병씩 동점 → 오늘의 추천이 네 계열에서 하나씩', () => {
+  const r = use([rec('mc12', 1), rec('lp10', 2), rec('dassai23', 3), rec('opusone', 4)]);
+  const { today } = recommend(r);
+  assert.equal(today.length, TODAY_MAX);
+  assert.deepEqual(new Set(today.map((t) => t.cl)), new Set(['sherry', 'peat', 'ginjo', 'red']));
+  assert.ok(today.every((t) => t.kind === 'taste'));
+});
+
+test('많이 마신 계열은 그만큼 더 추천된다 (셰리 3 · 피트 1 → 셰리 3 + 피트 1)', () => {
+  const r = use([rec('mc12', 1), rec('gd12', 2), rec('bv12', 3), rec('lp10', 4)]);
+  const counts = {};
+  for (const t of recommend(r).today) counts[t.cl] = (counts[t.cl] || 0) + 1;
+  assert.deepEqual(counts, { sherry: 3, peat: 1 });
+});
+
+test('동점이면 최근에 마신 계열이 먼저 온다', () => {
+  const r = use([rec('mc12', 100), rec('lp10', 200)]);
+  assert.equal(recommend(r).today[0].cl, 'peat');
+});
+
+test('이미 마신 바틀은 추천하지 않는다', () => {
+  const r = use([rec('mc12', 1), rec('lp10', 2)]);
+  const ids = recommend(r).today.map((t) => t.id);
+  assert.ok(!ids.includes('mc12') && !ids.includes('lp10'));
+});
+
+// ── 2. 시음 0개 → Starter ──
+
+test('시음 0개면 전부 starter 이고 "내 취향" 표시가 아니다', () => {
+  const { today } = recommend([]);
+  assert.equal(today.length, TODAY_MAX);
+  assert.ok(today.every((t) => t.kind === 'starter' && !t.cross));
+});
+
+test('탐험 추천은 explore 로 표시된다', () => {
+  const r = use([rec('mc12', 1)]);
+  const { explore } = recommend(r);
+  assert.ok(explore.length >= 1);
+  assert.ok(explore.every((t) => t.kind === 'explore' && t.cross));
+});
+
+// ── 3. Not for me 반영 ──
+
+test('Not for me(hidden) 바틀은 오늘의 추천·탐험 추천 모두에서 빠진다', () => {
+  const r = use([rec('mc12', 1)]);
+  const first = recommend(r);
+  const hide = new Set([first.today[0].id, ...(first.explore[0] ? [first.explore[0].id] : [])]);
+  const again = recommend(r, { hidden: hide });
+  const ids = [...again.today, ...again.explore].map((t) => t.id);
+  for (const id of hide) assert.ok(!ids.includes(id), id);
+  assert.equal(again.today.length, TODAY_MAX); // 빈자리는 다른 바틀로 채운다
+});
+
+test('시음 0개 스타터에서도 hidden 은 빠진다', () => {
+  const first = recommend([]).today[0].id;
+  assert.ok(!recommend([], { hidden: new Set([first]) }).today.some((t) => t.id === first));
+});
+
+test('추천 피드백은 계정별로 저장·복원되고 잘못된 값은 버린다', async () => {
+  await db.setRecoFeedback('user-a', { mc12: 'dislike', lp10: 'like' });
+  await db.setRecoFeedback('user-b', { gd12: 'like' });
+  assert.deepEqual(await db.getRecoFeedback('user-a'), { mc12: 'dislike', lp10: 'like' });
+  assert.deepEqual(await db.getRecoFeedback('user-b'), { gd12: 'like' });
+  assert.deepEqual(await db.getRecoFeedback('nobody'), {});
+  const { storage } = await import('../../src/data/storage.ts');
+  await storage.setItem('bu:recofb:broken', JSON.stringify({ a: 'love', b: 'dislike' }));
+  assert.deepEqual(await db.getRecoFeedback('broken'), { b: 'dislike' });
+});
+
+// ── 동점 표기 ──
+
+test('topLabel: 단독 1위 / 2개 동점 / 3개 이상 동점 / 개수 표기', () => {
+  const L = (k) => k.toUpperCase();
+  assert.equal(topLabel({ a: 3, b: 1 }, L), 'A');
+  assert.equal(topLabel({ a: 2, b: 2, c: 1 }, L), 'A & B');
+  assert.equal(topLabel({ a: 1, b: 1, c: 1, d: 1 }, L), 'A +3 tied');
+  assert.equal(topLabel({ a: 2, b: 1 }, L, true), 'A · 2 bottles');
+  assert.equal(topLabel({ a: 1, b: 1 }, L, true), 'A & B · 1 bottle each');
+  assert.equal(topLabel({}, L), '—');
+});
+
+test('취향 리포트: 계열 4개 동점이면 한 계열로 단정하지 않는다', () => {
+  const r = use([rec('mc12', 1), rec('lp10', 2), rec('dassai23', 3), rec('opusone', 4)]);
+  const tp = tasteProfile(r);
+  assert.match(tp.topClKo, /\+3 tied$/);
+  assert.equal(tp.topCatKo, 'Whisky · 2 bottles');
+});

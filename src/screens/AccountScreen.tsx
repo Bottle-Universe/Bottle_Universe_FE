@@ -11,6 +11,7 @@ import { BadgeStarIcon } from '../components/Icons';
 import { computeQuestData } from './QuestsScreen';
 import { buildDemoRecords } from '../data/demo';
 import { seedSampleEvents } from '../analytics/events';
+import { topLabel } from '../analytics/taste';
 import LoginScreen from './LoginScreen';
 import SignUpScreen from './SignUpScreen';
 import SocialNicknameScreen from './SocialNicknameScreen';
@@ -70,15 +71,13 @@ export default function AccountScreen() {
   const prof = st.profile;
 
   // 취향 프로필 — 시음 기록 파생
-  const catKeys = Object.keys(catCnt) as Cat[];
-  const topCat = catKeys.sort((a, b) => (catCnt[b] || 0) - (catCnt[a] || 0))[0];
-  const topCl = Object.keys(clCnt).sort((a, b) => clCnt[b] - clCnt[a])[0];
   const withAbv = drunkArr.filter((b) => b.abv != null);
   const avgAbv = withAbv.length ? (withAbv.reduce((s, b) => s + (b.abv as number), 0) / withAbv.length).toFixed(1) + '%' : '—';
   const tasteRows = drunkArr.length
     ? [
-        { k: 'Top category', v: topCat ? BU.cats[topCat].ko + ' · ' + (catCnt[topCat] || 0) + ' bottles' : '—' },
-        { k: 'Top flavor family', v: topCl && BU.clusters[topCl] ? BU.clusters[topCl].ko : '—' },
+        // 동점이면 한쪽만 고르지 않고 동점으로 표시 — 취향 리포트와 같은 규칙(analytics/taste.ts topLabel)
+        { k: 'Top category', v: topLabel(catCnt, (c) => (BU.cats[c as Cat] ? BU.cats[c as Cat].ko : c), true) },
+        { k: 'Top flavor family', v: topLabel(clCnt, (cl) => (BU.clusters[cl] ? BU.clusters[cl].ko : cl)) },
         { k: 'Avg. ABV', v: avgAbv },
         { k: 'Countries', v: drunkCtry.length + ' / ' + ctryKeys.length + ' registered' },
       ]

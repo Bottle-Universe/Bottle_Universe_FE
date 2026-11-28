@@ -4,6 +4,8 @@
 // 사용:  npm run mock:auth            (기본 http://localhost:8000 — 실제 백엔드와 같은 포트라 둘 중 하나만 띄운다)
 //        MOCK_ACCESS_TTL=40 npm run mock:auth    access token 40초 → refresh 회전을 빨리 확인
 //        MOCK_EMAIL_FAIL=1 npm run mock:auth     가입 시 503 email_delivery_failed (계정은 생성됨)
+//        MOCK_ANALYSIS_MS=3000 npm run mock:auth 긴 리뷰 분석 완료까지 걸리는 시간(기본 3초)
+// 리뷰 API(작성·조회·수정·삭제·재분석)도 백엔드 main 0f06719 계약대로 흉내 낸다 — 아래 "리뷰 API" 절.
 //
 // 실제와 다른 점(가짜인 부분):
 //  - Google/Kakao 로 code 를 교환하지 않는다. 브라우저가 받아 온 실제 code 는 "형식·1회 사용"만 검사한다.
@@ -14,12 +16,13 @@ import http from 'node:http';
 import { randomBytes, randomUUID } from 'node:crypto';
 
 const PORT = Number(process.env.MOCK_AUTH_PORT || 8000);
-const WEB_ORIGIN = 'http://localhost:8081';
+// 웹 origin — CORS 와 웹 callback 허용 목록에 쓴다. 8081 이 다른 Expo 로 사용 중일 때 테스트용으로만 바꾼다.
+const WEB_ORIGIN = (process.env.MOCK_WEB_ORIGIN || 'http://localhost:8081').replace(/\/+$/, '');
 const ACCESS_TTL = Number(process.env.MOCK_ACCESS_TTL || 900); // 초
 const EMAIL_FAIL = process.env.MOCK_EMAIL_FAIL === '1';
 const REDIRECT_ALLOW = new Set([
-  'http://localhost:8081/oauth/google/callback',
-  'http://localhost:8081/oauth/kakao/callback',
+  `${WEB_ORIGIN}/oauth/google/callback`,
+  `${WEB_ORIGIN}/oauth/kakao/callback`,
   'bottleuniverse://oauth/google/callback',
   'bottleuniverse://oauth/kakao/callback',
 ]);
@@ -173,8 +176,13 @@ const routes = {
     return { status: 200, body: { message: 'logged_out' } };
   },
 
+  // 리뷰 분석 강제 실패 — 다음에 분석되는 긴 리뷰를 failed 로(재분석 버튼 확인용)
+  'POST /__mock/fail-next-analysis': () => { failNextAnalysis = true; return { status: 200, body: { message: 'next analysis will fail' } }; },
+  // 상품 비활성화 → 리뷰 작성·수정 시 404 product_not_found
+  'POST /__mock/deactivate-product': (b) => { inactiveProducts.add(String(b?.product_id || '')); return { status: 200, body: { inactive: [...inactiveProducts] } }; },
+
   // ── 테스트 보조(실제 API 아님) ──
-  'POST /__mock/reset': () => { reset(); return { status: 200, body: { message: 'reset' } }; },
+  'POST /__mock/reset': () => { reset(); resetReviews(); return { status: 200, body: { message: 'reset' } }; },
   'GET /__mock/state': () => ({
     status: 200,
     body: { users: [...users.values()].map((u) => ({ ...publicUser(u), active: u.active })), social: Object.fromEntries(social) },
@@ -190,31 +198,165 @@ const routes = {
   'POST /__mock/expire-access': () => { access.clear(); return { status: 200, body: { message: 'access tokens cleared' } }; },
 };
 
+// ── 리뷰 API (백엔드 main 0f06719 reviews/router.py·service.py·schemas.py 흉내) ─────────────────
+// 상품 카탈로그는 없다 — 모든 product_id 를 활성 상품으로 보고, /__mock/deactivate-product 로 비활성화한 것만 404.
+// 실제와 같은 점: 작성 POST 201(이미 있으면 409) · 수정 PUT(없으면 404) · 삭제 204 · 재분석 202(failed 만, 아니면 409),
+//   내 리뷰 조회는 상품을 확인하지 않음(review_not_found 만), 15개 축 key·0~10 정수·최소 1개·모르는 키 422, 긴 리뷰 10~5000자.
+// 긴 리뷰 분석: pending → (MOCK_ANALYSIS_MS 뒤 조회 시) succeeded | no_flavor — 본문 키워드로 흉내(LLM 아님).
+const AXES = ['sweet', 'acidity', 'umami', 'tannin', 'body', 'carbonation', 'alcohol', 'finish',
+  'fruity', 'floral_herbal', 'nutty_roasted', 'oak_vanilla', 'spicy', 'yeast_earthy', 'peat_smoky'];
+const ANALYSIS_MS = Number(process.env.MOCK_ANALYSIS_MS || 3000);
+const KEYWORDS = [[/smok|peat/i, 'peat_smoky', 8], [/sweet|honey|caramel/i, 'sweet', 6], [/fruit|berry|apple|citrus/i, 'fruity', 7],
+  [/oak|vanilla/i, 'oak_vanilla', 7], [/spic|pepper/i, 'spicy', 6], [/long finish/i, 'finish', 8], [/acid|tart/i, 'acidity', 6]];
+let reviews = new Map(); // `${userId}|${productId}` → review
+let inactiveProducts = new Set();
+let failNextAnalysis = false;
+const resetReviews = () => { reviews = new Map(); inactiveProducts = new Set(); failNextAnalysis = false; };
+const emptyScores = () => Object.fromEntries(AXES.map((a) => [a, null]));
+
+function currentUser(req) {
+  const h = req.headers.authorization || '';
+  if (!h.startsWith('Bearer ')) fail(401, 'missing_access_token');
+  const a = access.get(h.slice(7));
+  if (!a || a.exp < Date.now()) fail(401, 'invalid_access_token');
+  const u = users.get(a.userId);
+  if (!u) fail(401, 'invalid_access_token');
+  if (!u.active) fail(403, 'user_unavailable');
+  return u;
+}
+const reviewable = (pid) => { if (inactiveProducts.has(pid)) fail(404, 'product_not_found'); };
+
+// ReviewIn = ShortReviewIn | LongReviewIn (extra="forbid")
+function parseReview(b) {
+  if (!b || typeof b !== 'object') fail(422, 'validation_error', [{ location: ['body'], type: 'model_type' }]);
+  if (b.type === 'short') {
+    for (const k of Object.keys(b)) if (!['type', 'scores'].includes(k)) fail(422, 'validation_error', [{ location: ['body', k], type: 'extra_forbidden' }]);
+    const s = b.scores;
+    if (!s || typeof s !== 'object' || Array.isArray(s)) fail(422, 'validation_error', [{ location: ['body', 'scores'], type: 'model_type' }]);
+    const scores = emptyScores();
+    for (const [k, v] of Object.entries(s)) {
+      if (!AXES.includes(k)) fail(422, 'validation_error', [{ location: ['body', 'scores', k], type: 'extra_forbidden' }]);
+      if (v === null) continue;
+      if (!Number.isInteger(v) || v < 0 || v > 10) fail(422, 'validation_error', [{ location: ['body', 'scores', k], type: 'int_type' }]);
+      scores[k] = v;
+    }
+    if (AXES.every((a) => scores[a] === null)) fail(422, 'validation_error', [{ location: ['body', 'scores'], type: 'value_error' }]);
+    return { type: 'short', scores, body: null };
+  }
+  if (b.type === 'long') {
+    for (const k of Object.keys(b)) if (!['type', 'body'].includes(k)) fail(422, 'validation_error', [{ location: ['body', k], type: 'extra_forbidden' }]);
+    const body = typeof b.body === 'string' ? b.body.trim() : null;
+    if (body === null || body.length < 10 || body.length > 5000) fail(422, 'validation_error', [{ location: ['body', 'body'], type: 'value_error' }]);
+    return { type: 'long', scores: emptyScores(), body };
+  }
+  fail(422, 'validation_error', [{ location: ['body', 'type'], type: 'union_tag_invalid' }]);
+}
+
+function applyReview(r, p) {
+  const now = new Date().toISOString();
+  Object.assign(r, { type: p.type, body: p.body, scores: p.scores, updated_at: now });
+  if (p.type === 'long') Object.assign(r, { status: 'pending', attempts: 0, error_code: null, analyzed_at: null, analyzeAt: Date.now() + ANALYSIS_MS });
+  else Object.assign(r, { status: 'not_required', attempts: 0, error_code: null, analyzed_at: null, analyzeAt: null });
+}
+
+// 조회 시점에 분석 진행 흉내(작업자 대신)
+function settle(r) {
+  if (r.type === 'long' && r.status === 'pending' && r.analyzeAt && Date.now() >= r.analyzeAt) {
+    r.attempts += 1;
+    if (failNextAnalysis) {
+      failNextAnalysis = false;
+      Object.assign(r, { status: 'failed', error_code: 'mock_failure', analyzeAt: null });
+    } else {
+      const scores = emptyScores();
+      for (const [re, axis, v] of KEYWORDS) if (re.test(r.body || '')) scores[axis] = v;
+      const found = AXES.some((a) => scores[a] !== null);
+      Object.assign(r, { scores, status: found ? 'succeeded' : 'no_flavor', analyzed_at: new Date().toISOString(), analyzeAt: null });
+    }
+  }
+  return r;
+}
+
+const reviewOut = (r) => {
+  settle(r);
+  return {
+    id: r.id, product_id: r.product_id, type: r.type, body: r.body, scores: { ...r.scores },
+    analysis: { status: r.status, attempts: r.attempts, error_code: r.error_code, analyzed_at: r.analyzed_at },
+    author: { nickname: users.get(r.user_id)?.nickname ?? '' }, product: null, created_at: r.created_at, updated_at: r.updated_at,
+  };
+};
+
+// [method, 경로 정규식, handler(body, req, params)] — 고정 경로(routes)에 없을 때 순서대로 맞춘다
+const patternRoutes = [
+  ['POST', /^\/v1\/products\/([^/]+)\/reviews$/, (b, req, [pid]) => {
+    const u = currentUser(req); reviewable(pid);
+    const key = `${u.id}|${pid}`;
+    if (reviews.has(key)) fail(409, 'review_already_exists');
+    const p = parseReview(b);
+    const r = { id: randomUUID(), user_id: u.id, product_id: pid, created_at: new Date().toISOString() };
+    applyReview(r, p); reviews.set(key, r);
+    return { status: 201, body: reviewOut(r) };
+  }],
+  ['GET', /^\/v1\/products\/([^/]+)\/reviews\/me$/, (_b, req, [pid]) => {
+    const u = currentUser(req);
+    const r = reviews.get(`${u.id}|${pid}`);
+    if (!r) fail(404, 'review_not_found');
+    return { status: 200, body: reviewOut(r) };
+  }],
+  ['PUT', /^\/v1\/products\/([^/]+)\/reviews\/me$/, (b, req, [pid]) => {
+    const u = currentUser(req); reviewable(pid);
+    const r = reviews.get(`${u.id}|${pid}`);
+    if (!r) fail(404, 'review_not_found');
+    applyReview(r, parseReview(b));
+    return { status: 200, body: reviewOut(r) };
+  }],
+  ['DELETE', /^\/v1\/products\/([^/]+)\/reviews\/me$/, (_b, req, [pid]) => {
+    const u = currentUser(req);
+    if (!reviews.delete(`${u.id}|${pid}`)) fail(404, 'review_not_found');
+    return { status: 204, body: null };
+  }],
+  ['POST', /^\/v1\/products\/([^/]+)\/reviews\/me\/analysis\/retry$/, (_b, req, [pid]) => {
+    const u = currentUser(req); reviewable(pid);
+    const r = reviews.get(`${u.id}|${pid}`);
+    if (!r) fail(404, 'review_not_found');
+    settle(r);
+    if (r.type !== 'long' || r.status !== 'failed') fail(409, 'analysis_not_retryable');
+    Object.assign(r, { status: 'pending', attempts: 0, error_code: null, analyzeAt: Date.now() + ANALYSIS_MS });
+    return { status: 202, body: reviewOut(r) };
+  }],
+];
+
 // ── HTTP ──────────────────────────────────────────────────────────────────
 const MESSAGES = { not_found: 'Not found', method_not_allowed: 'Method not allowed', internal_server_error: 'Internal server error' };
 const server = http.createServer(async (req, res) => {
   const cors = {
     'Access-Control-Allow-Origin': WEB_ORIGIN,
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS', // 리뷰 수정·삭제(PUT/DELETE) 포함
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     Vary: 'Origin',
   };
   const send = (status, body) => {
+    if (body === null) { res.writeHead(status, cors); return res.end(); } // 204 No Content
     res.writeHead(status, { ...cors, 'Content-Type': 'application/json' });
     res.end(JSON.stringify(body));
   };
   if (req.method === 'OPTIONS') { res.writeHead(204, cors); return res.end(); }
 
   const path = new URL(req.url, 'http://x').pathname;
-  const route = routes[`${req.method} ${path}`];
+  let route = routes[`${req.method} ${path}`];
+  if (!route) {
+    for (const [m, re, h] of patternRoutes) {
+      const hit = m === req.method && re.exec(path);
+      if (hit) { const params = hit.slice(1).map(decodeURIComponent); route = (b, r) => h(b, r, params); break; }
+    }
+  }
   let status = 200;
   try {
     if (!route) {
-      const pathExists = Object.keys(routes).some((k) => k.endsWith(` ${path}`));
+      const pathExists = Object.keys(routes).some((k) => k.endsWith(` ${path}`)) || patternRoutes.some(([, re]) => re.test(path));
       fail(pathExists ? 405 : 404, pathExists ? 'method_not_allowed' : 'not_found');
     }
     let body = null;
-    if (req.method === 'POST') {
+    if (req.method === 'POST' || req.method === 'PUT') {
       let raw = '';
       for await (const chunk of req) raw += chunk;
       try { body = raw ? JSON.parse(raw) : {}; } catch { fail(422, 'validation_error', [{ location: ['body'], type: 'json_invalid' }]); }

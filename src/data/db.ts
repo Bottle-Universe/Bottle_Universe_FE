@@ -15,6 +15,10 @@ export interface Profile {
 
 const PROFILE_KEY = 'bu:profile';
 const tastedKey = (accountId: string) => `bu:tasted:${accountId}`;
+const recoFbKey = (accountId: string) => `bu:recofb:${accountId}`;
+
+// 추천 카드 피드백 — 바틀 id → like | dislike. dislike 는 다음 추천부터 제외된다(analytics/reco.ts hidden).
+export type RecoFeedback = Record<string, 'like' | 'dislike'>;
 
 // 계정 식별자 — 소셜 계정은 UUID(sub) 우선(이메일이 없거나 바뀌어도 기록이 안정적),
 // 그다음 이메일, 이름, 고스트는 'ghost'.
@@ -56,5 +60,20 @@ export const db = {
     if (!cur.some((r) => r.id === rec.id)) cur.push(rec);
     await this.setTasted(id, cur);
     return cur;
+  },
+
+  // 추천 피드백 (계정별, 기기에만 저장 — 서버 전송 없음)
+  async getRecoFeedback(id: string): Promise<RecoFeedback> {
+    try {
+      const raw = await storage.getItem(recoFbKey(id));
+      const o = raw ? JSON.parse(raw) : {};
+      if (!o || typeof o !== 'object' || Array.isArray(o)) return {};
+      const out: RecoFeedback = {};
+      for (const [k, v] of Object.entries(o)) if (v === 'like' || v === 'dislike') out[k] = v;
+      return out;
+    } catch { return {}; }
+  },
+  async setRecoFeedback(id: string, fb: RecoFeedback): Promise<void> {
+    try { await storage.setItem(recoFbKey(id), JSON.stringify(fb)); } catch { /* noop */ }
   },
 };

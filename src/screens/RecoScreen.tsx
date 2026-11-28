@@ -1,11 +1,14 @@
 // RecoScreen (U2) — 추천. "다음에 뭘 마실까"에 근거 있는 답. 취향 계열 매칭 + 교차 탐험.
 // 노출·탭·좋아요/별로는 reco 이벤트로 계측(관리자 콘솔 추천 성과로 이어짐). 시세·가치 문구 없음.
+// Like / Not for me 는 계정별로 기기에 저장 — Not for me 바틀은 다음에 이 화면을 열 때부터 추천에서 빠진다.
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { BU } from '../data/bottles';
 import { recommend, RecoItem } from '../analytics/reco';
 import { track } from '../analytics/events';
 import { useBU } from '../state/store';
+import { db, accountId } from '../data/db';
+import type { RecoFeedback } from '../data/db';
 import { C, ink, radius } from '../theme/tokens';
 import { Btn, NewsRule, Overline, T, Tag } from '../components/ui';
 
@@ -29,7 +32,10 @@ function RecoCard({ item, fb, onOpen, onVote }: { item: RecoItem; fb?: 'like' | 
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: item.sw }} />
         <T style={{ fontSize: 10.5, color: ink(55), flex: 1 }} numberOfLines={1}>{item.subKo}</T>
-        <Tag kind={item.cross ? 'accent2' : 'accent'}>{item.cross ? 'Explore' : 'Your taste'}</Tag>
+        {/* starter = 시음 0개일 때의 대표 시드라 "내 취향" 근거가 없다 */}
+        <Tag kind={item.kind === 'explore' ? 'accent2' : item.kind === 'starter' ? 'neutral' : 'accent'}>
+          {item.kind === 'explore' ? 'Explore' : item.kind === 'starter' ? 'Starter' : 'Your taste'}
+        </Tag>
       </View>
       <T sb style={{ fontSize: 16, marginTop: 6 }}>{item.ko}</T>
       <T style={{ fontSize: 11, color: ink(70), marginTop: 3 }}>{item.notes}</T>
@@ -46,16 +52,41 @@ function RecoCard({ item, fb, onOpen, onVote }: { item: RecoItem; fb?: 'like' | 
 
 export default function RecoScreen() {
   const { st, set } = useBU();
-  const { today, explore } = useMemo(() => recommend(BU.tastedList()), [st.dataVersion]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [fb, setFb] = useState<Record<string, 'like' | 'dislike'>>({});
-
-  // 노출 계측 — 표시된 추천 1회
+  const acct = accountId(st.profile);
+  const [fb, setFb] = useState<RecoFeedback>({});
+  // 이 화면을 열 때의 "Not for me" 목록 — 화면 안에서 누른 건 카드에 표시만 하고 다음에 열 때부터 제외(카드가 갑자기 사라지지 않게)
+  const [hidden, setHidden] = useState<ReadonlySet<string> | null>(null);
   useEffect(() => {
+    let alive = true;
+    db.getRecoFeedback(acct).then((saved) => {
+      if (!alive) return;
+      setFb(saved);
+      setHidden(new Set(Object.keys(saved).filter((id) => saved[id] === 'dislike')));
+    });
+    return () => { alive = false; };
+  }, [acct]);
+  const { today, explore } = useMemo(
+    () => (hidden ? recommend(BU.tastedList(), { hidden }) : { today: [], explore: [] }),
+    [st.dataVersion, hidden], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+
+  // 노출 계측 — 저장된 피드백을 불러와 목록이 확정된 뒤 1회
+  useEffect(() => {
+    if (!hidden) return;
     [...today, ...explore].forEach((it) => track('reco', { kind: 'impression', id: it.id, cl: it.cl }));
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [hidden]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const open = (it: RecoItem) => { track('reco', { kind: 'tap', id: it.id, cl: it.cl }); set({ detailId: it.id, page: 'detail', backTo: null }); };
-  const vote = (it: RecoItem, v: 'like' | 'dislike') => { setFb((f) => ({ ...f, [it.id]: v })); track('reco', { kind: v, id: it.id, cl: it.cl }); };
+  // 같은 버튼을 다시 누르면 취소. 바뀔 때마다 계정별로 저장
+  const vote = (it: RecoItem, v: 'like' | 'dislike') => {
+    setFb((f) => {
+      const next = { ...f };
+      if (next[it.id] === v) delete next[it.id]; else next[it.id] = v;
+      db.setRecoFeedback(acct, next);
+      return next;
+    });
+    track('reco', { kind: v, id: it.id, cl: it.cl });
+  };
 
   const tasted = BU.tastedList().length;
 
@@ -84,7 +115,7 @@ export default function RecoScreen() {
         )}
 
         <T style={{ fontSize: 9.5, color: ink(40), marginTop: 22, lineHeight: 15 }}>
-          Recommendations by content similarity · likes/dislikes only improve recommendations (no personal identification).
+          Recommendations by flavor family · “Not for me” removes a bottle from your future picks · feedback is saved on this device only.
         </T>
       </ScrollView>
     </View>

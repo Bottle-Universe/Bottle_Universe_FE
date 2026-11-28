@@ -1,6 +1,7 @@
 // taste.ts — U1 취향 리포트 집계. 시음 레코드에서 취향 프로필(6축 레이더·믹스·변화·근거) 산출.
 // 6축은 계열(cluster) → 근사 매핑으로 유도. 실 per-bottle 레이더 데이터셋이 오면 record.radar를 우선 사용.
-import { BU, TastedRecord, Cat } from '../data/bottles';
+import { BU } from '../data/bottles';
+import type { TastedRecord, Cat } from '../data/bottles';
 
 // 향미 계열 → 6축 [과일, 꽃, 오크, 스파이스, 스모크, 단맛] 0~5 (근사)
 const CL_RADAR: Record<string, number[]> = {
@@ -22,6 +23,18 @@ export interface TasteProfile {
   catMix: MixItem[]; clMix: MixItem[];
   change: string | null;
   evidence: TastedRecord[];
+}
+
+// 개수가 가장 많은 항목의 표시 문구. 동점이면 한쪽만 고르지 않고 동점임을 드러낸다.
+//   1위 단독: "Sherry cask" · 동점 2개: "Sherry cask & Peat · Smoky" · 3개 이상: "Sherry cask +3 tied"
+// withCount=true 면 " · N bottles" 를 붙인다(Top category 표기).
+export function topLabel(cnt: Record<string, number>, label: (key: string) => string, withCount = false): string {
+  const entries = Object.entries(cnt).filter(([, n]) => n > 0);
+  if (!entries.length) return '—';
+  const max = Math.max(...entries.map(([, n]) => n));
+  const tied = entries.filter(([, n]) => n === max).map(([k]) => label(k));
+  const head = tied.length === 1 ? tied[0] : tied.length === 2 ? `${tied[0]} & ${tied[1]}` : `${tied[0]} +${tied.length - 1} tied`;
+  return withCount ? `${head} · ${max} ${max === 1 ? 'bottle' : 'bottles'}${tied.length > 1 ? ' each' : ''}` : head;
 }
 
 function radarOf(r: TastedRecord): number[] | null {
@@ -47,8 +60,6 @@ export function tasteProfile(records: TastedRecord[]): TasteProfile {
   const clMix: MixItem[] = Object.entries(clCnt).sort((a, b) => b[1] - a[1]).slice(0, 6)
     .map(([cl, count]) => ({ key: cl, label: (BU.clusters[cl] && BU.clusters[cl].ko) || cl, count, color: '#d6006c' }));
 
-  const topCat = Object.entries(catCnt).sort((a, b) => b[1] - a[1])[0];
-  const topCl = Object.entries(clCnt).sort((a, b) => b[1] - a[1])[0];
   const withAbv = records.filter((r) => r.abv != null);
   const avgAbv = withAbv.length ? (withAbv.reduce((s, r) => s + (r.abv as number), 0) / withAbv.length).toFixed(1) + '%' : '—';
 
@@ -66,8 +77,8 @@ export function tasteProfile(records: TastedRecord[]): TasteProfile {
   }
 
   const evidence = records.filter((r) => r.at).sort((a, b) => (b.at as number) - (a.at as number)).slice(0, 5);
-  const topCatKo = topCat ? CAT_KO[topCat[0]] + ' · ' + topCat[1] + ' bottles' : '—';
-  const topClKo = topCl && BU.clusters[topCl[0]] ? BU.clusters[topCl[0]].ko : '—';
+  const topCatKo = topLabel(catCnt, (c) => CAT_KO[c] || c, true);
+  const topClKo = topLabel(clCnt, (cl) => (BU.clusters[cl] && BU.clusters[cl].ko) || cl);
 
   return { count, radar, topCatKo, topClKo, avgAbv, countries: isoSet.size, catMix, clMix, change, evidence };
 }

@@ -48,7 +48,8 @@
     "web": "expo start --web",
     "mock:auth": "node scripts/mock-auth-server.mjs",
     "test:auth": "node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tests/auth/register.mjs --test tests/auth/*.test.mjs",
-    "test:reviews": "node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tests/auth/register.mjs --test tests/reviews/*.test.mjs"
+    "test:reviews": "node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tests/auth/register.mjs --test tests/reviews/*.test.mjs",
+    "test:analytics": "node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tests/auth/register.mjs --test tests/analytics/*.test.mjs"
   },
   "private": true
 }
