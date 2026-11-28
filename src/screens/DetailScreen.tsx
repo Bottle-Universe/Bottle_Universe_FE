@@ -8,6 +8,7 @@ import { useBU, isDrunk } from '../state/store';
 import { C, font, ink } from '../theme/tokens';
 import { T, Tag, Btn, CloseBar, FormNotice } from '../components/ui';
 import ReviewSheet from './ReviewSheet';
+import ProductReviews from './ProductReviews';
 import { useMyReview } from '../reviews/useMyReview';
 import { Review, ReviewError, reviewApi, reviewErrorMessage } from '../reviews/api';
 import { AXIS_INFO, FLAVOR_AXES, ratedCount } from '../reviews/axes';
@@ -285,6 +286,15 @@ export default function DetailScreen() {
               onSignIn={() => set({ page: null, tab: 'acct' })}
             />
           </View>
+        )}
+
+        {/* 다른 사용자 리뷰 — 서버 상품만(아니면 섹션 숨김). 미시음 바틀은 이름이 가려져 있으므로 숨김 */}
+        {!masked && (
+          <ProductReviews
+            productId={d.id}
+            myReviewId={my.review?.id ?? null}
+            refreshKey={my.review ? `${my.review.id}:${my.review.updatedAt ?? ''}` : 'none'}
+          />
         )}
 
         {/* 하단 액션 — 시음: 지구본에서 원산지 위치 보기 / 미시음: 스캐너로 등록 유도 */}

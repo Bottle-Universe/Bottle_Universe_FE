@@ -30,7 +30,12 @@ export interface Review {
   body: string | null; // long 전용
   analysis: { status: AnalysisStatus; attempts: number; errorCode: string | null };
   updatedAt: number | null;
+  createdAt?: number | null;
+  author?: string | null; // 작성자 닉네임(목록 응답)
+  product?: { id: string; name: string; category: string; isActive: boolean } | null; // 내 리뷰 목록 응답
 }
+
+export interface ReviewPage { items: Review[]; nextCursor: string | null }
 
 export type ReviewInput = { type: 'short'; scores: FlavorScores } | { type: 'long'; body: string };
 
@@ -82,13 +87,26 @@ interface RawReview {
   scores?: Record<string, unknown> | null; body?: string | null;
   analysis?: { status?: string; attempts?: number; error_code?: string | null } | null;
   updated_at?: string | null;
+  created_at?: string | null;
+  author?: { nickname?: string | null } | null;
+  product?: { id?: string | number; name?: string; category?: string; is_active?: boolean } | null;
 }
 
 function toReview(r: RawReview, productId: string): Review {
   const raw = r.analysis?.status as AnalysisStatus | undefined;
   const status: AnalysisStatus = raw && ANALYSIS_STATUSES.includes(raw) ? raw : r.type === 'long' ? 'pending' : 'not_required';
   const t = r.updated_at ? Date.parse(r.updated_at) : NaN;
+  const c = r.created_at ? Date.parse(r.created_at) : NaN;
+  const extra: Partial<Review> = {};
+  if (r.created_at !== undefined) extra.createdAt = isFinite(c) ? c : null;
+  if (r.author !== undefined) extra.author = r.author?.nickname ?? null;
+  if (r.product !== undefined) {
+    extra.product = r.product && r.product.id != null
+      ? { id: String(r.product.id), name: String(r.product.name ?? ''), category: String(r.product.category ?? ''), isActive: r.product.is_active !== false }
+      : null;
+  }
   return {
+    ...extra,
     id: String(r.id),
     productId: r.product_id != null ? String(r.product_id) : productId,
     type: r.type === 'long' ? 'long' : 'short',
@@ -185,4 +203,45 @@ export const reviewApi = {
     if (ok(r)) return toReview(r.data as RawReview, productId);
     fail(r);
   },
+
+  // 상품의 리뷰 목록(모든 사용자) — 로그인 없이도 된다. GET /v1/products/{id}/reviews?limit&cursor
+  async listForProduct(productId: string, cursor: string | null = null, limit = 10): Promise<ReviewPage> {
+    const r = await sendOptional(`${reviewsPath(productId)}?limit=${limit}` + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''));
+    if (ok(r)) return toPage(r.data, productId);
+    fail(r);
+  },
+
+  // 내가 쓴 리뷰 전체 — GET /v1/users/me/reviews?limit&cursor (로그인 필요)
+  async listMine(cursor: string | null = null, limit = 20): Promise<ReviewPage> {
+    const r = await send('GET', '/v1/users/me/reviews' + `?limit=${limit}` + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''));
+    if (ok(r)) return toPage(r.data, '');
+    fail(r);
+  },
 };
+
+function toPage(data: unknown, productId: string): ReviewPage {
+  const d = data as { items?: RawReview[]; next_cursor?: string | null } | null;
+  return {
+    items: (d?.items || []).filter((x) => x && x.id != null).map((x) => toReview(x, productId)),
+    nextCursor: d?.next_cursor || null,
+  };
+}
+
+// 로그인 선택 요청 — 세션이 있으면 토큰을 붙이고(authorizedFetch), 없으면 그냥 보낸다
+async function sendOptional(path: string): Promise<Resp> {
+  if (getSession()) return send('GET', path);
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+  let res: Response;
+  try {
+    res = await fetch(AUTH_API_URL + path, { method: 'GET', signal: ctrl.signal });
+  } catch (e) {
+    throw new ReviewError('network_error', (e as Error)?.message);
+  } finally {
+    clearTimeout(timer);
+  }
+  const text = await res.text().catch(() => '');
+  let data: unknown = null;
+  try { data = text ? JSON.parse(text) : null; } catch { data = null; }
+  return { status: res.status, data, code: errCode(data) };
+}
