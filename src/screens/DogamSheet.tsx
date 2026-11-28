@@ -1,7 +1,7 @@
 // 도감 시트 — 지구본에서 국가를 탭하면 뜨는 팝업. 그 나라 바틀을 열람(읽기 전용).
 // 미시음은 ???로 마스킹(카테고리·도수·지역만 힌트), 시음한 것은 공개. 등록은 라벨 스캔으로만 이뤄진다.
 // 데이터는 서버 기준(data/atlas.ts): 이름순 50개씩 + 주종 필터, 검색은 서버 /lookup. 서버에 못 닿으면 앱에 든 데이터(오프라인 대비).
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Easing, FlatList, Pressable, TextInput, View } from 'react-native';
 import { BU, Cat } from '../data/bottles';
 import { bus, CountryInfo } from '../lib/events';
@@ -108,7 +108,18 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
   const cats = atlasIndex().countries[iso]?.cats || {};
   const catList = CAT_ORDER.filter((c) => (cats[c] || 0) > 0);
   const searchMode = !!dq;
-  const rows = searchMode ? (found?.rows ?? []) : (list ? (list.source === 'local' ? list.rows.slice(0, RENDER_CAP) : list.rows) : []);
+  // 내가 시음한 이 나라 바틀 — 목록 맨 위에(최근 시음 순). 서버 목록은 이름순 50개씩이라 시음한 바틀이 아직 안 불러온
+  // 페이지에 있을 수 있으므로, 목록에서 찾지 않고 시음 기록에서 바로 꺼내 붙이고 아래 목록에서는 뺀다.
+  const tastedRows = useMemo<DogamBottle[]>(() => BU.tastedList()
+    .filter((r) => r.iso === iso && (!cat || r.cat === cat))
+    .sort((a, b) => (b.at || 0) - (a.at || 0))
+    .map((r) => ({ id: r.id, n: r.n, cat: r.cat, cl: r.cl, abv: r.abv, rg: r.rg ?? null, sub: r.sub ?? null, desc: r.desc ?? null, src: r.src ?? null })),
+  [iso, cat, st.dataVersion]); // eslint-disable-line react-hooks/exhaustive-deps
+  const baseRows = searchMode ? (found?.rows ?? []) : (list ? (list.source === 'local' ? list.rows.slice(0, RENDER_CAP) : list.rows) : []);
+  const rows = searchMode
+    // 검색 결과는 그대로 두되 시음한 것을 앞으로(같은 그룹 안에서는 원래 순서 유지)
+    ? [...baseRows.filter((b) => isDrunk(b.id)), ...baseRows.filter((b) => !isDrunk(b.id))]
+    : [...tastedRows, ...baseRows.filter((b) => !tastedRows.some((t) => t.id === b.id))];
   const pct = total ? Math.round((country.drunk / total) * 100) : 0;
   const offline = (searchMode ? found?.source : list?.source) === 'local';
 
@@ -220,7 +231,7 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
         />
       </View>
 
-      {!searchMode && (!list || (list.loading && !list.rows.length)) ? (
+      {!searchMode && !tastedRows.length && (!list || (list.loading && !list.rows.length)) ? (
         <View style={{ paddingVertical: 30, alignItems: 'center' }}>
           <ActivityIndicator color={C.accent} />
           <T style={{ fontSize: 11, color: ink(55), marginTop: 8 }}>Loading atlas…</T>
