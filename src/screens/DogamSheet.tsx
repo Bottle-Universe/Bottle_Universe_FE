@@ -6,7 +6,7 @@ import { ActivityIndicator, Animated, Easing, FlatList, Pressable, TextInput, Vi
 import { BU, Cat } from '../data/bottles';
 import { bus, CountryInfo } from '../lib/events';
 import { DogamBottle, regionEn } from '../data/dogam';
-import { AtlasSource, atlasIndex, atlasTotal, countryPage, searchCountry } from '../data/atlas';
+import { AtlasSource, atlasIndex, atlasTotal, cachedCountryList, loadCountryList, searchCountryCached } from '../data/atlas';
 import { isDrunk, useBU } from '../state/store';
 import { isFavorite } from '../collection/favorites';
 import { C, GINK, font, ink, paper, shadow } from '../theme/tokens';
@@ -74,35 +74,34 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
   const seq = useRef(0);
   const sseq = useRef(0);
 
-  // 목록 한 페이지 — from=null 이면 처음부터(교체), 아니면 이어 붙이기
-  const loadPage = useCallback((from: string | null, c: Cat | null) => {
+  // 목록 — (국가, 주종)별로 기억해 둔 것이 있으면 요청 없이 바로 보여 주고, 없을 때만 서버에 묻는다(data/atlas.ts 캐시).
+  // more=true 는 "더 보기"(다음 페이지를 이어 붙임). 응답이 왔을 때 화면이 다른 주종이면 화면은 그대로 두되 캐시에는 남는다.
+  const loadPage = useCallback((c: Cat | null, more: boolean) => {
     const mySeq = ++seq.current;
-    setList((s) => (from && s ? { ...s, loading: true, failed: false } : { source: 'server', rows: [], cursor: null, total: 0, loading: true, failed: false }));
-    countryPage(iso, { cursor: from, cat: c })
-      .then((p) => {
-        if (mySeq !== seq.current) return;
-        setList((s) => ({
-          source: p.source,
-          rows: from && s ? s.rows.concat(p.rows.filter((r) => !s.rows.some((x) => x.id === r.id))) : p.rows,
-          cursor: p.cursor, total: p.total, loading: false, failed: false,
-        }));
-      })
+    if (!more) {
+      const cached = cachedCountryList(iso, c);
+      if (cached) { setList({ ...cached, loading: false, failed: false }); return; }
+    }
+    setList((s) => (more && s ? { ...s, loading: true, failed: false } : { source: 'server', rows: [], cursor: null, total: 0, loading: true, failed: false }));
+    loadCountryList(iso, c, more)
+      .then((l) => { if (mySeq === seq.current) setList({ ...l, loading: false, failed: false }); })
       .catch(() => { if (mySeq === seq.current) setList((s) => (s ? { ...s, loading: false, failed: true } : s)); });
   }, [iso]);
 
   useEffect(() => { setCat(null); setQ(''); setDq(''); setFound(null); }, [iso]);
-  useEffect(() => { loadPage(null, cat); }, [loadPage, cat]);
+  useEffect(() => { loadPage(cat, false); }, [loadPage, cat]);
 
   useEffect(() => { const t = setTimeout(() => setDq(q.trim()), 350); return () => clearTimeout(t); }, [q]);
+  // 검색 — 검색어가 바뀔 때만 부른다(결과는 국가·검색어별로 기억). 주종 필터는 아래 rows 에서 걸러, 주종을 바꿔도 다시 검색하지 않는다.
   useEffect(() => {
     if (!dq) { setFound(null); setSearching(false); return; }
     const mySeq = ++sseq.current;
     setSearching(true);
-    searchCountry(iso, dq, regionEn)
-      .then((r) => { if (mySeq === sseq.current) setFound({ q: dq, source: r.source, rows: cat ? r.rows.filter((b) => b.cat === cat) : r.rows }); })
+    searchCountryCached(iso, dq, regionEn)
+      .then((r) => { if (mySeq === sseq.current) setFound({ q: dq, source: r.source, rows: r.rows }); })
       .catch(() => { if (mySeq === sseq.current) setFound({ q: dq, source: 'local', rows: [] }); })
       .finally(() => { if (mySeq === sseq.current) setSearching(false); });
-  }, [iso, dq, cat]);
+  }, [iso, dq]);
 
   const total = atlasTotal(iso);
   const cats = atlasIndex().countries[iso]?.cats || {};
@@ -115,7 +114,7 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
     .sort((a, b) => (b.at || 0) - (a.at || 0))
     .map((r) => ({ id: r.id, n: r.n, cat: r.cat, cl: r.cl, abv: r.abv, rg: r.rg ?? null, sub: r.sub ?? null, desc: r.desc ?? null, src: r.src ?? null })),
   [iso, cat, st.dataVersion]); // eslint-disable-line react-hooks/exhaustive-deps
-  const baseRows = searchMode ? (found?.rows ?? []) : (list ? (list.source === 'local' ? list.rows.slice(0, RENDER_CAP) : list.rows) : []);
+  const baseRows = searchMode ? (found?.rows ?? []).filter((b) => !cat || b.cat === cat) : (list ? (list.source === 'local' ? list.rows.slice(0, RENDER_CAP) : list.rows) : []);
   const rows = searchMode
     // 검색 결과는 그대로 두되 시음한 것을 앞으로(같은 그룹 안에서는 원래 순서 유지)
     ? [...baseRows.filter((b) => isDrunk(b.id)), ...baseRows.filter((b) => !isDrunk(b.id))]
@@ -162,13 +161,13 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
     if (list.source === 'server') {
       if (list.failed) {
         return (
-          <Pressable onPress={() => loadPage(list.cursor, cat)} hitSlop={6} style={{ paddingVertical: 10, alignItems: 'center' }}>
+          <Pressable onPress={() => loadPage(cat, true)} hitSlop={6} style={{ paddingVertical: 10, alignItems: 'center' }}>
             <T sb style={{ fontSize: 11.5, color: C.accent2_700 }}>Couldn’t load more — tap to retry</T>
           </Pressable>
         );
       }
       return list.cursor ? (
-        <Pressable onPress={() => loadPage(list.cursor, cat)} hitSlop={6} style={{ paddingVertical: 10, alignItems: 'center' }}>
+        <Pressable onPress={() => loadPage(cat, true)} hitSlop={6} style={{ paddingVertical: 10, alignItems: 'center' }}>
           <T sb style={{ fontSize: 11.5, color: C.accent700 }}>
             {`Load more · ${list.rows.length.toLocaleString('en-US')} / ${list.total.toLocaleString('en-US')}`}
           </T>
