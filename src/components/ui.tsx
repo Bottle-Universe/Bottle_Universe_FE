@@ -120,6 +120,16 @@ export function Btn({
   );
 }
 
+// 서브 화면(상세·추천·리포트·인사이트) 상단 "← Close" 바 — 스크롤 영역 밖에 두어 맨 위에 고정.
+// 배경을 칠해 아래로 스크롤되는 내용이 바 뒤로 가려지게 한다. 아래 ScrollView 는 paddingTop 0 으로 붙인다.
+export function CloseBar({ onPress }: { onPress: () => void }) {
+  return (
+    <View style={{ paddingTop: 58, paddingHorizontal: 22, paddingBottom: 4, backgroundColor: C.bg, zIndex: 2 }}>
+      <Btn kind="ghost" label="← Close" onPress={onPress} style={{ alignSelf: 'flex-start', marginLeft: -5 }} />
+    </View>
+  );
+}
+
 // CMYK 판 어긋남 숫자 — 시안/마젠타/옐로 복제 레이어 1px 오프셋 + 잉크 본판
 export function CmykNumber({ value, size = 26 }: { value: string | number; size?: number }) {
   const s: TextStyle = { fontFamily: font.semibold, fontSize: size, lineHeight: size * 1.15 };

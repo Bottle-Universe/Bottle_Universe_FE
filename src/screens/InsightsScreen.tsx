@@ -7,7 +7,7 @@ import { readEvents, seedSampleEvents, clearEvents, AnalyticsEvent } from '../an
 import { computeInsights, Insights, MixItem, FunnelStep } from '../analytics/insights';
 import { useBU } from '../state/store';
 import { C, ink, radius } from '../theme/tokens';
-import { Btn, NewsRule, Overline, T } from '../components/ui';
+import { Btn, CloseBar, NewsRule, Overline, T } from '../components/ui';
 
 const pctS = (x: number) => Math.round(x * 100) + '%';
 
@@ -122,8 +122,8 @@ export default function InsightsScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingTop: 58, paddingHorizontal: 22, paddingBottom: 48 }} showsVerticalScrollIndicator={false}>
-        <Btn kind="ghost" label="← Close" onPress={() => set({ page: null })} style={{ alignSelf: 'flex-start', marginLeft: -5 }} />
+      <CloseBar onPress={() => set({ page: null })} />
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingTop: 0, paddingHorizontal: 22, paddingBottom: 48 }} showsVerticalScrollIndicator={false}>
         <Overline>Bottle Universe · Admin console</Overline>
         <T sb style={{ fontSize: 24, letterSpacing: -0.4, marginTop: 4, marginBottom: 3 }}>Insights console</T>
         <T style={{ fontSize: 11, color: ink(55), lineHeight: 16 }}>

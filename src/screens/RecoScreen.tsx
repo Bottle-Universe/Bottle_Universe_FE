@@ -10,7 +10,7 @@ import { useBU } from '../state/store';
 import { db, accountId } from '../data/db';
 import type { RecoFeedback } from '../data/db';
 import { C, ink, radius } from '../theme/tokens';
-import { Btn, NewsRule, Overline, T, Tag } from '../components/ui';
+import { Btn, CloseBar, NewsRule, Overline, T, Tag } from '../components/ui';
 
 function Vote({ label, on, onColor, onPress }: { label: string; on: boolean; onColor: string; onPress: () => void }) {
   return (
@@ -92,8 +92,8 @@ export default function RecoScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingTop: 58, paddingHorizontal: 22, paddingBottom: 48 }} showsVerticalScrollIndicator={false}>
-        <Btn kind="ghost" label="← Close" onPress={() => set({ page: null })} style={{ alignSelf: 'flex-start', marginLeft: -5 }} />
+      <CloseBar onPress={() => set({ page: null })} />
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingTop: 0, paddingHorizontal: 22, paddingBottom: 48 }} showsVerticalScrollIndicator={false}>
         <Overline>Bottle Universe · My taste</Overline>
         <T sb style={{ fontSize: 24, letterSpacing: -0.4, marginTop: 4, marginBottom: 3 }}>Recommendations</T>
         <T style={{ fontSize: 11, color: ink(55), lineHeight: 16 }}>

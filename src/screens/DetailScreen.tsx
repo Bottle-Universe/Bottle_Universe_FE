@@ -6,7 +6,7 @@ import { BU, Bottle } from '../data/bottles';
 import { countryEn, regionEn } from '../data/dogam';
 import { useBU, isDrunk } from '../state/store';
 import { C, font, ink } from '../theme/tokens';
-import { T, Tag, Btn, FormNotice } from '../components/ui';
+import { T, Tag, Btn, CloseBar, FormNotice } from '../components/ui';
 import ReviewSheet from './ReviewSheet';
 import { useMyReview } from '../reviews/useMyReview';
 import { Review, ReviewError, reviewApi, reviewErrorMessage } from '../reviews/api';
@@ -88,8 +88,8 @@ export default function DetailScreen() {
 
   if (!d) {
     return (
-      <View style={{ flex: 1, backgroundColor: C.bg, paddingTop: 58, paddingHorizontal: 22 }}>
-        <Btn kind="ghost" label="← Close" onPress={close} style={{ alignSelf: 'flex-start', marginLeft: -5 }} />
+      <View style={{ flex: 1, backgroundColor: C.bg }}>
+        <CloseBar onPress={close} />
       </View>
     );
   }
@@ -108,13 +108,13 @@ export default function DetailScreen() {
         transform: [{ translateY: rise.interpolate({ inputRange: [0, 1], outputRange: [16, 0] }) }],
       }}
     >
+      <CloseBar onPress={close} />
       <ScrollView
         ref={scrollRef}
         style={{ flex: 1 }}
-        contentContainerStyle={{ paddingTop: 58, paddingHorizontal: 22, paddingBottom: 46 }}
+        contentContainerStyle={{ paddingTop: 0, paddingHorizontal: 22, paddingBottom: 46 }}
         showsVerticalScrollIndicator={false}
       >
-        <Btn kind="ghost" label="← Close" onPress={close} style={{ alignSelf: 'flex-start', marginLeft: -5 }} />
 
         {/* 스와치 + 서브 + 시음 상태 */}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14 }}>
