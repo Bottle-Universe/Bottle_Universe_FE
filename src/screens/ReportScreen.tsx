@@ -155,7 +155,7 @@ export default function ReportScreen() {
               {tp.evidence.map((r) => (
                 <Pressable
                   key={r.id}
-                  onPress={() => set({ detailId: r.id, page: 'detail', backTo: null })}
+                  onPress={() => set({ detailId: r.id, page: 'detail', backTo: 'report' })}
                   style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: ink(8) }, pressed && { opacity: 0.55 }]}
                 >
                   <View style={{ width: 9, height: 9, borderRadius: 4.5, backgroundColor: BU.cats[r.cat].color }} />

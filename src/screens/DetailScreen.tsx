@@ -107,7 +107,8 @@ export default function DetailScreen() {
     abv: p.abv, image_url: p.imageUrl, is_active: true,
   });
 
-  const close = () => set({ page: null });
+  // 닫기 — 목록 화면(스캔 기록·내 리뷰·추천·리포트)에서 열었으면 그 화면으로, 아니면 탭 화면으로
+  const close = () => set((s) => ({ page: s.backTo ?? null, backTo: null }));
 
   if (!d) {
     return (

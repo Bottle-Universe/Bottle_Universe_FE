@@ -17,6 +17,10 @@ import * as Linking from 'expo-linking';
 import { Platform } from 'react-native';
 
 export type Tab = 'scan' | 'universe' | 'quests' | 'acct';
+// 상세에서 돌아갈 수 있는 서브 화면
+export type BackPage = 'insights' | 'report' | 'reco' | 'scans' | 'myreviews';
+const BACK_PAGES: BackPage[] = ['insights', 'report', 'reco', 'scans', 'myreviews'];
+export const isBackPage = (p: unknown): p is BackPage => BACK_PAGES.includes(p as BackPage);
 export type UniMode = 'space' | 'globe';
 export type CamErr = 'denied' | 'nocam' | 'busy' | 'unsupported' | null;
 
@@ -38,7 +42,7 @@ export interface BUState {
   focus: string | null; // 카메라 포커스 대상
   detailId: string;
   detailBottle: (DogamBottle & { iso: string }) | null; // 도감 시트에서 탭한 바틀 (미시음 상세 접속용)
-  backTo: null;
+  backTo: BackPage | null; // 상세를 닫으면 돌아갈 서브 화면(목록에서 열었을 때). null 이면 탭 화면으로
   cats: Record<'sake' | 'wine' | 'beer' | 'whisky', boolean>;
   photo: string | null; // 업로드 사진 uri
   camOn: boolean;
@@ -279,8 +283,13 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
 
   // 서버 상품(보관함·스캔 기록)을 상세로 — 시드/시음 기록에 있으면 그대로, 없으면 도감 바틀 형태로 넘긴다
   const openProduct = useCallback((p: collection.ServerProduct) => {
-    if (BU.resolve(p.id)) { set({ detailId: p.id, detailBottle: null, page: 'detail', backTo: null }); return; }
-    set({ detailId: p.id, detailBottle: serverToDogam(p), page: 'detail', backTo: null });
+    // 목록 화면(스캔 기록·내 리뷰 등)에서 열면 그 화면으로 돌아가고, 상세에서 다른 바틀로 넘어가면 원래 돌아갈 곳을 유지
+    set((s) => {
+      const backTo = s.page === 'detail' ? s.backTo : isBackPage(s.page) ? s.page : null;
+      return BU.resolve(p.id)
+        ? { detailId: p.id, detailBottle: null, page: 'detail', backTo }
+        : { detailId: p.id, detailBottle: serverToDogam(p), page: 'detail', backTo };
+    });
   }, [set]);
 
   // 촬영 → 인식(VLM) → 후보 확인 팝업. 3단계 진행 애니메이션과 인식을 병렬로 돌려 최소 시간 뒤 결과.

@@ -76,7 +76,7 @@ export default function RecoScreen() {
     [...today, ...explore].forEach((it) => track('reco', { kind: 'impression', id: it.id, cl: it.cl }));
   }, [hidden]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const open = (it: RecoItem) => { track('reco', { kind: 'tap', id: it.id, cl: it.cl }); set({ detailId: it.id, page: 'detail', backTo: null }); };
+  const open = (it: RecoItem) => { track('reco', { kind: 'tap', id: it.id, cl: it.cl }); set({ detailId: it.id, page: 'detail', backTo: 'reco' }); };
   // 같은 버튼을 다시 누르면 취소. 바뀔 때마다 계정별로 저장
   const vote = (it: RecoItem, v: 'like' | 'dislike') => {
     setFb((f) => {
