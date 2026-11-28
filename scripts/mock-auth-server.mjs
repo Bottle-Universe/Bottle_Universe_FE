@@ -358,6 +358,43 @@ routes['POST /__mock/seed-scans'] = (b) => {
   }
   return { status: 200, body: { scans: userScans(u).length } };
 };
+// 내 리뷰 목록 — 최신 작성순, 상품 정보 포함
+routes['GET /v1/users/me/reviews'] = (_b, req) => {
+  const u = currentUser(req);
+  const all = [...reviews.values()].filter((r) => r.user_id === u.id).sort((a, b) => b.created_at.localeCompare(a.created_at))
+    .map((r) => ({ ...reviewOut(r), product: { id: r.product_id, name: r.product_id, category: '위스키', is_active: !inactiveProducts.has(r.product_id) } }));
+  return { status: 200, body: page(all, new URL(req.url, 'http://x').searchParams) };
+};
+// 취향 리포트 — 마셔 본 상품 중 리뷰 점수가 있는 것의 축별 평균(실서버의 리뷰·AI 평균 흉내). 서버 문구는 한국어.
+routes['GET /v1/users/me/taste-report'] = (_b, req) => {
+  const u = currentUser(req);
+  const tasted = [...userShelf(u)].filter(([, e]) => e.tasted_at).sort((a, b) => b[1].tasted_at.localeCompare(a[1].tasted_at));
+  const sums = {}; const ns = {}; const withFlavor = new Set();
+  for (const r of reviews.values()) {
+    if (!tasted.some(([pid]) => pid === r.product_id)) continue;
+    settle(r);
+    for (const a of AXES) if (r.scores[a] != null) { sums[a] = (sums[a] || 0) + r.scores[a]; ns[a] = (ns[a] || 0) + 1; withFlavor.add(r.product_id); }
+  }
+  const lv = (v) => (v >= 6 ? '높음' : v >= 3 ? '보통' : '낮음');
+  const axes = AXES.map((a) => (ns[a] ? { axis: a, label: a, average: +(sums[a] / ns[a]).toFixed(2), position: sums[a] / ns[a] / 10, level: lv(sums[a] / ns[a]), product_count: ns[a] } : { axis: a, label: a, average: null, position: null, level: null, product_count: 0 }));
+  const top = axes.filter((a) => a.average != null).sort((a, b) => b.average - a.average).slice(0, 3);
+  return { status: 200, body: {
+    tasted_count: tasted.length, flavor_product_count: withFlavor.size, enough_data: withFlavor.size >= 1,
+    axes, top_axes: top, summary_text: '한국어 요약', trend_text: null, earlier_top_axes: [], recent_top_axes: [],
+    categories: tasted.length ? [{ value: '위스키', count: tasted.length }] : [], countries: [], average_abv: null,
+    recent: tasted.slice(0, 5).map(([pid, e]) => ({ product: { ...mockProduct(pid) }, tasted_at: e.tasted_at })),
+  } };
+};
+// 테스트 보조 — 다른 사용자(닉네임, 없으면 만든다)의 리뷰를 넣는다. body 는 실제 작성 API 와 같은 ShortReviewIn | LongReviewIn
+routes['POST /__mock/seed-review'] = (b) => {
+  let u = [...users.values()].find((x) => nickKey(x.nickname) === nickKey(String(b?.nickname || '')));
+  if (!u) { u = { id: randomUUID(), nickname: String(b.nickname), active: true, password: null, email: null, display_name: null, is_email_verified: false }; users.set(u.id, u); }
+  const pid = String(b.product_id);
+  const r = { id: randomUUID(), user_id: u.id, product_id: pid, created_at: b.created_at || new Date().toISOString() };
+  applyReview(r, parseReview(b.review));
+  reviews.set(`${u.id}|${pid}`, r);
+  return { status: 200, body: { id: r.id } };
+};
 routes['GET /__mock/tasted'] = () => ({ status: 200, body: Object.fromEntries([...shelf].map(([uid, m]) => [users.get(uid)?.nickname || uid, [...m].filter(([, e]) => e.tasted_at).map(([k]) => k)])) });
 routes['GET /__mock/shelf'] = () => ({ status: 200, body: Object.fromEntries([...shelf].map(([uid, m]) => [users.get(uid)?.nickname || uid, Object.fromEntries(m)])) });
 routes['GET /__mock/scans'] = () => ({ status: 200, body: Object.fromEntries([...scans].map(([uid, a]) => [users.get(uid)?.nickname || uid, a.map((x) => x.id)])) });
@@ -365,6 +402,12 @@ routes['GET /__mock/scans'] = () => ({ status: 200, body: Object.fromEntries([..
 // [method, 경로 정규식, handler(body, req, params)] — 고정 경로(routes)에 없을 때 순서대로 맞춘다
 const patternRoutes = [
   ['PUT', /^\/v1\/users\/me\/products\/([^/]+)\/tasted$/, (b, req, [pid]) => ({ status: 200, body: putTasted(currentUser(req), pid, b) })],
+  // 상품 리뷰 목록(모든 사용자) — 로그인 선택, 최신 작성순
+  ['GET', /^\/v1\/products\/([^/]+)\/reviews$/, (_b, req, [pid]) => {
+    knownProduct(pid);
+    const all = [...reviews.values()].filter((r) => r.product_id === pid).sort((a, b) => b.created_at.localeCompare(a.created_at)).map(reviewOut);
+    return { status: 200, body: page(all, new URL(req.url, 'http://x').searchParams) };
+  }],
   ['DELETE', /^\/v1\/users\/me\/products\/([^/]+)\/tasted$/, (_b, req, [pid]) => ({ status: 200, body: editShelf(currentUser(req), pid, { tasted_at: null }) })],
   ['PUT', /^\/v1\/users\/me\/products\/([^/]+)\/favorite$/, (_b, req, [pid]) => ({ status: 200, body: editShelf(currentUser(req), pid, { favorite: true }) })],
   ['DELETE', /^\/v1\/users\/me\/products\/([^/]+)\/favorite$/, (_b, req, [pid]) => ({ status: 200, body: editShelf(currentUser(req), pid, { favorite: false }) })],

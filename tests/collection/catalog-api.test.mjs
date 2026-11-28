@@ -1,0 +1,143 @@
+// 상품·향미·추천·취향 리포트·도감 클라이언트(catalog/api.ts) + 리뷰 목록(reviews/api.ts listForProduct·listMine).
+// 응답 픽스처는 실서버(api.bottleuniverse.app v0.2.0) 응답을 줄인 것. 실행: npm run test:collection
+import { test, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { mockFetch, reply, loginBody } from '../auth/helpers.mjs';
+
+const S = await import('../../src/auth/session.ts');
+const K = await import('../../src/catalog/api.ts');
+const { reviewApi, ReviewError } = await import('../../src/reviews/api.ts');
+
+const err = (code) => ({ error: { code, message: 'x' } });
+const PID = 'whisky_wd_0695';
+
+beforeEach(async () => {
+  await S.setSession(loginBody());
+  S.setForcedLogoutHandler(() => {});
+});
+
+test('공개 API 는 비로그인이면 토큰 없이, 로그인이면 토큰을 붙여 보낸다', async () => {
+  const calls = mockFetch(async () => reply(200, { product_id: PID, axes: [], review_count: 0, user_review_count: 0, ai_evaluation_count: 0, min_user_reviews: 3, insufficient_reviews: true, includes_ai: false }));
+  await K.getFlavor(PID);
+  assert.equal(calls[0].headers.Authorization, 'Bearer ACCESS-1');
+  await S.clearSession();
+  await K.getFlavor(PID);
+  assert.equal(calls[1].headers.Authorization, undefined);
+  assert.equal(calls[1].path, `/v1/products/${PID}/flavor`);
+});
+
+test('getProduct: 원산지·스타일·추정 도수·me 를 화면 형태로', async () => {
+  mockFetch(async () => reply(200, {
+    id: PID, name: 'Macallan 12 year old Sherry Oak', name_orig: null, brand: 'Macallan', category: '위스키', variety: '싱글몰트 스카치',
+    style: 'Single Malt Scotch', vintage: null, abv: 43, abv_estimated: false,
+    origin: { country: '스코틀랜드', iso: '826', name_ko: '영국', name_en: 'United Kingdom', region: '스페이사이드' },
+    description: 'Classic sherry.', attributes: { age: 12 }, image_url: 'https://img/x.jpg', source: 'whiskey_data.csv', is_active: true,
+    me: { is_favorite: true, tasted_at: '2026-11-27T10:00:00Z', has_review: false },
+  }));
+  const p = await K.getProduct(PID);
+  assert.equal(p.origin.nameEn, 'United Kingdom');
+  assert.equal(p.origin.iso, '826');
+  assert.equal(p.style, 'Single Malt Scotch');
+  assert.equal(p.imageUrl, 'https://img/x.jpg');
+  assert.deepEqual(p.me, { isFavorite: true, tastedAt: Date.parse('2026-11-27T10:00:00Z'), hasReview: false });
+  mockFetch(async () => reply(404, err('product_not_found')));
+  await assert.rejects(K.getProduct('nope'), (e) => e instanceof K.CatalogError && e.kind === 'unavailable');
+});
+
+test('getFlavor: 15축 key 만 받고(모르는 축 버림), 평균 null 유지', async () => {
+  mockFetch(async () => reply(200, {
+    product_id: PID, review_count: 0, user_review_count: 5, ai_evaluation_count: 1, min_user_reviews: 3, insufficient_reviews: false, includes_ai: true,
+    axes: [{ axis: 'sweet', label: '단맛', average: 6.83, count: 6 }, { axis: 'carbonation', label: '탄산', average: null, count: 0 }, { axis: 'mystery', label: '?', average: 9, count: 1 }],
+  }));
+  const f = await K.getFlavor(PID);
+  assert.deepEqual(f.axes, [{ axis: 'sweet', average: 6.83, count: 6 }, { axis: 'carbonation', average: null, count: 0 }]);
+  assert.deepEqual([f.userReviewCount, f.aiCount, f.insufficient, f.includesAi], [5, 1, false, true]);
+});
+
+test('getRecommendations: 상품·유사도·다른 주종·이유(수준은 영어 키로)', async () => {
+  const calls = mockFetch(async () => reply(200, {
+    status: 'ok', base: { product_id: PID, known_axes: 14, user_review_count: 5, insufficient_reviews: false, includes_ai: true },
+    items: [{
+      product: { id: 'ws_156659797', name: 'Monte Real Reserva', brand: '', category: '와인' }, similarity: 0.888, common_axes: 11,
+      user_review_count: 4, ai_evaluation_count: 0, insufficient_reviews: false, includes_ai: false, cross_category: true,
+      reasons: [{ axis: 'sweet', label: '단맛', base: 6.8, candidate: 4, base_level: '높음', candidate_level: '보통' }],
+      reason_text: '단맛 수준이 비슷해요',
+    }],
+    settings: { min_common_axes: 3, min_user_reviews: 3, min_similarity: 0.8 },
+  }));
+  const r = await K.getRecommendations(PID, 4);
+  assert.equal(new URL(calls[0].url).searchParams.get('limit'), '4');
+  assert.equal(r.items[0].product.id, 'ws_156659797');
+  assert.equal(r.items[0].crossCategory, true);
+  assert.deepEqual(r.items[0].reasons, [{ axis: 'sweet', base: 6.8, candidate: 4, baseLevel: 'high', candidateLevel: 'medium' }]);
+});
+
+test('getTasteReport: 로그인 필요, 축·상위 축·변화·국가를 화면 형태로', async () => {
+  mockFetch(async () => reply(200, {
+    tasted_count: 12, flavor_product_count: 9, enough_data: true,
+    axes: [{ axis: 'sweet', label: '단맛', average: 6.2, position: 0.6, level: '높음', product_count: 9 }],
+    top_axes: [{ axis: 'peat_smoky', label: '피트', average: 7.1, position: 0.7, level: '높음', product_count: 5 }],
+    summary_text: '한국어 문장', trend_text: '한국어',
+    earlier_top_axes: ['sweet'], recent_top_axes: [{ axis: 'peat_smoky' }],
+    categories: [{ value: '위스키', count: 10 }], countries: [{ iso: '826', name: '영국', count: 7 }], average_abv: 44.1,
+    recent: [{ product: { id: PID, name: 'Macallan', brand: '', category: '위스키' }, tasted_at: '2026-11-27T10:00:00Z' }],
+  }));
+  const t = await K.getTasteReport();
+  assert.equal(t.enoughData, true);
+  assert.deepEqual(t.topAxes.map((a) => [a.axis, a.level]), [['peat_smoky', 'high']]);
+  assert.deepEqual([t.earlierTop, t.recentTop], [['sweet'], ['peat_smoky']]);
+  assert.deepEqual(t.countries, [{ iso: '826', name: '영국', count: 7 }]);
+  assert.equal(t.recent[0].product.id, PID);
+  await S.clearSession();
+  await assert.rejects(K.getTasteReport(), (e) => e.kind === 'login_required');
+});
+
+test('도감: 국가 목록·국가별 상품(커서·필터)', async () => {
+  const calls = mockFetch(async (c) => (c.path === '/v1/dogam/countries'
+    ? reply(200, { country_count: 88, product_total: 168176, tasted_country_count: null, countries: [{ iso: '392', code: 'JP', name_ko: '일본', name_en: 'Japan', total: 1557, categories: { 사케: 1412 }, tasted: null, tasted_categories: null }] })
+    : reply(200, { country: { iso: '392', code: 'JP', name_en: 'Japan', total: 1557, categories: {} }, items: [{ product: { id: 'sake_0474', name: '獺祭', brand: '獺祭', category: '사케', region: '야마구치현', abv: null, image_url: null }, is_favorite: null, tasted_at: null }], next_cursor: 'c2' })));
+  const cs = await K.getDogamCountries();
+  assert.deepEqual([cs.countryCount, cs.countries[0].nameEn, cs.countries[0].total, cs.countries[0].tasted], [88, 'Japan', 1557, null]);
+  const p = await K.getCountryProducts('392', { category: '사케', cursor: 'c1', limit: 50 });
+  const q = new URL(calls[1].url).searchParams;
+  assert.deepEqual([calls[1].path, q.get('category'), q.get('cursor'), q.get('limit')], ['/v1/dogam/countries/392/products', '사케', 'c1', '50']);
+  assert.deepEqual([p.items[0].product.id, p.items[0].product.region, p.nextCursor, p.country.total], ['sake_0474', '야마구치현', 'c2', 1557]);
+});
+
+test('네트워크 오류·5xx 는 CatalogError 로', async () => {
+  mockFetch(async () => new Error('offline'));
+  await assert.rejects(K.getRecommendations(PID), (e) => e.kind === 'network_error');
+  mockFetch(async () => reply(503, err('service_unavailable')));
+  await assert.rejects(K.getDogamCountries(), (e) => e.kind === 'server_error');
+});
+
+// ── 리뷰 목록 ──
+const rawReview = (over = {}) => ({
+  id: 'r1', product_id: PID, type: 'short', body: null, scores: { sweet: 7, peat_smoky: null },
+  analysis: { status: 'not_required', attempts: 0, error_code: null, analyzed_at: null },
+  author: { nickname: 'Taster' }, product: { id: PID, name: 'Macallan 12', category: '위스키', is_active: true },
+  created_at: '2026-11-20T00:00:00Z', updated_at: '2026-11-21T00:00:00Z', ...over,
+});
+
+test('listForProduct: 비로그인도 된다(토큰 없이), 작성자·작성일 포함', async () => {
+  await S.clearSession();
+  const calls = mockFetch(async () => reply(200, { items: [rawReview()], next_cursor: 'n2' }));
+  const p = await reviewApi.listForProduct(PID, null, 5);
+  assert.equal(calls[0].headers.Authorization, undefined);
+  assert.equal(calls[0].path, `/v1/products/${PID}/reviews`);
+  assert.equal(new URL(calls[0].url).searchParams.get('limit'), '5');
+  assert.deepEqual([p.items[0].author, p.items[0].createdAt, p.items[0].scores.sweet, p.nextCursor], ['Taster', Date.parse('2026-11-20T00:00:00Z'), 7, 'n2']);
+  mockFetch(async () => reply(404, err('product_not_found')));
+  await assert.rejects(reviewApi.listForProduct('user:x'), (e) => e instanceof ReviewError && e.code === 'product_unavailable');
+});
+
+test('listMine: GET /v1/users/me/reviews, 상품 정보 포함, 비로그인은 login_required', async () => {
+  const calls = mockFetch(async () => reply(200, { items: [rawReview({ type: 'long', body: 'Rich sherry and spice.', scores: {} })], next_cursor: null }));
+  const p = await reviewApi.listMine(null, 20);
+  assert.equal(calls[0].path, '/v1/users/me/reviews');
+  assert.equal(calls[0].headers.Authorization, 'Bearer ACCESS-1');
+  assert.deepEqual(p.items[0].product, { id: PID, name: 'Macallan 12', category: '위스키', isActive: true });
+  assert.equal(p.items[0].productId, PID);
+  await S.clearSession();
+  await assert.rejects(reviewApi.listMine(), (e) => e.code === 'login_required');
+});
