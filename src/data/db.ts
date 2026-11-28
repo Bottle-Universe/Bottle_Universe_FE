@@ -1,7 +1,8 @@
 // db.ts — 계정·시음기록·도전과제 저장소 (storage 추상화 위에 구축).
 // 계정 정보 + 시음 기록을 계정별 키로 분리 저장. 도전과제 진행은 시음 기록에서 파생(별도 저장 없음).
 import { storage } from './storage';
-import { TastedRecord } from './bottles';
+import { LEGACY_IDS } from './legacyIds';
+import type { TastedRecord } from './bottles';
 
 // sub = 소셜 로그인 BU user UUID (문서 §6). provider = 로그인 수단.
 export interface Profile {
@@ -29,6 +30,10 @@ export function accountId(p: Profile | null): string {
   return (p.email && p.email.trim()) || p.name.trim() || 'anon';
 }
 
+// 시드 바틀 옛 id(mc12 등)로 저장된 기록을 서버 상품 id로 읽는다(legacyIds.ts). 다음 저장 때 새 id로 기록된다.
+const migrate = (r: TastedRecord): TastedRecord => (LEGACY_IDS[r.id] ? { ...r, id: LEGACY_IDS[r.id] } : r);
+const uniq = () => { const seen = new Set<string>(); return (r: TastedRecord) => !seen.has(r.id) && !!seen.add(r.id); };
+
 export const db = {
   async getProfile(): Promise<Profile | null> {
     try { const raw = await storage.getItem(PROFILE_KEY); return raw ? (JSON.parse(raw) as Profile) : null; } catch { return null; }
@@ -49,7 +54,7 @@ export const db = {
       // 구버전(문자열 id 배열) 방어적 파싱
       return a.map((x: unknown) => (typeof x === 'string'
         ? { id: x, iso: null, cat: 'whisky', cl: 'light', abv: null, n: x } as TastedRecord
-        : (x as TastedRecord))).filter((r) => r && r.id);
+        : (x as TastedRecord))).filter((r) => r && r.id).map(migrate).filter(uniq());
     } catch { return []; }
   },
   async setTasted(id: string, recs: TastedRecord[]): Promise<void> {
@@ -69,7 +74,7 @@ export const db = {
       const o = raw ? JSON.parse(raw) : {};
       if (!o || typeof o !== 'object' || Array.isArray(o)) return {};
       const out: RecoFeedback = {};
-      for (const [k, v] of Object.entries(o)) if (v === 'like' || v === 'dislike') out[k] = v;
+      for (const [k, v] of Object.entries(o)) if (v === 'like' || v === 'dislike') out[LEGACY_IDS[k] || k] = v;
       return out;
     } catch { return {}; }
   },

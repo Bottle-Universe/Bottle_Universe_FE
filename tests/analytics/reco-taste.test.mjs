@@ -20,7 +20,7 @@ beforeEach(() => use([]));
 // ── 1. 동점일 때 한 계열로 쏠리지 않는다 ──
 
 test('네 계열이 1병씩 동점 → 오늘의 추천이 네 계열에서 하나씩', () => {
-  const r = use([rec('mc12', 1), rec('lp10', 2), rec('dassai23', 3), rec('opusone', 4)]);
+  const r = use([rec('whisky_wd_0695', 1), rec('whisky_wp_0297', 2), rec('sake_0474', 3), rec('wine_028151', 4)]);
   const { today } = recommend(r);
   assert.equal(today.length, TODAY_MAX);
   assert.deepEqual(new Set(today.map((t) => t.cl)), new Set(['sherry', 'peat', 'ginjo', 'red']));
@@ -28,21 +28,21 @@ test('네 계열이 1병씩 동점 → 오늘의 추천이 네 계열에서 하�
 });
 
 test('많이 마신 계열은 그만큼 더 추천된다 (셰리 3 · 피트 1 → 셰리 3 + 피트 1)', () => {
-  const r = use([rec('mc12', 1), rec('gd12', 2), rec('bv12', 3), rec('lp10', 4)]);
+  const r = use([rec('whisky_wd_0695', 1), rec('whisky_wp_0197', 2), rec('whisky_wp_0049', 3), rec('whisky_wp_0297', 4)]);
   const counts = {};
   for (const t of recommend(r).today) counts[t.cl] = (counts[t.cl] || 0) + 1;
   assert.deepEqual(counts, { sherry: 3, peat: 1 });
 });
 
 test('동점이면 최근에 마신 계열이 먼저 온다', () => {
-  const r = use([rec('mc12', 100), rec('lp10', 200)]);
+  const r = use([rec('whisky_wd_0695', 100), rec('whisky_wp_0297', 200)]);
   assert.equal(recommend(r).today[0].cl, 'peat');
 });
 
 test('이미 마신 바틀은 추천하지 않는다', () => {
-  const r = use([rec('mc12', 1), rec('lp10', 2)]);
+  const r = use([rec('whisky_wd_0695', 1), rec('whisky_wp_0297', 2)]);
   const ids = recommend(r).today.map((t) => t.id);
-  assert.ok(!ids.includes('mc12') && !ids.includes('lp10'));
+  assert.ok(!ids.includes('whisky_wd_0695') && !ids.includes('whisky_wp_0297'));
 });
 
 // ── 2. 시음 0개 → Starter ──
@@ -54,7 +54,7 @@ test('시음 0개면 전부 starter 이고 "내 취향" 표시가 아니다', ()
 });
 
 test('탐험 추천은 explore 로 표시된다', () => {
-  const r = use([rec('mc12', 1)]);
+  const r = use([rec('whisky_wd_0695', 1)]);
   const { explore } = recommend(r);
   assert.ok(explore.length >= 1);
   assert.ok(explore.every((t) => t.kind === 'explore' && t.cross));
@@ -63,7 +63,7 @@ test('탐험 추천은 explore 로 표시된다', () => {
 // ── 3. Not for me 반영 ──
 
 test('Not for me(hidden) 바틀은 오늘의 추천·탐험 추천 모두에서 빠진다', () => {
-  const r = use([rec('mc12', 1)]);
+  const r = use([rec('whisky_wd_0695', 1)]);
   const first = recommend(r);
   const hide = new Set([first.today[0].id, ...(first.explore[0] ? [first.explore[0].id] : [])]);
   const again = recommend(r, { hidden: hide });
@@ -78,14 +78,29 @@ test('시음 0개 스타터에서도 hidden 은 빠진다', () => {
 });
 
 test('추천 피드백은 계정별로 저장·복원되고 잘못된 값은 버린다', async () => {
-  await db.setRecoFeedback('user-a', { mc12: 'dislike', lp10: 'like' });
-  await db.setRecoFeedback('user-b', { gd12: 'like' });
-  assert.deepEqual(await db.getRecoFeedback('user-a'), { mc12: 'dislike', lp10: 'like' });
-  assert.deepEqual(await db.getRecoFeedback('user-b'), { gd12: 'like' });
+  await db.setRecoFeedback('user-a', { whisky_wd_0695: 'dislike', whisky_wp_0297: 'like' });
+  await db.setRecoFeedback('user-b', { whisky_wp_0197: 'like' });
+  assert.deepEqual(await db.getRecoFeedback('user-a'), { whisky_wd_0695: 'dislike', whisky_wp_0297: 'like' });
+  assert.deepEqual(await db.getRecoFeedback('user-b'), { whisky_wp_0197: 'like' });
   assert.deepEqual(await db.getRecoFeedback('nobody'), {});
   const { storage } = await import('../../src/data/storage.ts');
   await storage.setItem('bu:recofb:broken', JSON.stringify({ a: 'love', b: 'dislike' }));
   assert.deepEqual(await db.getRecoFeedback('broken'), { b: 'dislike' });
+});
+
+test('옛 시드 id(mc12 등)로 저장된 시음 기록·추천 피드백은 서버 상품 id로 읽힌다', async () => {
+  const { storage } = await import('../../src/data/storage.ts');
+  await storage.setItem('bu:recofb:legacy', JSON.stringify({ mc12: 'dislike', 'dl-tremens': 'like' }));
+  assert.deepEqual(await db.getRecoFeedback('legacy'), { whisky_wd_0695: 'dislike', beer_2818: 'like' });
+  const r = (id) => ({ id, iso: '826', cat: 'whisky', cl: 'sherry', abv: 43, n: id });
+  // 옛 id·새 id 가 같이 있으면 하나로 합치고, 서버에 없는 옛 바틀(rochefort)은 그대로 둔다
+  await storage.setItem('bu:tasted:legacy', JSON.stringify([r('mc12'), r('whisky_wd_0695'), r('rochefort')]));
+  assert.deepEqual((await db.getTasted('legacy')).map((x) => x.id), ['whisky_wd_0695', 'rochefort']);
+  // 시드 바틀은 모두 서버 상품 id 형식이고 옛 id 표의 대상과 일치한다
+  const { LEGACY_IDS } = await import('../../src/data/legacyIds.ts');
+  const seed = new Set(BU.list.map((b) => b.id));
+  assert.equal(seed.size, 55);
+  assert.ok(Object.values(LEGACY_IDS).every((id) => seed.has(id)));
 });
 
 // ── 동점 표기 ──
@@ -101,7 +116,7 @@ test('topLabel: 단독 1위 / 2개 동점 / 3개 이상 동점 / 개수 표기',
 });
 
 test('취향 리포트: 계열 4개 동점이면 한 계열로 단정하지 않는다', () => {
-  const r = use([rec('mc12', 1), rec('lp10', 2), rec('dassai23', 3), rec('opusone', 4)]);
+  const r = use([rec('whisky_wd_0695', 1), rec('whisky_wp_0297', 2), rec('sake_0474', 3), rec('wine_028151', 4)]);
   const tp = tasteProfile(r);
   assert.match(tp.topClKo, /\+3 tied$/);
   assert.equal(tp.topCatKo, 'Whisky · 2 bottles');

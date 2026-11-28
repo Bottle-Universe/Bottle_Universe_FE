@@ -73,7 +73,7 @@ export interface BUState {
 
 const initial: BUState = {
   tab: 'scan', page: null, scanning: false, step: 0, sel: null, focus: null,
-  detailId: 'kv-vinho', detailBottle: null, backTo: null,
+  detailId: 'whisky_wp_0281', detailBottle: null, backTo: null,
   cats: { sake: true, wine: true, beer: true, whisky: true },
   photo: null, camOn: false, camErr: null, capture: null,
   hasScan: false, registered: [], scanResultOn: false, scanResult: null, uniMode: null,
