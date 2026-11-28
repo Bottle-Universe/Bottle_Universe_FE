@@ -66,6 +66,9 @@ export interface BUState {
   emailVerify: EmailVerifyState | null; // 이메일 인증 딥링크 처리 중/결과 — null 이면 오버레이 숨김
   dataVersion: number; // BU.drunk/list 변경 시 증가 — 파생 뷰 리렌더 트리거
   introOn: boolean; // 앱 첫 진입 랜딩(로고) 오버레이 — 시작 버튼으로 닫힘
+  // 상세 화면을 열 때 리뷰로 바로 이동 — 'add' = 리뷰 작성 창 열기, 'view' = My review 위치로 스크롤.
+  // 스캔 후 우주 화면 선택 카드의 리뷰 버튼이 설정하고, DetailScreen 이 처리한 뒤 비운다.
+  reviewIntent: null | 'add' | 'view';
 }
 
 const initial: BUState = {
@@ -80,7 +83,7 @@ const initial: BUState = {
   authView: 'login', authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
   authBusy: null, authError: null, authErrorCode: null, authNotice: null,
   socialNicknamePrompt: null, emailVerify: null,
-  dataVersion: 0, introOn: true,
+  dataVersion: 0, introOn: true, reviewIntent: null,
 };
 
 const GHOST: Profile = { name: 'Ghost Explorer', email: 'ghost@bottleuniverse.demo', joined: new Date(2026, 2, 14).getTime(), ghost: true };

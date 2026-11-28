@@ -21,6 +21,10 @@ import { C, GINK, NEON, font, ink, paper, shadow } from '../theme/tokens';
 import { Btn, Overline, ProgressBar, T } from '../components/ui';
 import { FilterIcon, GlobeFabIcon, SearchIcon, StarFabIcon } from '../components/Icons';
 import DogamSheet from './DogamSheet';
+import { useMyReview } from '../reviews/useMyReview';
+import type { MyReviewState } from '../reviews/useMyReview';
+import { ReviewError } from '../reviews/api';
+import { ratedCount } from '../reviews/axes';
 
 // ── 로컬 헬퍼 ──────────────────────────────────────────────
 
@@ -168,6 +172,33 @@ function ClChip({ label, on, onPress }: { label: string; on: boolean; onPress: (
   );
 }
 
+// 선택 카드(스캔 등록 직후 포함)의 리뷰 버튼 — 작성 전: 작성 창으로 / 작성 후: 상세의 My review 로 / 로그인 전: 계정 탭.
+// 리뷰 창은 상세 화면(탭바 위 레이어)의 것을 그대로 쓴다 — 우주 화면은 탭바 아래 레이어라 여기서 띄우면 가려진다.
+const selReviewUnavailable = (r: MyReviewState) => r.error instanceof ReviewError && r.error.code === 'product_unavailable';
+function SelReviewButton({ review, onIntent, onSignIn }: { review: MyReviewState; onIntent: (i: 'add' | 'view') => void; onSignIn: () => void }) {
+  const style = { paddingVertical: 7, paddingHorizontal: 14 };
+  if (!review.signedIn) return <Btn kind="ghost" label="Sign in to review" textStyle={{ fontSize: 12 }} onPress={onSignIn} />;
+  if (review.loading && !review.review) return null;
+  if (selReviewUnavailable(review)) return null;
+  if (review.review) return <Btn kind="secondary" label="My review" textStyle={{ fontSize: 12.5 }} style={style} onPress={() => onIntent('view')} />;
+  // 작성 전이거나 조회 오류(서버 미배포 등) — 상세에서 다시 불러오고 상태를 보여 준다
+  return <Btn kind="secondary" label={review.error ? 'Review' : '+ Add a review'} textStyle={{ fontSize: 12.5 }} style={style} onPress={() => onIntent(review.error ? 'view' : 'add')} />;
+}
+
+// 버튼 아래 한 줄 상태 — 내 리뷰가 있을 때만(종류·분석 상태)
+function SelReviewStatus({ review }: { review: MyReviewState }) {
+  const r = review.review;
+  if (!r) return null;
+  const s = r.analysis.status;
+  const detail = r.type === 'short'
+    ? `Quick review · ${ratedCount(r.scores)} notes rated`
+    : s === 'succeeded' ? `Written review · analyzed (${ratedCount(r.scores)} notes)`
+      : s === 'no_flavor' ? 'Written review · no flavor notes found'
+        : s === 'failed' ? 'Written review · analysis failed'
+          : 'Written review · analyzing flavor…';
+  return <T style={{ fontSize: 10.5, color: ink(55), marginTop: 8 }}>{detail}</T>;
+}
+
 // ── 메인 화면 ──────────────────────────────────────────────
 
 export default function UniverseScreen() {
@@ -264,6 +295,15 @@ export default function UniverseScreen() {
       // 영어 표준 — 한국어 설명(일부 소스)은 스니펫으로 쓰지 않음
       : { ko: sb.ko, en: sb.en, sub: sb.subKo, notes: isData ? snippet(sb.desc && !/[가-힣]/.test(sb.desc) ? sb.desc : '') : sb.notes.join(' · '), sw: pinSw(sb) }
     : null;
+
+  // 선택 카드(스캔 등록 직후 포함)의 내 리뷰 — 상세 화면과 같은 조건: 시음한 바틀 + 로그인(데모 계정 제외)
+  const selReview = useMyReview(sb && !selMasked ? sb.id : null, !!sb && !selMasked && !!st.profile && !st.profile.ghost);
+  // 상세 화면에서 리뷰를 쓰거나 지우고 돌아오면 카드 상태를 다시 불러온다
+  const prevPage = useRef(st.page);
+  useEffect(() => {
+    if (prevPage.current && !st.page && sb) selReview.reload();
+    prevPage.current = st.page;
+  }, [st.page]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ctry = !dark && st.country ? st.country : null;
   const showFab = !sb && !st.filterOn && !ctry;
@@ -563,15 +603,19 @@ export default function UniverseScreen() {
                 onPress={() => set((s) => ({ hintOn: !s.hintOn }))}
               />
             ) : (
-              <Btn
-                kind="primary"
-                label="Details"
-                textStyle={{ fontSize: 12.5 }}
-                style={{ paddingVertical: 7, paddingHorizontal: 16 }}
-                onPress={() => set({ detailId: sb.id, page: 'detail', backTo: null })}
-              />
+              <>
+                <Btn
+                  kind="primary"
+                  label="Details"
+                  textStyle={{ fontSize: 12.5 }}
+                  style={{ paddingVertical: 7, paddingHorizontal: 16 }}
+                  onPress={() => set({ detailId: sb.id, page: 'detail', backTo: null })}
+                />
+                <SelReviewButton review={selReview} onIntent={(intent) => set({ detailId: sb.id, page: 'detail', backTo: null, reviewIntent: intent })} onSignIn={() => set({ tab: 'acct' })} />
+              </>
             )}
           </View>
+          {!selMasked && <SelReviewStatus review={selReview} />}
 
           {/* ??? 라벨 힌트 카드 */}
           {st.hintOn && (

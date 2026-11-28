@@ -73,6 +73,17 @@ export default function DetailScreen() {
   const my = useMyReview(d ? d.id : null, !!d && !masked && !!st.profile && !st.profile.ghost);
   useEffect(() => { setReviewOn(false); }, [st.detailId]);
 
+  // 다른 화면(스캔 후 선택 카드)에서 "리뷰로 바로" 요청 — 내 리뷰를 불러온 뒤 처리하고 비운다.
+  // 'add' 는 기존 리뷰가 있으면 수정 모드로 열리도록 로딩이 끝난 다음에 연다. 로그인 전이면 My review 위치만 보여 준다.
+  const reviewY = useRef(0);
+  useEffect(() => {
+    if (!st.reviewIntent || !d || masked || my.loading) return;
+    const intent = st.reviewIntent;
+    set({ reviewIntent: null });
+    if (intent === 'add' && my.signedIn && !my.error) { setReviewOn(true); return; }
+    setTimeout(() => scrollRef.current?.scrollTo({ y: Math.max(0, reviewY.current - 24), animated: true }), 350);
+  }, [st.reviewIntent, d, masked, my.loading, my.signedIn, my.error, set]);
+
   const close = () => set({ page: null });
 
   if (!d) {
@@ -230,12 +241,14 @@ export default function DetailScreen() {
 
         {/* 내 리뷰 — 향미 강도 평가(짧은 리뷰) 또는 장문(긴 리뷰). 시음한 바틀만 */}
         {!masked && (
-          <MyReviewSection
-            productId={d.id}
-            state={my}
-            onOpen={() => setReviewOn(true)}
-            onSignIn={() => set({ page: null, tab: 'acct' })}
-          />
+          <View onLayout={(e) => { reviewY.current = e.nativeEvent.layout.y; }}>
+            <MyReviewSection
+              productId={d.id}
+              state={my}
+              onOpen={() => setReviewOn(true)}
+              onSignIn={() => set({ page: null, tab: 'acct' })}
+            />
+          </View>
         )}
 
         {/* 하단 액션 — 시음: 지구본에서 원산지 위치 보기 / 미시음: 스캐너로 등록 유도 */}
