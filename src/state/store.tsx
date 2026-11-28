@@ -11,7 +11,7 @@ import { clusterFor } from '../data/adapter';
 import { track } from '../analytics/events';
 import * as auth from '../auth';
 import * as collection from '../collection/api';
-import { serverToRecord } from '../collection/records';
+import { serverToDogam, serverToRecord } from '../collection/records';
 import * as Linking from 'expo-linking';
 import { Platform } from 'react-native';
 
@@ -30,7 +30,7 @@ export interface EmailVerifyState { status: 'verifying' | 'success' | 'error'; m
 
 export interface BUState {
   tab: Tab;
-  page: null | 'detail' | 'insights' | 'report' | 'reco'; // report=U1 취향 리포트, reco=U2 추천, insights=관리자 콘솔 (풀스크린 push)
+  page: null | 'detail' | 'insights' | 'report' | 'reco' | 'scans'; // report=U1 취향 리포트, reco=U2 추천, scans=스캔 기록, insights=관리자 콘솔 (풀스크린 push)
   scanning: boolean;
   step: number; // 0-3 스캔 진행
   sel: string | null; // 우주에서 선택된 바틀
@@ -93,6 +93,9 @@ const GHOST: Profile = { name: 'Ghost Explorer', email: 'ghost@bottleuniverse.de
 // VLM 카테고리(한글) → 주종 키 (직접 등록 시 사용)
 const CAT_KEY: Record<string, Cat> = { 위스키: 'whisky', 증류주: 'whisky', 와인: 'wine', 맥주: 'beer', 사케: 'sake' };
 
+// 서버 보관함 동기화 대상 계정 — 세션이 있고 고스트·익명이 아님
+const syncsFor = (acctId: string): boolean => collection.canSync() && acctId !== 'ghost' && acctId !== 'anon';
+
 type Setter = (patch: Partial<BUState> | ((s: BUState) => Partial<BUState>)) => void;
 
 interface StoreValue {
@@ -106,6 +109,8 @@ interface StoreValue {
   registerManual: () => void; // 데이터셋/웹에 없을 때 읽은 라벨로 직접 등록
   goBottle: (id: string) => void; // 우주 탭 이동 + 포커스 + 파동
   markTasted: (rec: TastedRecord) => void; // 도감에서 바틀 시음 기록
+  unmarkTasted: (id: string) => void; // 시음 취소(로컬 + 로그인 시 서버)
+  openProduct: (p: collection.ServerProduct) => void; // 서버 상품(보관함·스캔 기록) 상세 열기
   login: () => void; // 게스트(로컬 전용, 서버 미전송) 계정 — 오프라인/백엔드 미배포 상황의 데모 경로
   emailLogin: () => Promise<void>;
   emailSignup: () => Promise<void>;
@@ -197,12 +202,13 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       refresh();
       // 로그인 계정이면 서버 보관함과 합친다 — 서버에만 있는 기록은 받고, 로컬에만 있는 기록은 올린다.
       // 실패해도 로컬 기록·화면은 그대로(다음 로그인·계정 로드 때 다시 시도).
-      if (!collection.canSync() || acct === 'ghost' || acct === 'anon') return;
+      if (!syncsFor(acct)) return;
       try {
-        const localOnly = await db.getLocalOnly(acct);
-        const out = await collection.syncTasted(BU.tastedList(), localOnly, serverToRecord);
+        const [localOnly, removed] = await Promise.all([db.getLocalOnly(acct), db.getRemoved(acct)]);
+        const out = await collection.syncTasted(BU.tastedList(), localOnly, serverToRecord, removed);
         if (!alive) return;
         await db.addLocalOnly(acct, out.unavailable);
+        await db.dropRemoved(acct, out.removed);
         if (out.pulled.length) {
           out.pulled.forEach((r) => { if (!BU.drunk.has(r.id)) BU.addTastedRec(r); });
           refresh();
@@ -233,14 +239,43 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     BU.addTastedRec(withTime);
     const acctId = accountId(stRef.current.profile);
     db.addTasted(acctId, withTime);
+    db.dropRemoved(acctId, [withTime.id]); // 취소했다가 다시 등록한 경우 — 삭제 대기 해제
     // 로그인 계정이면 서버 보관함에도 기록. 서버 상품이 아니면 로컬 전용으로 기억, 실패는 다음 동기화 때 재시도.
-    if (collection.canSync() && acctId !== 'ghost' && acctId !== 'anon') {
+    if (syncsFor(acctId)) {
       collection.pushTasted(withTime).then((r) => { if (r === 'unavailable') db.addLocalOnly(acctId, [withTime.id]); });
     }
     track('register', { id: rec.id, cat: rec.cat, iso: rec.iso, cl: rec.cl });
     bus.emit('bu-data-updated');
     setTimeout(() => bus.emit('bu-pulse', { id: withTime.id }), 200);
     set((s) => ({ dataVersion: s.dataVersion + 1 }));
+  }, [set]);
+
+  // 시음 취소 — 로컬에서 빼고, 로그인 계정이면 서버에서도 지운다. 서버 삭제가 실패하면 삭제 대기로 남겨
+  // 다음 동기화 때 재시도(그 사이 서버 목록에서 다시 받아오지 않음).
+  const unmarkTasted = useCallback((id: string) => {
+    if (!BU.drunk.has(id)) return;
+    BU.removeTastedRec(id);
+    const acctId = accountId(stRef.current.profile);
+    db.removeTasted(acctId, id);
+    if (syncsFor(acctId) && collection.isSyncableId(id)) {
+      db.addRemoved(acctId, [id]).then(() => collection.removeTasted(id)).then((r) => {
+        if (r === 'ok') db.dropRemoved(acctId, [id]);
+      });
+    }
+    track('unregister', { id });
+    bus.emit('bu-data-updated');
+    set((s) => ({
+      dataVersion: s.dataVersion + 1,
+      registered: s.registered.filter((x) => x !== id),
+      sel: s.sel === id ? null : s.sel,
+      focus: s.focus === id ? null : s.focus,
+    }));
+  }, [set]);
+
+  // 서버 상품(보관함·스캔 기록)을 상세로 — 시드/시음 기록에 있으면 그대로, 없으면 도감 바틀 형태로 넘긴다
+  const openProduct = useCallback((p: collection.ServerProduct) => {
+    if (BU.resolve(p.id)) { set({ detailId: p.id, detailBottle: null, page: 'detail', backTo: null }); return; }
+    set({ detailId: p.id, detailBottle: serverToDogam(p), page: 'detail', backTo: null });
   }, [set]);
 
   // 촬영 → 인식(VLM) → 후보 확인 팝업. 3단계 진행 애니메이션과 인식을 병렬로 돌려 최소 시간 뒤 결과.
@@ -523,12 +558,12 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<StoreValue>(
     () => ({
       st, set, startScan, pickCandidate, closeScanResult, scanManualSearch, scanWebSearch, registerManual,
-      goBottle, markTasted, login, emailLogin, emailSignup, resendVerification, verifyEmailToken, dismissEmailVerify,
+      goBottle, markTasted, unmarkTasted, openProduct, login, emailLogin, emailSignup, resendVerification, verifyEmailToken, dismissEmailVerify,
       socialLogin, submitSocialNickname, cancelSocialNickname, logout, mode, dark,
     }),
     [
       st, set, startScan, pickCandidate, closeScanResult, scanManualSearch, scanWebSearch, registerManual,
-      goBottle, markTasted, login, emailLogin, emailSignup, resendVerification, verifyEmailToken, dismissEmailVerify,
+      goBottle, markTasted, unmarkTasted, openProduct, login, emailLogin, emailSignup, resendVerification, verifyEmailToken, dismissEmailVerify,
       socialLogin, submitSocialNickname, cancelSocialNickname, logout, mode, dark,
     ],
   );

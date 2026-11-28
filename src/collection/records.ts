@@ -4,9 +4,17 @@
 import { BU } from '../data/bottles';
 import type { TastedRecord } from '../data/bottles';
 import { loadCountry } from '../data/dogam';
+import type { DogamBottle } from '../data/dogam';
 import { countryToIso } from '../scan/match';
 import { productToCandidate } from '../scan/recognizer';
-import type { ServerTasted } from './api';
+import type { ServerProduct, ServerTasted } from './api';
+
+// 서버 상품 → 상세 화면이 받는 도감 바틀 형태(st.detailBottle). 시음 전이면 상세가 이름을 가리는 규칙은 그대로.
+export function serverToDogam(p: ServerProduct): DogamBottle & { iso: string } {
+  const iso = countryToIso(p.country) ?? '';
+  const c = productToCandidate({ id: p.id, name: p.name, category: p.category, country: p.country, region: p.region, abv: p.abv, attributes: { brand: p.brand } }, 1, iso);
+  return { id: c.id, n: c.n, cat: c.cat, cl: c.cl, abv: c.abv, rg: c.rg, sub: null, desc: null, src: null, radar: null, iso };
+}
 
 export async function serverToRecord(s: ServerTasted): Promise<TastedRecord | null> {
   const p = s.product;

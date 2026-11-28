@@ -285,49 +285,98 @@ const reviewOut = (r) => {
   };
 };
 
-// ── 보관함(마셔 봄) API (실서버 v0.2.0 openapi 흉내: PUT/GET /v1/users/me/products…) ─────────────
+// ── 보관함(마셔 봄·관심)·스캔 기록 API (실서버 v0.2.0 openapi 흉내) ─────────────────────────────
 // 상품 카탈로그는 없다 — user:… 와 MOCK_UNKNOWN_PRODUCTS(기본 rochefort,dassai39)만 404 product_not_found.
 // 목록 상품 정보는 id 만 의미 있다(name=id, country 빈값) — 프론트는 시드·도감 샤드에서 채운다.
+// 보관함 항목 = { tasted_at|null, favorite, created_at, updated_at }. 마셔 봄·관심이 둘 다 꺼지면 항목을 지운다.
 const UNKNOWN = new Set((process.env.MOCK_UNKNOWN_PRODUCTS ?? 'rochefort,dassai39').split(',').map((s) => s.trim()).filter(Boolean));
-let tasted = new Map(); // userId → Map(productId → { tasted_at, created_at, updated_at })
-const resetTasted = () => { tasted = new Map(); };
+let shelf = new Map(); // userId → Map(productId → entry)
+let scans = new Map(); // userId → [ScanOut]
+const resetTasted = () => { shelf = new Map(); scans = new Map(); };
 const knownProduct = (pid) => { if (pid.startsWith('user:') || UNKNOWN.has(pid)) fail(404, 'product_not_found'); };
-const userTasted = (u) => { if (!tasted.has(u.id)) tasted.set(u.id, new Map()); return tasted.get(u.id); };
+const userShelf = (u) => { if (!shelf.has(u.id)) shelf.set(u.id, new Map()); return shelf.get(u.id); };
+const userScans = (u) => { if (!scans.has(u.id)) scans.set(u.id, []); return scans.get(u.id); };
 const mockProduct = (pid) => ({ id: pid, name: pid, brand: '', category: '위스키', country: '', region: '', abv: null, image_url: null, is_active: true });
-function putTasted(u, pid, b) {
+const stateOut = (pid, e) => ({ product_id: pid, is_favorite: !!e?.favorite, tasted: !!e?.tasted_at, tasted_at: e?.tasted_at ?? null, updated_at: e?.updated_at ?? null });
+function editShelf(u, pid, patch) {
   knownProduct(pid);
+  const m = userShelf(u); const now = new Date().toISOString();
+  const e = { tasted_at: null, favorite: false, created_at: now, ...m.get(pid), ...patch, updated_at: now };
+  if (!e.tasted_at && !e.favorite) m.delete(pid); else m.set(pid, e);
+  return stateOut(pid, m.get(pid));
+}
+function putTasted(u, pid, b) {
   const at = b?.tasted_at == null ? new Date() : new Date(b.tasted_at);
   if (b?.tasted_at != null && (typeof b.tasted_at !== 'string' || !/[zZ]|[+-]\d\d:?\d\d$/.test(b.tasted_at) || isNaN(at))) {
     fail(422, 'validation_error', [{ location: ['body', 'tasted_at'], type: 'timezone_aware' }]);
   }
-  const m = userTasted(u); const now = new Date().toISOString(); const prev = m.get(pid);
-  m.set(pid, { tasted_at: at.toISOString(), created_at: prev?.created_at || now, updated_at: now });
-  return { product_id: pid, is_favorite: false, tasted: true, tasted_at: at.toISOString(), updated_at: now };
+  return editShelf(u, pid, { tasted_at: at.toISOString() });
 }
+const byNick = (b) => {
+  const u = [...users.values()].find((x) => nickKey(x.nickname) === nickKey(String(b?.nickname || '')));
+  if (!u) fail(404, 'not_found');
+  return u;
+};
+const page = (all, q) => {
+  const limit = Math.min(50, Math.max(1, Number(q.get('limit') || 20)));
+  const off = Number(q.get('cursor') || 0);
+  return { items: all.slice(off, off + limit), next_cursor: off + limit < all.length ? String(off + limit) : null };
+};
 routes['GET /v1/users/me/products'] = (_b, req) => {
   const u = currentUser(req);
   const q = new URL(req.url, 'http://x').searchParams;
-  const limit = Math.min(50, Math.max(1, Number(q.get('limit') || 20)));
-  const off = Number(q.get('cursor') || 0);
-  const all = q.get('filter') === 'favorite' ? [] : [...userTasted(u)].sort((a, b) => b[1].tasted_at.localeCompare(a[1].tasted_at));
-  const page = all.slice(off, off + limit).map(([pid, t]) => ({ product: mockProduct(pid), is_favorite: false, ...t }));
-  return { status: 200, body: { items: page, next_cursor: off + limit < all.length ? String(off + limit) : null } };
+  const f = q.get('filter') || 'all';
+  let all = [...userShelf(u)].filter(([, e]) => f === 'all' || (f === 'tasted' ? !!e.tasted_at : e.favorite));
+  all = f === 'tasted' ? all.sort((a, b) => b[1].tasted_at.localeCompare(a[1].tasted_at)) : all.sort((a, b) => b[1].updated_at.localeCompare(a[1].updated_at));
+  const p = page(all, q);
+  return { status: 200, body: { ...p, items: p.items.map(([pid, e]) => ({ product: mockProduct(pid), is_favorite: e.favorite, tasted_at: e.tasted_at, created_at: e.created_at, updated_at: e.updated_at })) } };
 };
-// 테스트 보조 — 닉네임 사용자의 서버 시음 기록을 직접 넣기/보기
+routes['GET /v1/users/me/products/summary'] = (_b, req) => {
+  const es = [...userShelf(currentUser(req)).values()];
+  const tasted = es.filter((e) => e.tasted_at).length;
+  return { status: 200, body: { tasted_count: tasted, favorite_count: es.filter((e) => e.favorite).length, categories: tasted ? [{ value: '위스키', count: tasted }] : [], countries: [], average_abv: null } };
+};
+routes['GET /v1/users/me/scans'] = (_b, req) => {
+  const all = [...userScans(currentUser(req))].sort((a, b) => b.created_at.localeCompare(a.created_at));
+  return { status: 200, body: page(all, new URL(req.url, 'http://x').searchParams) };
+};
+// 테스트 보조 — 닉네임 사용자의 서버 시음 기록·스캔을 직접 넣기/보기
 routes['POST /__mock/seed-tasted'] = (b) => {
-  const u = [...users.values()].find((x) => nickKey(x.nickname) === nickKey(String(b?.nickname || '')));
-  if (!u) fail(404, 'not_found');
+  const u = byNick(b);
   for (const pid of b.product_ids || []) putTasted(u, String(pid), { tasted_at: b.tasted_at ?? null });
-  return { status: 200, body: { tasted: [...userTasted(u).keys()] } };
+  return { status: 200, body: { tasted: [...userShelf(u)].filter(([, e]) => e.tasted_at).map(([k]) => k) } };
 };
-routes['GET /__mock/tasted'] = () => ({ status: 200, body: Object.fromEntries([...tasted].map(([uid, m]) => [users.get(uid)?.nickname || uid, [...m.keys()]])) });
+routes['POST /__mock/seed-scans'] = (b) => {
+  const u = byNick(b);
+  for (const sc of b.scans || []) {
+    userScans(u).push({
+      id: randomUUID(), result_status: sc.status || (sc.product_id ? 'HIT' : 'MISS'),
+      matched_product: sc.product_id ? { ...mockProduct(sc.product_id), name: sc.name || sc.product_id } : null,
+      extraction: sc.extraction || {}, candidates: [], match_score: sc.product_id ? 0.9 : null, extraction_confidence: 0.8,
+      created_at: sc.created_at || new Date().toISOString(),
+    });
+  }
+  return { status: 200, body: { scans: userScans(u).length } };
+};
+routes['GET /__mock/tasted'] = () => ({ status: 200, body: Object.fromEntries([...shelf].map(([uid, m]) => [users.get(uid)?.nickname || uid, [...m].filter(([, e]) => e.tasted_at).map(([k]) => k)])) });
+routes['GET /__mock/shelf'] = () => ({ status: 200, body: Object.fromEntries([...shelf].map(([uid, m]) => [users.get(uid)?.nickname || uid, Object.fromEntries(m)])) });
+routes['GET /__mock/scans'] = () => ({ status: 200, body: Object.fromEntries([...scans].map(([uid, a]) => [users.get(uid)?.nickname || uid, a.map((x) => x.id)])) });
 
 // [method, 경로 정규식, handler(body, req, params)] — 고정 경로(routes)에 없을 때 순서대로 맞춘다
 const patternRoutes = [
   ['PUT', /^\/v1\/users\/me\/products\/([^/]+)\/tasted$/, (b, req, [pid]) => ({ status: 200, body: putTasted(currentUser(req), pid, b) })],
-  ['DELETE', /^\/v1\/users\/me\/products\/([^/]+)\/tasted$/, (_b, req, [pid]) => {
-    const u = currentUser(req); knownProduct(pid); userTasted(u).delete(pid);
-    return { status: 200, body: { product_id: pid, is_favorite: false, tasted: false, tasted_at: null, updated_at: null } };
+  ['DELETE', /^\/v1\/users\/me\/products\/([^/]+)\/tasted$/, (_b, req, [pid]) => ({ status: 200, body: editShelf(currentUser(req), pid, { tasted_at: null }) })],
+  ['PUT', /^\/v1\/users\/me\/products\/([^/]+)\/favorite$/, (_b, req, [pid]) => ({ status: 200, body: editShelf(currentUser(req), pid, { favorite: true }) })],
+  ['DELETE', /^\/v1\/users\/me\/products\/([^/]+)\/favorite$/, (_b, req, [pid]) => ({ status: 200, body: editShelf(currentUser(req), pid, { favorite: false }) })],
+  ['GET', /^\/v1\/users\/me\/products\/([^/]+)$/, (_b, req, [pid]) => {
+    const u = currentUser(req); knownProduct(pid);
+    return { status: 200, body: stateOut(pid, userShelf(u).get(pid)) };
+  }],
+  ['DELETE', /^\/v1\/users\/me\/scans\/([^/]+)$/, (_b, req, [sid]) => {
+    const a = userScans(currentUser(req)); const i = a.findIndex((x) => x.id === sid);
+    if (i < 0) fail(404, 'scan_not_found');
+    a.splice(i, 1);
+    return { status: 204, body: null };
   }],
   ['POST', /^\/v1\/products\/([^/]+)\/reviews$/, (b, req, [pid]) => {
     const u = currentUser(req); reviewable(pid);

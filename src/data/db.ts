@@ -18,6 +18,7 @@ const PROFILE_KEY = 'bu:profile';
 const tastedKey = (accountId: string) => `bu:tasted:${accountId}`;
 const recoFbKey = (accountId: string) => `bu:recofb:${accountId}`;
 const localOnlyKey = (accountId: string) => `bu:tasted-localonly:${accountId}`;
+const removedKey = (accountId: string) => `bu:tasted-removed:${accountId}`;
 
 // 추천 카드 피드백 — 바틀 id → like | dislike. dislike 는 다음 추천부터 제외된다(analytics/reco.ts hidden).
 export type RecoFeedback = Record<string, 'like' | 'dislike'>;
@@ -34,6 +35,21 @@ export function accountId(p: Profile | null): string {
 // 시드 바틀 옛 id(mc12 등)로 저장된 기록을 서버 상품 id로 읽는다(legacyIds.ts). 다음 저장 때 새 id로 기록된다.
 const migrate = (r: TastedRecord): TastedRecord => (LEGACY_IDS[r.id] ? { ...r, id: LEGACY_IDS[r.id] } : r);
 const uniq = () => { const seen = new Set<string>(); return (r: TastedRecord) => !seen.has(r.id) && !!seen.add(r.id); };
+
+// 계정별 id 집합(JSON 배열) 읽기·고치기
+async function readIds(key: string): Promise<Set<string>> {
+  try {
+    const a = JSON.parse((await storage.getItem(key)) || '[]');
+    return new Set(Array.isArray(a) ? a.filter((x): x is string => typeof x === 'string') : []);
+  } catch { return new Set(); }
+}
+async function editIds(key: string, add: string[], drop: string[]): Promise<void> {
+  if (!add.length && !drop.length) return;
+  const cur = await readIds(key);
+  add.forEach((x) => cur.add(x));
+  drop.forEach((x) => cur.delete(x));
+  try { await storage.setItem(key, JSON.stringify([...cur])); } catch { /* noop */ }
+}
 
 export const db = {
   async getProfile(): Promise<Profile | null> {
@@ -68,19 +84,20 @@ export const db = {
     return cur;
   },
 
+  // 시음 취소 — 로컬 기록에서 뺀다
+  async removeTasted(id: string, productId: string): Promise<void> {
+    const cur = await this.getTasted(id);
+    await this.setTasted(id, cur.filter((r) => r.id !== productId));
+  },
+
   // 서버 보관함에 올릴 수 없는 바틀 id(404 product_not_found) — 다음 동기화부터 다시 보내지 않는다 (collection/api.ts)
-  async getLocalOnly(id: string): Promise<Set<string>> {
-    try {
-      const a = JSON.parse((await storage.getItem(localOnlyKey(id))) || '[]');
-      return new Set(Array.isArray(a) ? a.filter((x): x is string => typeof x === 'string') : []);
-    } catch { return new Set(); }
-  },
-  async addLocalOnly(id: string, ids: string[]): Promise<void> {
-    if (!ids.length) return;
-    const cur = await this.getLocalOnly(id);
-    ids.forEach((x) => cur.add(x));
-    try { await storage.setItem(localOnlyKey(id), JSON.stringify([...cur])); } catch { /* noop */ }
-  },
+  getLocalOnly: (id: string) => readIds(localOnlyKey(id)),
+  addLocalOnly: (id: string, ids: string[]) => editIds(localOnlyKey(id), ids, []),
+
+  // 이 기기에서 시음 취소했지만 서버 삭제(DELETE)가 아직 안 끝난 바틀 id — 동기화 때 서버에서 다시 받지 않고 삭제를 재시도
+  getRemoved: (id: string) => readIds(removedKey(id)),
+  addRemoved: (id: string, ids: string[]) => editIds(removedKey(id), ids, []),
+  dropRemoved: (id: string, ids: string[]) => editIds(removedKey(id), [], ids),
 
   // 추천 피드백 (계정별, 기기에만 저장 — 서버 전송 없음)
   async getRecoFeedback(id: string): Promise<RecoFeedback> {

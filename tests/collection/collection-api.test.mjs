@@ -109,6 +109,101 @@ test('syncTasted: 비로그인이면 아무 요청도 보내지 않는다', asyn
   await S.clearSession();
   const calls = mockFetch(async () => reply(200, {}));
   const out = await C.syncTasted([rec('a')], new Set(), async () => null);
-  assert.deepEqual(out, { pulled: [], pushed: 0, unavailable: [], failed: 0 });
+  assert.deepEqual(out, { pulled: [], pushed: 0, unavailable: [], removed: [], failed: 0 });
   assert.equal(calls.length, 0);
+});
+
+// ── 시음 취소 · 동기화 시 삭제 재시도 ──
+
+test('removeTasted: DELETE …/tasted, 서버 상품이 아니면(이미 로컬 전용) 성공으로 본다', async () => {
+  const calls = mockFetch(async (c) => (c.path.includes('/rochefort/') ? reply(404, err('product_not_found')) : reply(200, { product_id: 'a', is_favorite: false, tasted: false, tasted_at: null, updated_at: null })));
+  assert.equal(await C.removeTasted('whisky_wd_0695'), 'ok');
+  assert.equal(calls[0].method, 'DELETE');
+  assert.equal(calls[0].path, '/v1/users/me/products/whisky_wd_0695/tasted');
+  assert.equal(await C.removeTasted('rochefort'), 'ok');
+  assert.equal(await C.removeTasted('user:mine'), 'skipped');
+  assert.equal(calls.length, 2);
+});
+
+test('planSync: 이 기기에서 취소한 기록은 서버에서 다시 받지 않고 삭제 대상으로', () => {
+  const server = [{ product: prod('gone'), tastedAt: 1 }, { product: prod('keep'), tastedAt: 2 }];
+  const { pull, remove } = C.planSync([], server, new Set(), new Set(['gone', 'retasted']));
+  assert.deepEqual(pull.map((s) => s.product.id), ['keep']);
+  assert.deepEqual(remove.sort(), ['gone', 'retasted']);
+  // 취소 후 다시 등록해 로컬에 있으면 삭제하지 않는다
+  assert.deepEqual(C.planSync([rec('retasted')], [], new Set(), new Set(['retasted'])).remove, []);
+});
+
+test('syncTasted: 삭제 대기 기록은 DELETE 를 재시도하고 끝난 것만 removed 로 돌려준다', async () => {
+  const dels = [];
+  mockFetch(async (c) => {
+    if (c.method === 'GET') return reply(200, { items: [item('gone'), item('fail')], next_cursor: null });
+    dels.push(c.path);
+    return c.path.includes('/fail/') ? reply(503, err('service_unavailable')) : reply(200, {});
+  });
+  const out = await C.syncTasted([], new Set(), async (s) => rec(s.product.id), new Set(['gone', 'fail']));
+  assert.deepEqual(out.pulled, []); // 취소한 기록을 되살리지 않는다
+  assert.deepEqual(dels.sort(), ['/v1/users/me/products/fail/tasted', '/v1/users/me/products/gone/tasted']);
+  assert.deepEqual(out.removed, ['gone']);
+  assert.equal(out.failed, 1);
+});
+
+// ── 관심 · 상태 · 요약 ──
+
+test('setFavorite: PUT/DELETE …/favorite → 상태, 오류는 화면용 CollectionError', async () => {
+  const calls = mockFetch(async (c) => reply(200, { product_id: 'p1', is_favorite: c.method === 'PUT', tasted: true, tasted_at: '2026-11-01T09:00:00Z', updated_at: '2026-11-28T00:00:00Z' }));
+  const on = await C.setFavorite('p1', true);
+  assert.deepEqual([calls[0].method, calls[0].path], ['PUT', '/v1/users/me/products/p1/favorite']);
+  assert.deepEqual(on, { productId: 'p1', isFavorite: true, tasted: true, tastedAt: Date.parse('2026-11-01T09:00:00Z') });
+  assert.equal((await C.setFavorite('p1', false)).isFavorite, false);
+  assert.equal(calls[1].method, 'DELETE');
+  mockFetch(async () => reply(404, err('product_not_found')));
+  await assert.rejects(C.setFavorite('x', true), (e) => e instanceof C.CollectionError && e.kind === 'product_unavailable');
+  mockFetch(async () => new Error('offline'));
+  await assert.rejects(C.setFavorite('x', true), (e) => e.kind === 'network_error');
+  assert.match(C.collectionErrorMessage(new C.CollectionError('network_error', 0, null)), /connection/);
+});
+
+test('getState: 내 상태, 서버 상품이 아니면 null', async () => {
+  mockFetch(async () => reply(200, { product_id: 'p1', is_favorite: false, tasted: false, tasted_at: null, updated_at: null }));
+  assert.deepEqual(await C.getState('p1'), { productId: 'p1', isFavorite: false, tasted: false, tastedAt: null });
+  mockFetch(async () => reply(404, err('product_not_found')));
+  assert.equal(await C.getState('user:x'), null);
+  mockFetch(async () => reply(401, err('missing_access_token')));
+  await assert.rejects(C.getState('p1'), (e) => e.kind === 'login_required');
+});
+
+test('listProducts(favorite)·getSummary: 응답을 화면 형태로', async () => {
+  const calls = mockFetch(async (c) => (c.path.endsWith('/summary')
+    ? reply(200, { tasted_count: 41, favorite_count: 2, categories: [{ value: '위스키', count: 30 }], countries: [{ value: '스코틀랜드', count: 12 }], average_abv: 31.4 })
+    : reply(200, { items: [{ ...item('a'), is_favorite: true }], next_cursor: 'n2' })));
+  const p = await C.listProducts('favorite', null, 20);
+  assert.equal(new URL(calls[0].url).searchParams.get('filter'), 'favorite');
+  assert.equal(new URL(calls[0].url).searchParams.get('limit'), '20');
+  assert.deepEqual([p.items[0].product.id, p.items[0].isFavorite, p.nextCursor], ['a', true, 'n2']);
+  const s = await C.getSummary();
+  assert.deepEqual(s, { tastedCount: 41, favoriteCount: 2, averageAbv: 31.4, categories: [{ value: '위스키', count: 30 }], countries: [{ value: '스코틀랜드', count: 12 }] });
+});
+
+// ── 스캔 기록 ──
+
+test('listScans·deleteScan: 매칭 상품·라벨 판독 정리, 이미 지운 스캔(404)은 성공', async () => {
+  const calls = mockFetch(async (c) => {
+    if (c.method === 'DELETE') return c.path.endsWith('/gone') ? reply(404, err('scan_not_found')) : new Response(null, { status: 204 });
+    return reply(200, { items: [
+      { id: 's1', result_status: 'HIT', matched_product: prod('whisky_wd_0695'), extraction: { producer: 'Macallan', expression: '12' }, candidates: [], match_score: 0.94, extraction_confidence: 0.9, created_at: '2026-11-28T01:00:00Z' },
+      { id: 's2', result_status: 'MISS', matched_product: null, extraction: { brand: 'Unknown', expression: 'Craft Lager' }, candidates: [{ product_id: 'x', score: 0.2 }], match_score: null, extraction_confidence: 0.3, created_at: '2026-11-27T01:00:00Z' },
+    ], next_cursor: null });
+  });
+  const p = await C.listScans(null, 20);
+  assert.equal(calls[0].path, '/v1/users/me/scans');
+  assert.deepEqual(p.items.map((s) => [s.id, s.status, s.product?.id ?? null, s.label, s.candidates]), [
+    ['s1', 'HIT', 'whisky_wd_0695', 'Macallan 12', 0],
+    ['s2', 'MISS', null, 'Unknown Craft Lager', 1],
+  ]);
+  await C.deleteScan('s1');
+  await C.deleteScan('gone');
+  assert.deepEqual(calls.slice(1).map((c) => [c.method, c.path]), [['DELETE', '/v1/users/me/scans/s1'], ['DELETE', '/v1/users/me/scans/gone']]);
+  mockFetch(async () => reply(500, err('internal_error')));
+  await assert.rejects(C.deleteScan('s1'), (e) => e.kind === 'server_error');
 });

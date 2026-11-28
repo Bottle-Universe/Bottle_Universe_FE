@@ -15,6 +15,7 @@ import { topLabel } from '../analytics/taste';
 import LoginScreen from './LoginScreen';
 import SignUpScreen from './SignUpScreen';
 import SocialNicknameScreen from './SocialNicknameScreen';
+import { SavedBottles, ServerSummaryLine } from './AccountCollection';
 
 // 마젠타 틴트 배지 태그 (별 아이콘 포함)
 function BadgeTag({ name }: { name: string }) {
@@ -135,6 +136,8 @@ export default function AccountScreen() {
               <T style={{ fontSize: 10.5, color: ink(55), marginTop: 6 }}>Badges</T>
             </View>
           </View>
+          {/* 서버 보관함 요약 — 로그인 계정만 */}
+          <ServerSummaryLine />
 
           {/* 취향 프로필 — 시음 기록 기반 */}
           <View style={{ marginTop: 30 }}>
@@ -189,6 +192,9 @@ export default function AccountScreen() {
             <T style={{ fontSize: 11.5, color: ink(55), marginTop: 8 }}>None yet — register your first bottle from Scan or the atlas</T>
           )}
 
+          {/* 관심 바틀 — 서버 보관함(로그인 계정만) */}
+          <SavedBottles />
+
           {/* 내 취향 — U1 취향 리포트 / U2 추천 */}
           <View style={{ marginTop: 30 }}>
             <NewsRule left="My taste" />
@@ -196,6 +202,9 @@ export default function AccountScreen() {
           <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
             <Btn kind="secondary" label="Taste report" onPress={() => set({ page: 'report' })} textStyle={{ fontSize: 12.5 }} />
             <Btn kind="secondary" label="Recommended" onPress={() => set({ page: 'reco' })} textStyle={{ fontSize: 12.5 }} />
+            {!prof.ghost && (
+              <Btn kind="secondary" label="Scan history" onPress={() => set({ page: 'scans' })} textStyle={{ fontSize: 12.5 }} />
+            )}
           </View>
 
           {/* 관리자·분석가 — 인사이트 콘솔 진입 (MVP: 데모 노출. Phase 2에서 RBAC 게이트) */}

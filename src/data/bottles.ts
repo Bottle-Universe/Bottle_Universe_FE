@@ -288,6 +288,7 @@ export const BU = {
     recs.forEach((r) => { drunkSet.add(r.id); tastedRecs.set(r.id, r); });
   },
   addTastedRec(r: TastedRecord) { drunkSet.add(r.id); tastedRecs.set(r.id, r); },
+  removeTastedRec(id: string) { drunkSet.delete(id); tastedRecs.delete(id); },
   tastedList(): TastedRecord[] { return Array.from(tastedRecs.values()); },
   // 국가(iso) → 시음 개수 — 지구본 진행률 색칠에 사용
   drunkByCountry(): Record<string, number> {

@@ -11,6 +11,8 @@ import ReviewSheet from './ReviewSheet';
 import { useMyReview } from '../reviews/useMyReview';
 import { Review, ReviewError, reviewApi, reviewErrorMessage } from '../reviews/api';
 import { AXIS_INFO, FLAVOR_AXES, ratedCount } from '../reviews/axes';
+import { useCollectionState } from '../collection/useCollectionState';
+import { collectionErrorMessage } from '../collection/api';
 
 // 섹션 오버라인 — 10px · letter-spacing .11em · uppercase · 55% 잉크 (상세 화면 로컬 규격)
 function SectionLabel({ children, top }: { children: string; top: number }) {
@@ -38,7 +40,7 @@ function Swatch({ color }: { color: string }) {
 }
 
 export default function DetailScreen() {
-  const { st, set } = useBU();
+  const { st, set, unmarkTasted } = useBU();
   // seed → 시음한 데이터셋 레코드 → (미시음이면) 도감 시트에서 넘어온 바틀 순으로 해석
   const d = BU.resolve(st.detailId)
     || (st.detailBottle && st.detailBottle.id === st.detailId
@@ -84,6 +86,12 @@ export default function DetailScreen() {
     setTimeout(() => scrollRef.current?.scrollTo({ y: Math.max(0, reviewY.current - 24), animated: true }), 350);
   }, [st.reviewIntent, d, masked, my.loading, my.signedIn, my.error, set]);
 
+  // 내 보관함 상태(관심) — 로그인 계정 + 서버 상품일 때만. 시음 취소 확인 단계.
+  const signedIn = !!st.profile && !st.profile.ghost;
+  const col = useCollectionState(d ? d.id : null, !!d && signedIn);
+  const [confirmRm, setConfirmRm] = useState(false);
+  useEffect(() => { setConfirmRm(false); }, [st.detailId]);
+
   const close = () => set({ page: null });
 
   if (!d) {
@@ -98,6 +106,10 @@ export default function DetailScreen() {
   // 육각 레이더 값 — 데이터셋 바틀은 d.radar(정량 데이터셋), 시드는 hero.radar. 미시음은 숨김.
   const radar = masked ? null : (d.radar && d.radar.length === 6 ? d.radar : hero?.radar || null);
   const neighbors = BU.near(d.id, 3).map((n) => ({ ...n, b: BU.get(n.id) as Bottle }));
+  const drunk = isDrunk(d.id);
+  const tastedAt = drunk ? BU.getTasted(d.id)?.at : undefined;
+  // 시음 취소 → 로컬·서버에서 빼고 상세를 닫는다(미시음 데이터셋 바틀은 상세가 다시 잠기므로)
+  const removeTasted = () => { unmarkTasted(d.id); setConfirmRm(false); close(); };
 
   return (
     <Animated.View
@@ -128,6 +140,30 @@ export default function DetailScreen() {
         {/* 이름 / 부제(제목과 다를 때만) · 도수 */}
         <T sb style={{ fontSize: 25, lineHeight: 25 * 1.15, marginTop: 8, marginBottom: 4 }}>{masked ? '???' : d.ko}</T>
         <T style={{ fontSize: 11.5, color: ink(55) }}>{[masked || d.en === d.ko ? '' : d.en, d.abv ? d.abv + '% vol' : ''].filter(Boolean).join(' · ')}</T>
+
+        {/* 내 보관함 — 관심(서버 상품 + 로그인) · 마신 날짜 */}
+        {(col.available || !!tastedAt) && (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 12 }}>
+            {col.available && col.state && (
+              <Btn
+                kind="secondary"
+                label={col.state.isFavorite ? '★ Saved' : '☆ Save'}
+                onPress={col.toggleFavorite}
+                disabled={col.busy}
+                style={{ paddingVertical: 5, paddingHorizontal: 12 }}
+                textStyle={{ fontSize: 12, color: col.state.isFavorite ? C.accent700 : C.text }}
+              />
+            )}
+            {!!tastedAt && (
+              <T style={{ fontSize: 11, color: ink(55) }}>
+                {'Tasted ' + new Date(tastedAt).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })}
+              </T>
+            )}
+          </View>
+        )}
+        {!!col.error && (
+          <View style={{ marginTop: 6 }}><FormNotice tone="error">{collectionErrorMessage(col.error)}</FormNotice></View>
+        )}
 
         {/* 원산지 (데이터셋 바틀 — CSV 원산지_국가·지역, 영어 표준 표기) */}
         {d.src === 'dataset' && d.country && (
@@ -266,6 +302,25 @@ export default function DetailScreen() {
             />
           )}
         </View>
+
+        {/* 시음 취소 — 잘못 등록했을 때. 한 번 더 확인 */}
+        {drunk && (
+          <View style={{ marginTop: 18, alignItems: 'flex-start' }}>
+            {confirmRm ? (
+              <>
+                <T style={{ fontSize: 11.5, color: ink(70), lineHeight: 17 }}>
+                  {signedIn ? 'Remove this bottle from your tastings on all your devices?' : 'Remove this bottle from your tastings?'}
+                </T>
+                <View style={{ flexDirection: 'row', gap: 4, marginTop: 4, marginLeft: -5 }}>
+                  <Btn kind="ghost" label="Remove" onPress={removeTasted} textStyle={{ fontSize: 12, color: C.accent2_700 }} />
+                  <Btn kind="ghost" label="Cancel" onPress={() => setConfirmRm(false)} textStyle={{ fontSize: 12, color: ink(60) }} />
+                </View>
+              </>
+            ) : (
+              <Btn kind="ghost" label="Remove from my tastings" onPress={() => setConfirmRm(true)} style={{ marginLeft: -5 }} textStyle={{ fontSize: 12, color: ink(55) }} />
+            )}
+          </View>
+        )}
       </ScrollView>
 
       {reviewOn && (
