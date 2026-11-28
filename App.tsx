@@ -21,12 +21,14 @@ import InsightsScreen from './src/screens/InsightsScreen';
 import ReportScreen from './src/screens/ReportScreen';
 import RecoScreen from './src/screens/RecoScreen';
 import ScansScreen from './src/screens/ScansScreen';
+import { useHardwareBack } from './src/state/useHardwareBack';
 import MyReviewsScreen from './src/screens/MyReviewsScreen';
 import IntroScreen from './src/screens/IntroScreen';
 import EmailVerifyScreen from './src/screens/EmailVerifyScreen';
 
 function Shell() {
-  const { st, dark } = useBU();
+  const { st, set, dark } = useBU();
+  useHardwareBack(st, set); // Android 뒤로가기 — 열린 것부터 닫고, 마지막엔 두 번 눌러 종료
   const uniVisible = st.tab === 'universe' && !st.page && !st.scanResultOn;
 
   // 안드로이드(갤럭시 등): 시스템 내비게이션 하단 바를 immersive로 숨김 — 스와이프하면 잠깐 나타났다 자동 숨김.

@@ -1,0 +1,52 @@
+// useHardwareBack — Android 기기 뒤로가기. 이 앱은 Android 입장에서 화면이 하나(탭·서브 화면은 앱 상태로 그림)라,
+// 처리하지 않으면 뒤로가기 한 번에 앱이 닫힌다. 위에 떠 있는 것부터 하나씩 닫고, 더 닫을 게 없으면
+// "한 번 더 누르면 종료" 안내 후 2초 안에 다시 누를 때만 종료한다.
+// 리뷰 작성 창처럼 화면 안쪽 상태는 그 컴포넌트가 직접 BackHandler 를 등록한다(나중에 등록한 것이 먼저 받음).
+import { useEffect, useRef } from 'react';
+import { BackHandler, Platform, ToastAndroid } from 'react-native';
+import { bus } from '../lib/events';
+import type { BUState } from './store';
+
+type Setter = (patch: Partial<BUState> | ((s: BUState) => Partial<BUState>)) => void;
+
+const EXIT_WINDOW_MS = 2000;
+
+// 한 단계 뒤로 — 처리했으면 true. 순수 함수라 테스트하기 쉽게 상태와 동작만 받는다.
+export function backStep(s: BUState, set: Setter, emitCountryClear: () => void): boolean {
+  if (s.emailVerify) { set({ emailVerify: null }); return true; }
+  if (s.scanResultOn) { set({ scanResultOn: false }); return true; }
+  if (s.page) { set({ page: s.page === 'detail' ? s.backTo ?? null : null, backTo: null }); return true; }
+  if (s.tab === 'universe') {
+    if (s.searchOn) { set({ searchOn: false, q: '' }); return true; }
+    if (s.filterOn) { set({ filterOn: false }); return true; }
+    if (s.hintOn) { set({ hintOn: false }); return true; }
+    if (s.sel) { set({ sel: null, focus: null }); return true; }
+    if (s.country) { emitCountryClear(); return true; }
+    if (s.uniMode === 'globe') { set({ uniMode: 'space' }); return true; }
+  }
+  if (s.tab === 'acct' && !s.profile) {
+    if (s.socialNicknamePrompt) { set({ socialNicknamePrompt: null }); return true; }
+    if (s.authView === 'signup') { set({ authView: 'login', authError: null, authErrorCode: null }); return true; }
+  }
+  if (s.tab !== 'scan') { set({ tab: 'scan' }); return true; }
+  return false;
+}
+
+export function useHardwareBack(st: BUState, set: Setter): void {
+  const stRef = useRef(st);
+  stRef.current = st;
+  const lastExitTry = useRef(0);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (backStep(stRef.current, set, () => bus.emit('bu-country-clear'))) return true;
+      const now = Date.now();
+      if (now - lastExitTry.current < EXIT_WINDOW_MS) return false; // 두 번째 — 기본 동작(종료)
+      lastExitTry.current = now;
+      ToastAndroid.show('Press back again to exit', ToastAndroid.SHORT);
+      return true;
+    });
+    return () => sub.remove();
+  }, [set]);
+}

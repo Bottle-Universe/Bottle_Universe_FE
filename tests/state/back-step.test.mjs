@@ -1,0 +1,56 @@
+// Android 뒤로가기 한 단계(useHardwareBack.backStep) — 위에 떠 있는 것부터 닫는 순서.
+// 실행: npm run test:state
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+const { backStep } = await import('../../src/state/useHardwareBack.ts');
+
+const base = {
+  tab: 'scan', page: null, backTo: null, scanResultOn: false, emailVerify: null,
+  searchOn: false, q: '', filterOn: false, hintOn: false, sel: null, focus: null, country: null, uniMode: null,
+  profile: null, socialNicknamePrompt: null, authView: 'login',
+};
+// 상태에 패치를 계속 적용하며 뒤로가기를 끝까지 누른다 → 단계별로 무엇을 닫았는지
+function pressUntilExit(state) {
+  let s = { ...base, ...state };
+  const steps = [];
+  for (let i = 0; i < 20; i++) {
+    let patch = null; let cleared = false;
+    const handled = backStep(s, (p) => { patch = typeof p === 'function' ? p(s) : p; }, () => { cleared = true; });
+    if (!handled) { steps.push('EXIT'); break; }
+    if (cleared) { steps.push('country'); s = { ...s, country: null }; continue; }
+    steps.push(Object.keys(patch).filter((k) => k !== 'backTo' && k !== 'q' && k !== 'focus' && k !== 'authError' && k !== 'authErrorCode').join('+'));
+    s = { ...s, ...patch };
+  }
+  return { steps, s };
+}
+
+test('상세(스캔 기록에서 연) → 스캔 기록 → 탭 화면 → 첫 탭 → 종료', () => {
+  const { steps } = pressUntilExit({ tab: 'acct', page: 'detail', backTo: 'scans', profile: { name: 'a' } });
+  assert.deepEqual(steps, ['page', 'page', 'tab', 'EXIT']);
+});
+
+test('상세에서 돌아갈 곳이 있으면 그 화면으로', () => {
+  let patch;
+  backStep({ ...base, page: 'detail', backTo: 'report' }, (p) => { patch = p; }, () => {});
+  assert.deepEqual(patch, { page: 'report', backTo: null });
+});
+
+test('우주: 검색창 → 필터 → 힌트 → 선택 카드 → 선택 나라 → 지구본→별자리 → 첫 탭 → 종료', () => {
+  const { steps } = pressUntilExit({ tab: 'universe', searchOn: true, filterOn: true, hintOn: true, sel: 'x', country: { id: '826' }, uniMode: 'globe' });
+  assert.deepEqual(steps, ['searchOn', 'filterOn', 'hintOn', 'sel', 'country', 'uniMode', 'tab', 'EXIT']);
+});
+
+test('팝업이 먼저: 이메일 인증 결과 → 스캔 결과 → 서브 화면', () => {
+  const { steps } = pressUntilExit({ emailVerify: { status: 'success' }, scanResultOn: true, page: 'reco' });
+  assert.deepEqual(steps, ['emailVerify', 'scanResultOn', 'page', 'EXIT']);
+});
+
+test('비로그인 계정 탭: 닉네임 입력 → 가입 화면 → 로그인 화면(첫 탭으로) → 종료', () => {
+  const { steps } = pressUntilExit({ tab: 'acct', socialNicknamePrompt: 'google', authView: 'signup' });
+  assert.deepEqual(steps, ['socialNicknamePrompt', 'authView', 'tab', 'EXIT']);
+});
+
+test('첫 탭(스캔)에서 닫을 게 없으면 처리하지 않음(종료 안내로)', () => {
+  assert.equal(backStep(base, () => { throw new Error('no set'); }, () => {}), false);
+});

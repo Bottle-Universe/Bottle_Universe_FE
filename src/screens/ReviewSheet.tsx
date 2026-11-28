@@ -1,7 +1,7 @@
 // ReviewSheet — 바틀 상세의 "리뷰 작성" 팝업. 짧은 리뷰(15축 슬라이더) | 긴 리뷰(본문 → LLM 분석) 중 택1.
 // 대표 리뷰 1개 정책: 수정 시 방식 변경 가능, 저장하면 서버가 기존 점수를 새 점수로 교체한다.
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Animated, BackHandler, Easing, KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
 import Slider from '@react-native-community/slider';
 import { C, font, ink, paper, radius, shadow } from '../theme/tokens';
 import { Btn, FormNotice, T } from '../components/ui';
@@ -56,6 +56,17 @@ export default function ReviewSheet({
       setBusy(false);
     }
   };
+
+  // Android 뒤로가기 — 작성 창만 닫는다(저장 중엔 무시). 앱 전체 처리(useHardwareBack)보다 나중에 등록돼 먼저 받는다.
+  const backRef = useRef({ busy, onClose });
+  backRef.current = { busy, onClose };
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!backRef.current.busy) backRef.current.onClose();
+      return true;
+    });
+    return () => sub.remove();
+  }, []);
 
   return (
     <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 10 }}>
