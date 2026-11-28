@@ -126,18 +126,19 @@ function hash(s: string, n: number): number {
 }
 
 // 국가 배정 — world-atlas countries의 ISO 숫자 id 기준
+// 국가 코드는 world-atlas·도감과 같은 3자리(예: '056' 벨기에, '036' 호주) — 2자리면 지구본 색·국가 집계에서 빠진다
 const CO: Record<string, string[]> = {
   '158': ['whisky_wp_0281', 'whisky_wp_0280'],
   '826': ['whisky_wd_0695', 'whisky_wd_0230', 'whisky_wp_0197', 'whisky_wp_0204', 'whisky_0396', 'whisky_wp_0049', 'whisky_wd_0467', 'whisky_wp_0029', 'whisky_wp_0297', 'whisky_wp_0293', 'whisky_wp_0395', 'whisky_wd_0273', 'whisky_wp_0124', 'whisky_wp_0212', 'whisky_wp_0223', 'whisky_wp_0274', 'whisky_0731'],
   '392': ['whisky_wp_0441', 'jpwhisky_001', 'whisky_wp_0237', 'sake_0474', 'sake_0081', 'sake_0232', 'sake_0010', 'sake_0527', 'sake_0068', 'sake_0149'],
   '840': ['whisky_wp_0113', 'whisky_wp_0329', 'whisky_wp_0429', 'whisky_wp_0438', 'whisky_wp_0152', 'beer_19417', 'beer_22373', 'beer_45761', 'beer_2491', 'beer_2490', 'wine_028151', 'wine_078245'],
-  '56': ['beer_2818', 'beer_2817', 'beer_18363', 'beer_0588', 'beer_13305'],
+  '056': ['beer_2818', 'beer_2817', 'beer_18363', 'beer_0588', 'beer_13305'],
   '372': ['beer_2618'], '554': ['wine_031782'],
   '250': ['wine_085368', 'wine_038994', 'wine_095065'], '276': ['wine_005194'],
-  '380': ['wine_009655', 'wine_124788'], '36': ['wine_029787'],
+  '380': ['wine_009655', 'wine_124788'], '036': ['wine_029787'],
 };
 
-const C_KO: Record<string, string> = { '158': 'Taiwan', '826': 'United Kingdom', '392': 'Japan', '840': 'United States', '56': 'Belgium', '372': 'Ireland', '554': 'New Zealand', '250': 'France', '276': 'Germany', '380': 'Italy', '36': 'Australia' };
+const C_KO: Record<string, string> = { '158': 'Taiwan', '826': 'United Kingdom', '392': 'Japan', '840': 'United States', '056': 'Belgium', '372': 'Ireland', '554': 'New Zealand', '250': 'France', '276': 'Germany', '380': 'Italy', '036': 'Australia' };
 
 const CBY: Record<string, string> = {};
 Object.keys(CO).forEach((c) => { CO[c].forEach((id) => { CBY[id] = c; }); });

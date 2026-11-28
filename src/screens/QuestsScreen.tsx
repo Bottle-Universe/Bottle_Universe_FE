@@ -3,7 +3,7 @@
 import React, { useMemo } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { BU, Cat, TastedRecord } from '../data/bottles';
-import { dogamIndex } from '../data/dogam';
+import { atlasIndex } from '../data/atlas';
 import { C, ink, radius } from '../theme/tokens';
 import { useBU } from '../state/store';
 import { NewsRule, Overline, ProgressBar, T, Tag } from '../components/ui';
@@ -27,7 +27,7 @@ export interface QuestRow {
 
 export interface QuestData {
   drunkArr: TastedRecord[]; // 시음 레코드 (시드+데이터셋)
-  ctryKeys: string[]; // 도감 전체 국가(바틀 있는 92개국)
+  ctryKeys: string[]; // 도감 전체 국가(바틀 있는 나라 — 서버 기준)
   drunkCtry: string[]; // 시음한 국가 iso
   catCnt: Partial<Record<Cat, number>>;
   clCnt: Record<string, number>;
@@ -43,7 +43,7 @@ export function computeQuestData(registered: string[]): QuestData {
   const drunkArr = BU.tastedList(); // 실제 시음 레코드
   const drunkByCtry = BU.drunkByCountry(); // {iso: 시음 수}
   const drunkCtry = Object.keys(drunkByCtry);
-  const ctryKeys = Object.keys(dogamIndex.countries); // 데이터셋 국가 92개
+  const ctryKeys = Object.keys(atlasIndex().countries); // 도감 국가(서버 기준, 오프라인이면 앱 데이터)
   const catCnt: Partial<Record<Cat, number>> = {};
   const clCnt: Record<string, number> = {};
   drunkArr.forEach((r) => {

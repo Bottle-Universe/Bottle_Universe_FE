@@ -33,7 +33,13 @@ export function accountId(p: Profile | null): string {
 }
 
 // 시드 바틀 옛 id(mc12 등)로 저장된 기록을 서버 상품 id로 읽는다(legacyIds.ts). 다음 저장 때 새 id로 기록된다.
-const migrate = (r: TastedRecord): TastedRecord => (LEGACY_IDS[r.id] ? { ...r, id: LEGACY_IDS[r.id] } : r);
+// 국가 코드도 3자리로 맞춘다(이전 시드의 '56'·'36' → '056'·'036' — 지구본·도감 키와 같게).
+const padIso = (iso: string | null) => (iso && /^\d{1,2}$/.test(iso) ? iso.padStart(3, '0') : iso);
+const migrate = (r: TastedRecord): TastedRecord => {
+  const id = LEGACY_IDS[r.id] || r.id;
+  const iso = padIso(r.iso);
+  return id === r.id && iso === r.iso ? r : { ...r, id, iso };
+};
 const uniq = () => { const seen = new Set<string>(); return (r: TastedRecord) => !seen.has(r.id) && !!seen.add(r.id); };
 
 // 계정별 id 집합(JSON 배열) 읽기·고치기

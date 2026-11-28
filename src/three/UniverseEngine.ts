@@ -5,7 +5,8 @@ import { ExpoWebGLRenderingContext } from 'expo-gl';
 import { feature as topoFeature } from 'topojson-client';
 import { BU } from '../data/bottles';
 import { bus, CountryInfo } from '../lib/events';
-import { dogamIndex, loadCountry, countryEn, DogamBottle } from '../data/dogam';
+import { countryEn, DogamBottle } from '../data/dogam';
+import { atlasIndex, atlasTotal, countryPins } from '../data/atlas';
 import { dotTexture, glowTexture, ringTexture, MapTexture, Feature, Ring } from './textures';
 // world-atlas countries-50m (오프라인 번들)
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -90,7 +91,8 @@ export class UniverseEngine {
   private _lastDrunk: Record<string, number> = {}; // 국가별 시음 수 스냅샷 — 변경분만 지도 리페인트
   private _country: Feature | null = null;
   private _countryBottles: DogamBottle[] = []; // 선택 국가의 데이터셋 바틀(핀용, 상한 적용)
-  private static PIN_CAP = 600;
+  private static PIN_CAP = 600; // 앱 데이터(오프라인 대비)로 그릴 때 국가당 핀 상한
+  private static PIN_SERVER = 200; // 서버 목록으로 그릴 때(이름순 50개 × 4번 요청)
 
   // 라벨
   private _labels: { b: PointB; v: THREE.Vector3 }[] = [];
@@ -273,6 +275,11 @@ export class UniverseEngine {
       }
       if (this._country) this.emitCountry(this._country);
     }));
+    // 도감 국가 요약이 서버 값으로 바뀌면 지도 전체를 다시 칠하고 선택 국가 정보를 갱신
+    this._off.push(bus.on('bu-atlas-updated', () => {
+      if (this._features) this._map.paint(this._features, this.mapStats());
+      if (this._country) this.emitCountry(this._country);
+    }));
     this._off.push(bus.on('bu-pulse', ({ id }) => this.reveal(id)));
     this._off.push(bus.on('bu-country-clear', () => this.deselectCountry()));
 
@@ -431,20 +438,20 @@ export class UniverseEngine {
   private emitCountry(f: Feature | null) {
     let d: CountryInfo | null = null;
     if (f) {
-      const idx = dogamIndex.countries[f.id];
+      const idxTotal = atlasTotal(f.id);
       const drunk = BU.drunkByCountry()[f.id] || 0;
       // 표시명은 영어 표준 — countryEn 맵 우선, 미등재 국가는 world-atlas 영문명
       const en = countryEn(f.id);
-      const ko = (en !== f.id ? en : '') || f.name || (idx && idx.ko) || f.id;
-      d = { id: f.id, name: f.name, ko, total: idx ? idx.total : drunk, drunk };
+      const ko = (en !== f.id ? en : '') || f.name || f.id;
+      d = { id: f.id, name: f.name, ko, total: idxTotal || drunk, drunk };
     }
     bus.emit('bu-country', d);
   }
 
-  // 선택 국가의 데이터셋 바틀 지연 로드 → 핀 재구성
+  // 선택 국가의 바틀 지연 로드 → 핀 재구성. 서버 이름순 앞쪽(PIN_SERVER개), 서버에 못 닿으면 앱 데이터 앞부분(PIN_CAP개).
   private loadCtry(iso: string) {
     this._countryBottles = [];
-    loadCountry(iso).then((data) => {
+    countryPins(iso, UniverseEngine.PIN_CAP, UniverseEngine.PIN_SERVER).then((data) => {
       if (!this._country || this._country.id !== iso) return; // 그새 다른 국가 선택됨
       this._countryBottles = data.slice(0, UniverseEngine.PIN_CAP);
       if (this._grpGlobe) this.buildPoints();
@@ -627,7 +634,8 @@ export class UniverseEngine {
   private mapStats(): Record<string, { total: number; drunk: number }> {
     const drunk = BU.drunkByCountry();
     const out: Record<string, { total: number; drunk: number }> = {};
-    for (const iso in dogamIndex.countries) out[iso] = { total: dogamIndex.countries[iso].total, drunk: drunk[iso] || 0 };
+    const idx = atlasIndex().countries;
+    for (const iso in idx) out[iso] = { total: idx[iso].total, drunk: drunk[iso] || 0 };
     // 시음했지만 인덱스에 없는 국가도 반영
     for (const iso in drunk) if (!out[iso]) out[iso] = { total: drunk[iso], drunk: drunk[iso] };
     return out;

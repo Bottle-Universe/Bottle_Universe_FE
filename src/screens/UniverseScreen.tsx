@@ -14,7 +14,7 @@ import {
 import Slider from '@react-native-community/slider';
 import UniverseView from '../three/UniverseView';
 import { BU, Bottle, Cat } from '../data/bottles';
-import { dogamIndex } from '../data/dogam';
+import { atlasIndex } from '../data/atlas';
 import { bus } from '../lib/events';
 import { isDrunk, useBU } from '../state/store';
 import { C, GINK, NEON, font, ink, paper, shadow } from '../theme/tokens';
@@ -256,7 +256,7 @@ export default function UniverseScreen() {
   const tastedCount = tastedList.length;
   const uniSub = dark
     ? `${tastedCount} tastings · flavor vectors in 3D (UMAP)`
-    : `${dogamIndex.meta.total.toLocaleString('en-US')} bottles · projected on true origin`;
+    : `${atlasIndex().total.toLocaleString('en-US')} bottles · projected on true origin`;
 
   // 검색 결과 — ko+en+notes, hiddenId 제외, 상위 6
   const qt = st.q.trim().toLowerCase();

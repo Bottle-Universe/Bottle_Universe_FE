@@ -2,7 +2,8 @@
 // 개인 식별 없이 집계만 산출(콘솔은 이 결과만 소비). 백엔드 승격 시 이 계산을 일별 배치+k-익명으로 이관.
 import { AnalyticsEvent } from './events';
 import { BU, Cat } from '../data/bottles';
-import { dogamIndex, countryEn } from '../data/dogam';
+import { countryEn } from '../data/dogam';
+import { atlasIndex } from '../data/atlas';
 
 export interface FunnelStep { key: string; label: string; count: number; pct: number } // pct = 직전 단계 대비
 export interface MixItem { key: string; label: string; count: number; color: string }
@@ -86,7 +87,7 @@ export function computeInsights(events: AnalyticsEvent[]): Insights {
     funnel, catMix, countryTop, clusterMix,
     path: { vlm, manual, recognized: recognized.length, noMatch: results.length - recognized.length, avgConf },
     activity,
-    coverage: { countries: isos.size, countryTotal: dogamIndex.meta.countries, cats: cats.size, catTotal: 4 },
+    coverage: { countries: isos.size, countryTotal: atlasIndex().countryCount, cats: cats.size, catTotal: 4 },
   };
 }
 export { CAT_COLOR, NEUTRAL };

@@ -12,6 +12,7 @@ import { track } from '../analytics/events';
 import * as auth from '../auth';
 import * as collection from '../collection/api';
 import { serverToDogam, serverToRecord } from '../collection/records';
+import { refreshAtlas } from '../data/atlas';
 import * as Linking from 'expo-linking';
 import { Platform } from 'react-native';
 
@@ -220,6 +221,10 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   }, [acct, set]);
 
   useEffect(() => () => { timers.current.forEach(clearTimeout); }, []);
+
+  // 도감 국가 요약 — 서버 기준(앱 시작·계정 전환 때 다시 받음). 받으면 지구본 색·과제·통계를 다시 그린다.
+  useEffect(() => bus.on('bu-atlas-updated', () => set((s) => ({ dataVersion: s.dataVersion + 1 }))), [set]);
+  useEffect(() => { refreshAtlas(); }, [acct]);
 
   // 상세 열람 계측 — page='detail' 진입 시 1회(같은 바틀 반복 제외)
   const lastDetail = useRef('');

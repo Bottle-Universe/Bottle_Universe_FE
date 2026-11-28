@@ -96,6 +96,9 @@ test('옛 시드 id(mc12 등)로 저장된 시음 기록·추천 피드백은 �
   // 옛 id·새 id 가 같이 있으면 하나로 합치고, 서버에 없는 옛 바틀(rochefort)은 그대로 둔다
   await storage.setItem('bu:tasted:legacy', JSON.stringify([r('mc12'), r('whisky_wd_0695'), r('rochefort')]));
   assert.deepEqual((await db.getTasted('legacy')).map((x) => x.id), ['whisky_wd_0695', 'rochefort']);
+  // 이전 시드의 2자리 국가 코드('56' 벨기에)는 3자리로 읽는다 — 지구본·도감 키와 같게
+  await storage.setItem('bu:tasted:legacy-iso', JSON.stringify([{ ...r('dl-tremens'), iso: '56' }, { ...r('x1'), iso: '826' }]));
+  assert.deepEqual((await db.getTasted('legacy-iso')).map((x) => [x.id, x.iso]), [['beer_2818', '056'], ['x1', '826']]);
   // 시드 바틀은 모두 서버 상품 id 형식이고 옛 id 표의 대상과 일치한다
   const { LEGACY_IDS } = await import('../../src/data/legacyIds.ts');
   const seed = new Set(BU.list.map((b) => b.id));

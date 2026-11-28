@@ -1,20 +1,19 @@
-// 도감 시트 — 지구본에서 국가를 탭하면 뜨는 팝업. 그 나라 데이터셋 바틀을 열람(읽기 전용).
+// 도감 시트 — 지구본에서 국가를 탭하면 뜨는 팝업. 그 나라 바틀을 열람(읽기 전용).
 // 미시음은 ???로 마스킹(카테고리·도수·지역만 힌트), 시음한 것은 공개. 등록은 라벨 스캔으로만 이뤄진다.
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+// 데이터는 서버 기준(data/atlas.ts): 이름순 50개씩 + 주종 필터, 검색은 서버 /lookup. 서버에 못 닿으면 앱에 든 데이터(오프라인 대비).
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Easing, FlatList, Pressable, TextInput, View } from 'react-native';
 import { BU, Cat } from '../data/bottles';
 import { bus, CountryInfo } from '../lib/events';
-import { loadCountry, DogamBottle, countryTotal, regionEn } from '../data/dogam';
+import { DogamBottle, regionEn } from '../data/dogam';
+import { AtlasSource, atlasIndex, atlasTotal, countryPage, searchCountry } from '../data/atlas';
 import { isDrunk, useBU } from '../state/store';
 import { C, GINK, font, ink, paper, shadow } from '../theme/tokens';
 import { Overline, ProgressBar, T, Tag } from '../components/ui';
-import { getCountryProducts } from '../catalog/api';
-import type { DogamItem } from '../catalog/api';
-import { catOf } from './DetailServerSections';
-import { clusterFor } from '../data/adapter';
 
 const CAT_KO: Record<Cat, string> = { sake: 'Sake', wine: 'Wine', beer: 'Beer', whisky: 'Whisky' };
-const RENDER_CAP = 300; // 검색/렌더 상한 (대국가 성능)
+const CAT_ORDER: Cat[] = ['whisky', 'wine', 'beer', 'sake'];
+const RENDER_CAP = 300; // 앱 데이터(오프라인) 목록 렌더 상한 (대국가 성능)
 
 function Rise({ children }: { children: React.ReactNode }) {
   const v = useRef(new Animated.Value(0)).current;
@@ -60,59 +59,60 @@ function Row({ b, tasted, onOpen }: { b: DogamBottle; tasted: boolean; onOpen: (
   );
 }
 
-// 서버 도감 항목 → 시트 행(DogamBottle). 국가는 시트의 iso, 계열은 이름으로 추정.
-function fromServer(it: DogamItem): DogamBottle {
-  const cat = catOf(it.product.category) ?? 'whisky';
-  return { id: it.product.id, n: it.product.name, cat, cl: clusterFor(cat, it.product.name), abv: it.product.abv, rg: it.product.region || null };
-}
+interface ListState { source: AtlasSource; rows: DogamBottle[]; cursor: string | null; total: number; loading: boolean; failed: boolean }
 
 export default function DogamSheet({ country }: { country: CountryInfo }) {
   const { st, set } = useBU();
-  const [all, setAll] = useState<DogamBottle[] | null>(null);
-  const [q, setQ] = useState('');
-  const [dq, setDq] = useState(''); // 디바운스된 검색어 — 대국가(95K) 필터를 매 키입력마다 돌리지 않음
   const iso = country.id;
-  // 서버 폴백 — 앱에 든 국가 데이터가 없거나(0개) 불러오지 못하면 서버 도감 목록(GET /v1/dogam/countries/{iso}/products)
-  const [srv, setSrv] = useState<{ total: number; cursor: string | null; loading: boolean; failed: boolean } | null>(null);
-  const srvSeq = useRef(0);
+  const [cat, setCat] = useState<Cat | null>(null);
+  const [list, setList] = useState<ListState | null>(null);
+  const [q, setQ] = useState('');
+  const [dq, setDq] = useState(''); // 디바운스된 검색어 — 입력마다 서버를 부르지 않음
+  const [found, setFound] = useState<{ q: string; source: AtlasSource; rows: DogamBottle[] } | null>(null);
+  const [searching, setSearching] = useState(false);
+  const seq = useRef(0);
+  const sseq = useRef(0);
 
-  const loadServer = (cursor: string | null) => {
-    const mySeq = ++srvSeq.current;
-    setSrv((s) => ({ total: s?.total ?? 0, cursor: s?.cursor ?? null, loading: true, failed: false }));
-    getCountryProducts(iso, { cursor, limit: 50 })
+  // 목록 한 페이지 — from=null 이면 처음부터(교체), 아니면 이어 붙이기
+  const loadPage = useCallback((from: string | null, c: Cat | null) => {
+    const mySeq = ++seq.current;
+    setList((s) => (from && s ? { ...s, loading: true, failed: false } : { source: 'server', rows: [], cursor: null, total: 0, loading: true, failed: false }));
+    countryPage(iso, { cursor: from, cat: c })
       .then((p) => {
-        if (mySeq !== srvSeq.current) return;
-        const rows = p.items.map(fromServer);
-        setAll((cur) => (cursor && cur ? cur.concat(rows.filter((r) => !cur.some((c) => c.id === r.id))) : rows));
-        setSrv({ total: p.country?.total ?? rows.length, cursor: p.nextCursor, loading: false, failed: false });
+        if (mySeq !== seq.current) return;
+        setList((s) => ({
+          source: p.source,
+          rows: from && s ? s.rows.concat(p.rows.filter((r) => !s.rows.some((x) => x.id === r.id))) : p.rows,
+          cursor: p.cursor, total: p.total, loading: false, failed: false,
+        }));
       })
-      .catch(() => { if (mySeq === srvSeq.current) { setSrv((s) => ({ total: s?.total ?? 0, cursor: s?.cursor ?? null, loading: false, failed: true })); setAll((cur) => cur ?? []); } });
-  };
+      .catch(() => { if (mySeq === seq.current) setList((s) => (s ? { ...s, loading: false, failed: true } : s)); });
+  }, [iso]);
 
+  useEffect(() => { setCat(null); setQ(''); setDq(''); setFound(null); }, [iso]);
+  useEffect(() => { loadPage(null, cat); }, [loadPage, cat]);
+
+  useEffect(() => { const t = setTimeout(() => setDq(q.trim()), 350); return () => clearTimeout(t); }, [q]);
   useEffect(() => {
-    let alive = true;
-    setAll(null); setSrv(null); srvSeq.current++;
-    loadCountry(iso)
-      .then((d) => { if (!alive) return; if (d.length) setAll(d); else loadServer(null); })
-      .catch(() => { if (alive) loadServer(null); });
-    return () => { alive = false; };
-  }, [iso]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!dq) { setFound(null); setSearching(false); return; }
+    const mySeq = ++sseq.current;
+    setSearching(true);
+    searchCountry(iso, dq, regionEn)
+      .then((r) => { if (mySeq === sseq.current) setFound({ q: dq, source: r.source, rows: cat ? r.rows.filter((b) => b.cat === cat) : r.rows }); })
+      .catch(() => { if (mySeq === sseq.current) setFound({ q: dq, source: 'local', rows: [] }); })
+      .finally(() => { if (mySeq === sseq.current) setSearching(false); });
+  }, [iso, dq, cat]);
 
-  useEffect(() => { const t = setTimeout(() => setDq(q), 220); return () => clearTimeout(t); }, [q]);
-
-  const total = countryTotal(iso) || srv?.total || 0;
-  // 검색 필터 + 상한. 시음 표시(dataVersion)로는 재필터하지 않고 FlatList extraData로 행만 갱신.
-  const rows = useMemo(() => {
-    if (!all) return [];
-    const qt = dq.trim().toLowerCase();
-    const src = qt ? all.filter((b) => (b.n + ' ' + (b.rg || '') + ' ' + (regionEn(b.rg) || '')).toLowerCase().includes(qt)) : all;
-    return src.slice(0, RENDER_CAP);
-  }, [all, dq]);
-
+  const total = atlasTotal(iso);
+  const cats = atlasIndex().countries[iso]?.cats || {};
+  const catList = CAT_ORDER.filter((c) => (cats[c] || 0) > 0);
+  const searchMode = !!dq;
+  const rows = searchMode ? (found?.rows ?? []) : (list ? (list.source === 'local' ? list.rows.slice(0, RENDER_CAP) : list.rows) : []);
   const pct = total ? Math.round((country.drunk / total) * 100) : 0;
+  const offline = (searchMode ? found?.source : list?.source) === 'local';
 
-  // 바틀 없는 나라(지도에서 회색) = 준비 중 — 빈 목록 대신 Coming soon 안내. 서버 확인 중이면 기다린다.
-  if (total === 0 && !(srv?.loading || all == null)) {
+  // 바틀 없는 나라(지도에서 회색) = 준비 중 — 빈 목록 대신 Coming soon 안내. 목록을 확인하는 중이면 기다린다.
+  if (total === 0 && !(list?.loading) && !(list && list.rows.length)) {
     return (
       <Rise>
         <View style={{ paddingTop: 12, paddingHorizontal: 14, paddingBottom: 26 }}>
@@ -138,11 +138,44 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
     );
   }
 
+  const footer = () => {
+    if (searchMode) {
+      if (searching) return <ActivityIndicator color={C.accent} style={{ paddingVertical: 10 }} />;
+      return found && found.source === 'server' && found.rows.length ? (
+        <T style={{ fontSize: 10, color: ink(45), paddingVertical: 10, textAlign: 'center' }}>Closest matches by name</T>
+      ) : null;
+    }
+    if (!list) return null;
+    if (list.loading) return <ActivityIndicator color={C.accent} style={{ paddingVertical: 10 }} />;
+    if (list.source === 'server') {
+      if (list.failed) {
+        return (
+          <Pressable onPress={() => loadPage(list.cursor, cat)} hitSlop={6} style={{ paddingVertical: 10, alignItems: 'center' }}>
+            <T sb style={{ fontSize: 11.5, color: C.accent2_700 }}>Couldn’t load more — tap to retry</T>
+          </Pressable>
+        );
+      }
+      return list.cursor ? (
+        <Pressable onPress={() => loadPage(list.cursor, cat)} hitSlop={6} style={{ paddingVertical: 10, alignItems: 'center' }}>
+          <T sb style={{ fontSize: 11.5, color: C.accent700 }}>
+            {`Load more · ${list.rows.length.toLocaleString('en-US')} / ${list.total.toLocaleString('en-US')}`}
+          </T>
+        </Pressable>
+      ) : null;
+    }
+    return list.rows.length > RENDER_CAP ? (
+      <T style={{ fontSize: 10, color: ink(45), paddingVertical: 10, textAlign: 'center' }}>
+        Showing {RENDER_CAP.toLocaleString('en-US')} / {list.rows.length.toLocaleString('en-US')} — narrow with search
+      </T>
+    ) : null;
+  };
+
   return (
     <Rise>
       <View style={{ paddingTop: 12, paddingHorizontal: 14, paddingBottom: 2 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <Overline>Atlas · Origin</Overline>
+          {offline && <Tag kind="neutral" style={{ paddingVertical: 1 }}>Offline copy</Tag>}
           <View style={{ flex: 1 }} />
           <Pressable onPress={() => bus.emit('bu-country-clear')} hitSlop={10}>
             <T style={{ fontSize: 16, color: C.text, lineHeight: 20 }}>×</T>
@@ -156,10 +189,25 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
           <ProgressBar pct={pct} color={C.green} height={5} style={{ flex: 1, borderRadius: 2 }} />
           <T style={{ fontSize: 10.5, color: ink(55) }}>{country.drunk}/{total} tasted · {pct}%</T>
         </View>
+        {catList.length > 1 && (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 9 }}>
+            {[null, ...catList].map((c) => {
+              const on = cat === c;
+              return (
+                <Pressable key={c || 'all'} onPress={() => setCat(c)} hitSlop={4}
+                  style={{ paddingVertical: 3, paddingHorizontal: 9, borderRadius: 2, borderWidth: 1, borderColor: on ? C.accent : C.neutral300, backgroundColor: on ? C.accent100 : 'transparent' }}>
+                  <T sb style={{ fontSize: 10.5, color: on ? C.accent800 : ink(65) }}>
+                    {c ? `${CAT_KO[c]} ${(cats[c] || 0).toLocaleString('en-US')}` : 'All'}
+                  </T>
+                </Pressable>
+              );
+            })}
+          </View>
+        )}
         <TextInput
           value={q}
           onChangeText={setQ}
-          placeholder="Search name · region"
+          placeholder="Search by name"
           placeholderTextColor={C.neutral400}
           autoCorrect={false}
           underlineColorAndroid="transparent"
@@ -171,7 +219,7 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
         />
       </View>
 
-      {all == null ? (
+      {!searchMode && (!list || (list.loading && !list.rows.length)) ? (
         <View style={{ paddingVertical: 30, alignItems: 'center' }}>
           <ActivityIndicator color={C.accent} />
           <T style={{ fontSize: 11, color: ink(55), marginTop: 8 }}>Loading atlas…</T>
@@ -194,30 +242,13 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
             />
           )}
           ListEmptyComponent={
-            <T style={{ fontSize: 11.5, color: ink(55), paddingVertical: 16, textAlign: 'center' }}>
-              No matching bottles
-            </T>
-          }
-          ListFooterComponent={
-            srv ? (
-              // 서버 목록 — 이름순 50개씩, 더 보기
-              srv.cursor && !srv.loading ? (
-                <Pressable onPress={() => loadServer(srv.cursor)} hitSlop={6} style={{ paddingVertical: 10, alignItems: 'center' }}>
-                  <T sb style={{ fontSize: 11.5, color: C.accent700 }}>
-                    {`Load more · ${all.length.toLocaleString('en-US')} / ${srv.total.toLocaleString('en-US')}`}
-                  </T>
-                </Pressable>
-              ) : srv.loading ? (
-                <ActivityIndicator color={C.accent} style={{ paddingVertical: 10 }} />
-              ) : srv.failed ? (
-                <T style={{ fontSize: 10, color: ink(45), paddingVertical: 10, textAlign: 'center' }}>Couldn’t load more from the catalog</T>
-              ) : null
-            ) : all.length > RENDER_CAP && !q.trim() ? (
-              <T style={{ fontSize: 10, color: ink(45), paddingVertical: 10, textAlign: 'center' }}>
-                Showing {RENDER_CAP.toLocaleString('en-US')} / {all.length.toLocaleString('en-US')} — narrow with search
+            (searchMode && searching) || (!searchMode && list?.loading) ? null : (
+              <T style={{ fontSize: 11.5, color: ink(55), paddingVertical: 16, textAlign: 'center' }}>
+                {searchMode ? 'No matching bottles' : list?.failed ? 'Couldn’t load this country’s bottles' : 'No bottles'}
               </T>
-            ) : null
+            )
           }
+          ListFooterComponent={footer()}
         />
       )}
     </Rise>

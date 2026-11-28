@@ -7,6 +7,7 @@ export type BusEvents = {
   'bu-country-clear': void;
   'bu-pulse': { id: string };
   'bu-data-updated': void;
+  'bu-atlas-updated': void; // 도감 국가 요약이 서버 값으로 바뀜(data/atlas.ts)
 };
 
 type Handler<T> = (payload: T) => void;
