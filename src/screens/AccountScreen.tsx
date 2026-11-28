@@ -57,15 +57,20 @@ const TASTED_PREVIEW = 5; // "Bottles tasted"는 처음엔 최신 5개만 — �
 export default function AccountScreen() {
   const { st, set, logout, goBottle, markTasted } = useBU();
   // PPT 시연용 데모 시음 데이터 로드 상태 — null=미실행, 'loading', 숫자=등록 개수
-  const [demoState, setDemoState] = useState<null | 'loading' | number>(null);
+  const [demoState, setDemoState] = useState<null | 'loading' | 'failed' | number>(null); // failed = 불러오기 실패(다시 누를 수 있음)
   const [showAllTasted, setShowAllTasted] = useState(false);
   const loadDemo = async () => {
     if (demoState === 'loading') return;
     setDemoState('loading');
-    const recs = await buildDemoRecords();
-    recs.forEach(markTasted); // 실데이터 레코드 등록 → 별자리·지구본·과제·리포트 즉시 채워짐
-    seedSampleEvents(); // 인사이트 콘솔 데모 이벤트(퍼널·KPI)도 함께
-    setDemoState(recs.length);
+    try {
+      const recs = await buildDemoRecords();
+      if (!recs.length) throw new Error('no demo records');
+      recs.forEach(markTasted); // 실데이터 레코드 등록 → 별자리·지구본·과제·리포트 즉시 채워짐
+      seedSampleEvents(); // 인사이트 콘솔 데모 이벤트(퍼널·KPI)도 함께
+      setDemoState(recs.length);
+    } catch {
+      setDemoState('failed'); // "Loading demo…" 에 멈추지 않게 — 다시 누를 수 있다
+    }
   };
   // st.dataVersion — BU.drunk 변경(스캔 등록) 시 재계산 트리거
   const qd = useMemo(() => computeQuestData(st.registered), [st.registered, st.dataVersion]);
@@ -229,7 +234,7 @@ export default function AccountScreen() {
           {/* PPT 시연용 — 실데이터 주종별 10개(총 ~40종, 7개국) 시음 등록 + 인사이트 데모 이벤트 */}
           <Btn
             kind="secondary"
-            label={demoState === 'loading' ? 'Loading demo…' : typeof demoState === 'number' ? `Demo loaded · ${demoState} bottles` : 'Load demo tastings (PPT)'}
+            label={demoState === 'loading' ? 'Loading demo…' : typeof demoState === 'number' ? `Demo loaded · ${demoState} bottles` : demoState === 'failed' ? 'Couldn’t load demo — try again' : 'Load demo tastings (PPT)'}
             onPress={loadDemo}
             disabled={demoState === 'loading' || typeof demoState === 'number'}
             style={{ marginTop: 10, alignSelf: 'flex-start' }}

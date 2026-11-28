@@ -92,7 +92,7 @@ export class UniverseEngine {
   private _country: Feature | null = null;
   private _countryBottles: DogamBottle[] = []; // 선택 국가의 데이터셋 바틀(핀용, 상한 적용)
   private static PIN_CAP = 600; // 앱 데이터(오프라인 대비)로 그릴 때 국가당 핀 상한
-  private static PIN_SERVER = 200; // 서버 목록으로 그릴 때(이름순 50개 × 4번 요청)
+  private static PIN_SERVER = 50; // 앱 데이터에 없는 나라만 서버 첫 페이지(이름순 50개)
 
   // 라벨
   private _labels: { b: PointB; v: THREE.Vector3 }[] = [];
@@ -448,7 +448,7 @@ export class UniverseEngine {
     bus.emit('bu-country', d);
   }
 
-  // 선택 국가의 바틀 지연 로드 → 핀 재구성. 서버 이름순 앞쪽(PIN_SERVER개), 서버에 못 닿으면 앱 데이터 앞부분(PIN_CAP개).
+  // 선택 국가의 바틀 지연 로드 → 핀 재구성. 앱 데이터 앞부분(PIN_CAP개), 앱 데이터에 없는 나라만 서버 첫 페이지(PIN_SERVER개).
   private loadCtry(iso: string) {
     this._countryBottles = [];
     countryPins(iso, UniverseEngine.PIN_CAP, UniverseEngine.PIN_SERVER).then((data) => {

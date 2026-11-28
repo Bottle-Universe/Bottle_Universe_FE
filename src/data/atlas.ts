@@ -81,19 +81,15 @@ export async function countryPage(iso: string, opts: { cursor?: string | null; c
   }
 }
 
-// 지구본 핀용 — 서버 앞쪽 몇 페이지(이름순, 최대 maxServer개). 서버에 못 닿으면 앱 데이터 앞부분(maxLocal개).
+// 지구본 핀용 — 핀은 지도 위 점이라 앱 데이터 앞부분(maxLocal개)을 바로 쓴다. 앱 데이터에 없는 나라만 서버 첫 페이지.
+// 서버 국가별 목록은 한 번에 약 7초라(2026-11-28 측정) 핀까지 서버로 부르면 시트 목록 요청과 겹쳐 둘 다 느려진다.
 export async function countryPins(iso: string, maxLocal: number, maxServer: number): Promise<DogamBottle[]> {
-  const out: DogamBottle[] = [];
-  let cursor: string | null = null;
+  const local = await loadCountry(iso).catch(() => [] as DogamBottle[]);
+  if (local.length) return local.slice(0, maxLocal);
   try {
-    do {
-      const p = await countryPage(iso, { cursor, limit: 50 });
-      if (p.source === 'local') return p.rows.slice(0, maxLocal);
-      out.push(...p.rows);
-      cursor = p.cursor;
-    } while (cursor && out.length < maxServer);
-  } catch { /* 중간 실패 — 받은 데까지 */ }
-  return out.slice(0, maxServer);
+    const p = await countryPage(iso, { limit: Math.min(50, maxServer) });
+    return p.rows.slice(0, maxServer);
+  } catch { return []; }
 }
 
 // 시트 검색 — 서버 /lookup(국가 무관 이름 매칭) 후보 중 그 나라 것. 서버 실패면 앱 데이터 이름·지역 필터.

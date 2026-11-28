@@ -1,12 +1,9 @@
 // demo.ts — PPT 시연용 데모 시음 데이터.
-// 하드코딩 목이 아니라 실제 도감(서버 기준, 오프라인이면 앱 데이터)에서 주종별 10개씩(총 ~40개)을 뽑아 TastedRecord로 변환.
+// 하드코딩 목이 아니라 앱에 든 실제 도감 데이터(서버와 같은 상품 id)에서 주종별 10개씩(총 ~40개)을 뽑아 TastedRecord로 변환.
 // → 이름·소개·출처·지역이 전부 실데이터라 상세/지구본/리포트가 실사용처럼 채워진다.
 import { loadCountry } from './dogam';
 import type { DogamBottle } from './dogam';
 import type { Cat, TastedRecord } from './bottles';
-import { countryPage } from './atlas';
-import { getProduct } from '../catalog/api';
-import { clusterFor } from './adapter';
 
 // 국가별 · 주종별 몇 개 뽑을지 — 주종당 합계 10개, 22개국 분산.
 // 지구본 색 = drunk/total(흰→초록)이라, 총량 작은 나라를 섞어 100%·50%·25%·20%·~0%의
@@ -40,25 +37,18 @@ const SAKE_PICKS: { id: string; en: string }[] = [
   { id: 'sake_0287', en: 'Kokuryu' },     // 黒龍 (후쿠이)
 ];
 
-// 도감 목록 → TastedRecord[]. 서버 기준(국가·주종별 이름순 첫 페이지, 사케는 상품 상세), 서버에 못 닿으면 앱에 든 데이터.
-// 소개(desc) 있는 바틀 우선(앱 데이터일 때), 최근 3주에 걸친 시음처럼 시간 분산.
+// 앱에 든 도감 데이터 → TastedRecord[]. 데모는 고정 시연 세트라 앱 데이터에서 바로 뽑는다(서버와 같은 상품 id).
+// 서버 국가별 목록(GET /v1/dogam/countries/{iso}/products)은 한 번에 약 7초라 22번 연속 부르면 몇 분이 걸린다(2026-11-28 측정).
+// 소개(desc) 있는 바틀 우선, 최근 3주에 걸친 시음처럼 시간 분산.
 // 영어 표준 — 이름이 비ASCII(한자 등)인 바틀은 제외하고, 사케는 SAKE_PICKS 로마자 이름 사용.
 export async function buildDemoRecords(): Promise<TastedRecord[]> {
   const cache: Record<string, DogamBottle[]> = {};
-  const load = async (iso: string, cat: Cat) => {
-    const k = iso + ':' + cat;
-    if (!cache[k]) cache[k] = await countryPage(iso, { cat, limit: 50 }).then((p) => p.rows).catch(() => [] as DogamBottle[]);
-    return cache[k];
+  const loadAll = async (iso: string) => {
+    if (!cache[iso]) cache[iso] = await loadCountry(iso).catch(() => [] as DogamBottle[]);
+    return cache[iso];
   };
-  // 사케 지정 바틀 — 서버 상품 상세, 실패하면 앱 데이터에서 같은 id
-  const sake = async (id: string): Promise<DogamBottle | null> => {
-    try {
-      const d = await getProduct(id);
-      return { id: d.id, n: d.name, cat: 'sake', cl: clusterFor('sake', [d.variety, d.style, d.name].join(' ')), abv: d.abv, rg: d.origin.region || null, sub: d.variety || null, desc: d.description || null, src: d.source || null };
-    } catch {
-      return (await loadCountry('392').catch(() => [] as DogamBottle[])).find((x) => x.id === id) ?? null;
-    }
-  };
+  const load = async (iso: string, cat: Cat) => (await loadAll(iso)).filter((b) => b.cat === cat);
+  const sake = async (id: string): Promise<DogamBottle | null> => (await loadAll('392')).find((x) => x.id === id) ?? null;
   const out: TastedRecord[] = [];
   const now = Date.now();
   const total = PLAN.reduce((s, p) => s + p.n, 0) + SAKE_PICKS.length;
