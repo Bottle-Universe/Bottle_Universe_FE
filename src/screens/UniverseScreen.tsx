@@ -15,6 +15,7 @@ import Slider from '@react-native-community/slider';
 import UniverseView from '../three/UniverseView';
 import { BU, Bottle, Cat } from '../data/bottles';
 import { atlasIndex } from '../data/atlas';
+import { isFavorite } from '../collection/favorites';
 import { bus } from '../lib/events';
 import { isDrunk, useBU } from '../state/store';
 import { C, GINK, NEON, font, ink, paper, shadow } from '../theme/tokens';
@@ -590,7 +591,7 @@ export default function UniverseScreen() {
             <T style={{ fontSize: 10.5, color: ink(55), flex: 1 }}>{selCard.sub}</T>
             <XBtn size={15} onPress={() => set({ sel: null, focus: null, hintOn: false })} />
           </View>
-          <T sb style={{ fontSize: 16.5, marginTop: 6 }}>{selCard.ko}</T>
+          <T sb style={{ fontSize: 16.5, marginTop: 6 }}>{!!sb && isFavorite(sb.id) && <T style={{ color: C.accent700 }}>★ </T>}{selCard.ko}</T>
           {selCard.en !== selCard.ko && <T style={{ fontSize: 11, color: ink(55) }}>{selCard.en}</T>}
           {!!selCard.notes && <T style={{ fontSize: 11.5, marginTop: 7, color: ink(75) }}>{selCard.notes}</T>}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12 }}>

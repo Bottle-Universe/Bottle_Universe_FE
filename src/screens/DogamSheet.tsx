@@ -8,6 +8,7 @@ import { bus, CountryInfo } from '../lib/events';
 import { DogamBottle, regionEn } from '../data/dogam';
 import { AtlasSource, atlasIndex, atlasTotal, countryPage, searchCountry } from '../data/atlas';
 import { isDrunk, useBU } from '../state/store';
+import { isFavorite } from '../collection/favorites';
 import { C, GINK, font, ink, paper, shadow } from '../theme/tokens';
 import { Overline, ProgressBar, T, Tag } from '../components/ui';
 
@@ -48,7 +49,7 @@ function Row({ b, tasted, onOpen }: { b: DogamBottle; tasted: boolean; onOpen: (
     >
       <View style={{ width: 9, height: 9, borderRadius: 4.5, backgroundColor: tasted ? GINK[b.cat] : '#201e1d' }} />
       <View style={{ flex: 1, minWidth: 0 }}>
-        <T sb style={{ fontSize: 13 }} numberOfLines={1}>{tasted ? b.n : '???'}</T>
+        <T sb style={{ fontSize: 13 }} numberOfLines={1}>{isFavorite(b.id) && <T style={{ color: C.accent700 }}>★ </T>}{tasted ? b.n : '???'}</T>
         <T style={{ fontSize: 10.5, color: ink(55) }} numberOfLines={1}>{tasted ? `${clKo} · ${meta}` : meta}</T>
       </View>
       {tasted

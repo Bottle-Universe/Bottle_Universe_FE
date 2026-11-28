@@ -2,6 +2,7 @@
 // 서버 상품이 아니면(product_not_found) available=false → 관심 버튼을 숨긴다.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CollectionState, canSync, getState, setFavorite } from './api';
+import { markFavorite } from './favorites';
 
 export interface CollectionStateHook {
   state: CollectionState | null;
@@ -27,7 +28,10 @@ export function useCollectionState(productId: string | null, enabled: boolean): 
     const mySeq = ++seq.current;
     setLoading(true);
     getState(productId)
-      .then((s) => { if (mySeq === seq.current) { setState(s); setAvailable(!!s); } })
+      .then((s) => {
+        if (s) markFavorite(productId, s.isFavorite); // 목록의 ★ 도 서버 상태에 맞춘다
+        if (mySeq === seq.current) { setState(s); setAvailable(!!s); }
+      })
       .catch((e) => { if (mySeq === seq.current) setError(e); })
       .finally(() => { if (mySeq === seq.current) setLoading(false); });
   }, [productId, enabled, signedIn]);
@@ -39,7 +43,7 @@ export function useCollectionState(productId: string | null, enabled: boolean): 
     setBusy(true); setError(null);
     setState({ ...state, isFavorite: next }); // 바로 반영, 실패하면 되돌림
     setFavorite(productId, next)
-      .then((s) => { if (mySeq === seq.current) setState(s); })
+      .then((s) => { markFavorite(productId, s.isFavorite); if (mySeq === seq.current) setState(s); })
       .catch((e) => { if (mySeq === seq.current) { setState(state); setError(e); } })
       .finally(() => { if (mySeq === seq.current) setBusy(false); });
   }, [productId, state, busy]);

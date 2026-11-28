@@ -16,6 +16,7 @@ import LoginScreen from './LoginScreen';
 import SignUpScreen from './SignUpScreen';
 import SocialNicknameScreen from './SocialNicknameScreen';
 import { SavedBottles, ServerSummaryLine } from './AccountCollection';
+import { isFavorite } from '../collection/favorites';
 
 // 마젠타 틴트 배지 태그 (별 아이콘 포함)
 function BadgeTag({ name }: { name: string }) {
@@ -43,7 +44,7 @@ function TastedRow({ r, onPress }: { r: TastedRecord; onPress: () => void }) {
     >
       <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: BU.cats[r.cat].color }} />
       <View style={{ flex: 1, minWidth: 0 }}>
-        <T sb style={{ fontSize: 13 }} numberOfLines={1}>{r.n}</T>
+        <T sb style={{ fontSize: 13 }} numberOfLines={1}>{isFavorite(r.id) && <T style={{ color: C.accent700 }}>★ </T>}{r.n}</T>
         <T style={{ fontSize: 10.5, color: ink(55) }} numberOfLines={1}>{meta}</T>
       </View>
       <T style={{ fontSize: 11, color: C.accent700 }}>View →</T>
