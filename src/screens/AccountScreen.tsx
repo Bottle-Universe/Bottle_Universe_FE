@@ -199,11 +199,14 @@ export default function AccountScreen() {
           <View style={{ marginTop: 30 }}>
             <NewsRule left="My taste" />
           </View>
-          <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 12 }}>
             <Btn kind="secondary" label="Taste report" onPress={() => set({ page: 'report' })} textStyle={{ fontSize: 12.5 }} />
             <Btn kind="secondary" label="Recommended" onPress={() => set({ page: 'reco' })} textStyle={{ fontSize: 12.5 }} />
             {!prof.ghost && (
-              <Btn kind="secondary" label="Scan history" onPress={() => set({ page: 'scans' })} textStyle={{ fontSize: 12.5 }} />
+              <>
+                <Btn kind="secondary" label="My reviews" onPress={() => set({ page: 'myreviews' })} textStyle={{ fontSize: 12.5 }} />
+                <Btn kind="secondary" label="Scan history" onPress={() => set({ page: 'scans' })} textStyle={{ fontSize: 12.5 }} />
+              </>
             )}
           </View>
 

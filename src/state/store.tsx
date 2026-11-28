@@ -30,7 +30,7 @@ export interface EmailVerifyState { status: 'verifying' | 'success' | 'error'; m
 
 export interface BUState {
   tab: Tab;
-  page: null | 'detail' | 'insights' | 'report' | 'reco' | 'scans'; // report=U1 취향 리포트, reco=U2 추천, scans=스캔 기록, insights=관리자 콘솔 (풀스크린 push)
+  page: null | 'detail' | 'insights' | 'report' | 'reco' | 'scans' | 'myreviews'; // report=U1 취향 리포트, reco=U2 추천, scans=스캔 기록, myreviews=내 리뷰, insights=관리자 콘솔 (풀스크린 push)
   scanning: boolean;
   step: number; // 0-3 스캔 진행
   sel: string | null; // 우주에서 선택된 바틀

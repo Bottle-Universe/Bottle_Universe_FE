@@ -21,6 +21,7 @@ import InsightsScreen from './src/screens/InsightsScreen';
 import ReportScreen from './src/screens/ReportScreen';
 import RecoScreen from './src/screens/RecoScreen';
 import ScansScreen from './src/screens/ScansScreen';
+import MyReviewsScreen from './src/screens/MyReviewsScreen';
 import IntroScreen from './src/screens/IntroScreen';
 import EmailVerifyScreen from './src/screens/EmailVerifyScreen';
 
@@ -100,6 +101,11 @@ function Shell() {
       {st.page === 'scans' && (
         <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 5 }}>
           <ScansScreen />
+        </View>
+      )}
+      {st.page === 'myreviews' && (
+        <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 5 }}>
+          <MyReviewsScreen />
         </View>
       )}
 
