@@ -1,5 +1,6 @@
 // useMyReview — 상세 화면의 "내 리뷰" 상태. 로드 + 긴 리뷰 분석 대기 중 폴링.
-// 늦게 도착한 응답이 최신 상태를 덮지 않도록 요청 순번(seq)과 본문 버전(bodyVersion)으로 걸러낸다.
+// 늦게 도착한 응답이 최신 상태를 덮지 않도록 요청 순번(seq)으로 걸러낸다.
+// (분석 중 본문을 고치면 이전 버전의 늦은 분석 결과는 백엔드가 content_version 으로 폐기한다.)
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Review, ReviewError, canReview, reviewApi } from './api';
 
@@ -23,10 +24,9 @@ export function useMyReview(productId: string | null, enabled: boolean): MyRevie
   const seq = useRef(0); // 마지막으로 반영한 요청 순번 — 이보다 오래된 응답은 버린다
   const [tick, setTick] = useState(0);
 
-  // 버전 역행 방지: 같은 리뷰의 더 오래된 본문 버전 결과는 무시
   const accept = useCallback((r: Review | null, mySeq: number) => {
     if (mySeq !== seq.current) return;
-    setReview((prev) => (r && prev && prev.id === r.id && r.bodyVersion < prev.bodyVersion ? prev : r));
+    setReview(r);
   }, []);
 
   useEffect(() => {
@@ -44,9 +44,9 @@ export function useMyReview(productId: string | null, enabled: boolean): MyRevie
   }, [productId, enabled, signedIn, tick, accept]);
 
   // 긴 리뷰 분석 대기 중이면 폴링
-  const waiting = !!review && review.type === 'long' && !!review.analysis
+  const waiting = !!review && review.type === 'long'
     && (review.analysis.status === 'pending' || review.analysis.status === 'processing');
-  const waitKey = review ? `${review.id}:${review.bodyVersion}` : '';
+  const waitKey = review ? `${review.id}:${review.updatedAt ?? ''}` : '';
   useEffect(() => {
     if (!waiting || !productId) return;
     let n = 0;

@@ -9,7 +9,7 @@ import { C, font, ink } from '../theme/tokens';
 import { T, Tag, Btn, FormNotice } from '../components/ui';
 import ReviewSheet from './ReviewSheet';
 import { useMyReview } from '../reviews/useMyReview';
-import { Review, reviewApi, reviewErrorMessage } from '../reviews/api';
+import { Review, ReviewError, reviewApi, reviewErrorMessage } from '../reviews/api';
 import { AXIS_INFO, FLAVOR_AXES, ratedCount } from '../reviews/axes';
 
 // 섹션 오버라인 — 10px · letter-spacing .11em · uppercase · 55% 잉크 (상세 화면 로컬 규격)
@@ -307,6 +307,13 @@ function MyReviewSection({
     );
   } else if (loading && !review) {
     content = <T style={{ fontSize: 12, color: ink(50), marginTop: 6 }}>Loading your review…</T>;
+  } else if (error && !review && error instanceof ReviewError && error.code === 'product_unavailable') {
+    // 백엔드에 없거나 비활성인 상품(예: 데모 시드 바틀) — 작성 불가, 재시도도 의미 없음
+    content = (
+      <T style={{ fontSize: 12, lineHeight: 18, color: ink(55), marginTop: 6 }}>
+        {reviewErrorMessage(error)}
+      </T>
+    );
   } else if (error && !review) {
     content = (
       <>
@@ -337,7 +344,7 @@ function MyReviewSection({
         {!!actErr && <View style={{ marginTop: 8 }}><FormNotice tone="error">{actErr}</FormNotice></View>}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 8, marginLeft: -8 }}>
           <Btn kind="ghost" label="Edit" onPress={busy ? undefined : onOpen} textStyle={{ fontSize: 12 }} />
-          {review.type === 'long' && review.analysis?.status === 'failed' && (
+          {review.type === 'long' && review.analysis.status === 'failed' && (
             <Btn kind="ghost" label={busy === 'retry' ? 'Retrying…' : 'Retry analysis'} disabled={!!busy} onPress={retry} textStyle={{ fontSize: 12 }} />
           )}
           <Btn
@@ -361,12 +368,12 @@ function MyReviewSection({
   );
 }
 
+// 긴 리뷰 분석 상태 — 백엔드 analysis.status: pending·processing → succeeded | no_flavor | failed
 function AnalysisTag({ review }: { review: Review }) {
-  const s = review.analysis?.status;
-  if (s === 'done') {
-    const n = ratedCount(review.scores);
-    return <Tag kind="neutral">{n > 0 ? `Analyzed · ${n} notes` : 'Analyzed · no flavor notes found'}</Tag>;
-  }
+  const s = review.analysis.status;
+  if (s === 'succeeded') return <Tag kind="neutral">{`Analyzed · ${ratedCount(review.scores)} notes`}</Tag>;
+  // 분석은 끝났지만 본문에서 근거 있는 향미를 찾지 못함 — 본문은 유지(명세 §5)
+  if (s === 'no_flavor') return <Tag kind="neutral">Analyzed · no flavor notes found</Tag>;
   if (s === 'failed') return <Tag kind="accent2">Analysis failed</Tag>;
   return <Tag kind="neutral">Analyzing flavor…</Tag>;
 }

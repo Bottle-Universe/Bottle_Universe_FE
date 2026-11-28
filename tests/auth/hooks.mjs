@@ -25,6 +25,9 @@ export async function resolve(specifier, context, nextResolve) {
   if ((bare.startsWith('./') || bare.startsWith('../')) && !/\.[a-z]+$/i.test(bare) && context.parentURL) {
     const candidate = new URL(bare + '.ts', context.parentURL);
     if (existsSync(fileURLToPath(candidate))) return { url: candidate.href, shortCircuit: true };
+    // 디렉터리 import('../auth') → index.ts (Metro 와 같은 해석)
+    const index = new URL(bare.replace(/\/?$/, '/index.ts'), context.parentURL);
+    if (existsSync(fileURLToPath(index))) return { url: index.href, shortCircuit: true };
   }
   return nextResolve(specifier, context);
 }

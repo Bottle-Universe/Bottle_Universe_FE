@@ -6,10 +6,8 @@ import Slider from '@react-native-community/slider';
 import { C, font, ink, paper, radius, shadow } from '../theme/tokens';
 import { Btn, FormNotice, T } from '../components/ui';
 import { AXIS_INFO, FLAVOR_AXES, FlavorAxis, FlavorScores, SCORE_MAX, SCORE_MIN, emptyScores, ratedCount } from '../reviews/axes';
-import { Review, ReviewType, reviewApi, reviewErrorMessage } from '../reviews/api';
+import { LONG_MAX, LONG_MIN, Review, ReviewType, reviewApi, reviewErrorMessage } from '../reviews/api';
 
-export const LONG_MIN = 20;
-export const LONG_MAX = 2000;
 const SLIDER_REST = 5; // 미평가 축의 썸 표시 위치 — 값으로 제출되지 않음
 
 type Step = 'pick' | ReviewType;
@@ -50,7 +48,8 @@ export default function ReviewSheet({
     setBusy(true);
     setErr(null);
     try {
-      const r = await reviewApi.save(productId, step === 'short' ? { type: 'short', scores } : { type: 'long', body: body.trim() });
+      // 기존 리뷰가 있으면 PUT(교체), 없으면 POST(작성)
+      const r = await reviewApi.save(productId, step === 'short' ? { type: 'short', scores } : { type: 'long', body: body.trim() }, !!existing);
       onSaved(r);
     } catch (e) {
       setErr(reviewErrorMessage(e));

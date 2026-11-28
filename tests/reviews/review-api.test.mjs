@@ -1,0 +1,152 @@
+// 리뷰 API 클라이언트 ↔ 백엔드 계약(Bottle_Universe_BE main 0f06719, docs/reviews-flavor-api.md).
+// 실행: npm run test:reviews  (인증 테스트와 같은 resolve 훅·스텁 사용)
+import { test, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { mockFetch, reply, loginBody } from '../auth/helpers.mjs';
+
+const S = await import('../../src/auth/session.ts');
+const { reviewApi, ReviewError, reviewErrorMessage, LONG_MIN, LONG_MAX } = await import('../../src/reviews/api.ts');
+const { FLAVOR_AXES, emptyScores } = await import('../../src/reviews/axes.ts');
+
+const PID = 'whisky_1975';
+const BASE = `/v1/products/${PID}/reviews`;
+const err = (code) => ({ error: { code, message: 'server message must not reach the UI' } });
+const rawReview = (over = {}) => ({
+  id: '7d0f8c2e-0000-4000-8000-000000000001', product_id: PID, type: 'short', body: null,
+  scores: Object.fromEntries(FLAVOR_AXES.map((a) => [a, null])),
+  analysis: { status: 'not_required', attempts: 0, error_code: null, analyzed_at: null },
+  author: { nickname: 'BottleFriend' }, created_at: '2026-11-28T00:00:00Z', updated_at: '2026-11-28T00:00:00Z',
+  ...over,
+});
+
+beforeEach(async () => {
+  await S.setSession(loginBody());
+  S.setForcedLogoutHandler(() => {});
+});
+
+test('향미 15개 key 가 백엔드 flavor/axes.py AXES 와 순서까지 같다', () => {
+  assert.deepEqual([...FLAVOR_AXES], [
+    'sweet', 'acidity', 'umami', 'tannin', 'body', 'carbonation', 'alcohol', 'finish',
+    'fruity', 'floral_herbal', 'nutty_roasted', 'oak_vanilla', 'spicy', 'yeast_earthy', 'peat_smoky',
+  ]);
+});
+
+test('긴 리뷰 길이 제한은 백엔드 REVIEW_BODY_MIN/MAX_LENGTH(10~5000)', () => {
+  assert.equal(LONG_MIN, 10);
+  assert.equal(LONG_MAX, 5000);
+});
+
+// ── 조회 ──
+
+test('getMine: 200 → Review, 백엔드 key 의 점수를 그대로 읽는다', async () => {
+  const calls = mockFetch(async () => reply(200, rawReview({ scores: { ...rawReview().scores, sweet: 7, peat_smoky: 0 } })));
+  const r = await reviewApi.getMine(PID);
+  assert.equal(calls[0].method, 'GET');
+  assert.equal(calls[0].path, `${BASE}/me`);
+  assert.equal(calls[0].headers.Authorization, 'Bearer ACCESS-1');
+  assert.equal(r.scores.sweet, 7);
+  assert.equal(r.scores.peat_smoky, 0); // 0 은 null 과 다르다
+  assert.equal(r.scores.acidity, null);
+  assert.equal(r.analysis.status, 'not_required');
+});
+
+test('getMine: 404 review_not_found → null(작성 전)', async () => {
+  mockFetch(async () => reply(404, err('review_not_found')));
+  assert.equal(await reviewApi.getMine(PID), null);
+});
+
+test('getMine: 404 product_not_found → product_unavailable(작성 버튼 숨김 근거)', async () => {
+  mockFetch(async () => reply(404, err('product_not_found')));
+  await assert.rejects(reviewApi.getMine(PID), (e) => e instanceof ReviewError && e.code === 'product_unavailable');
+});
+
+// ── 작성 / 수정 ──
+
+test('새 리뷰: POST /reviews, 짧은 리뷰는 15개 key 전부(미입력 null) 전송', async () => {
+  const scores = { ...emptyScores(), sweet: 6, oak_vanilla: 8 };
+  const calls = mockFetch(async () => reply(201, rawReview({ scores })));
+  await reviewApi.save(PID, { type: 'short', scores }, false);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, 'POST');
+  assert.equal(calls[0].path, BASE);
+  assert.deepEqual(Object.keys(calls[0].body.scores), [...FLAVOR_AXES]);
+  assert.equal(calls[0].body.scores.sweet, 6);
+  assert.equal(calls[0].body.scores.acidity, null);
+});
+
+test('새 리뷰인데 이미 있으면(409 review_already_exists) PUT 으로 한 번 다시 보낸다', async () => {
+  const calls = mockFetch(async (c) => (c.method === 'POST' ? reply(409, err('review_already_exists')) : reply(200, rawReview())));
+  await reviewApi.save(PID, { type: 'short', scores: { ...emptyScores(), body: 5 } }, false);
+  assert.deepEqual(calls.map((c) => `${c.method} ${c.path}`), [`POST ${BASE}`, `PUT ${BASE}/me`]);
+});
+
+test('기존 리뷰 수정: PUT /reviews/me, 다른 기기에서 지워졌으면(404 review_not_found) POST 로 다시 작성', async () => {
+  const calls = mockFetch(async (c) => (c.method === 'PUT' ? reply(404, err('review_not_found')) : reply(201, rawReview())));
+  await reviewApi.save(PID, { type: 'short', scores: { ...emptyScores(), body: 5 } }, true);
+  assert.deepEqual(calls.map((c) => `${c.method} ${c.path}`), [`PUT ${BASE}/me`, `POST ${BASE}`]);
+});
+
+test('긴 리뷰: 본문 앞뒤 공백을 지워 { type: long, body } 로 전송, 분석 대기 상태로 읽는다', async () => {
+  const calls = mockFetch(async () => reply(201, rawReview({ type: 'long', body: 'smoky and long finish', analysis: { status: 'pending', attempts: 0 } })));
+  const r = await reviewApi.save(PID, { type: 'long', body: '  smoky and long finish  ' }, false);
+  assert.deepEqual(calls[0].body, { type: 'long', body: 'smoky and long finish' });
+  assert.equal(r.analysis.status, 'pending');
+});
+
+test('상품이 없거나 비활성(404 product_not_found)이면 반대 메서드로 재시도하지 않는다', async () => {
+  const calls = mockFetch(async () => reply(404, err('product_not_found')));
+  await assert.rejects(reviewApi.save(PID, { type: 'short', scores: { ...emptyScores(), body: 5 } }, false), (e) => e.code === 'product_unavailable');
+  assert.equal(calls.length, 1);
+});
+
+// ── 분석 상태 ──
+
+test('분석 상태 6종을 그대로 읽고, 모르는 값은 긴 리뷰면 pending 으로 본다', async () => {
+  for (const st of ['pending', 'processing', 'succeeded', 'no_flavor', 'failed']) {
+    mockFetch(async () => reply(200, rawReview({ type: 'long', body: 'x'.repeat(10), analysis: { status: st, attempts: 1 } })));
+    assert.equal((await reviewApi.getMine(PID)).analysis.status, st);
+  }
+  mockFetch(async () => reply(200, rawReview({ type: 'long', body: 'x'.repeat(10), analysis: { status: 'something_new', attempts: 0 } })));
+  assert.equal((await reviewApi.getMine(PID)).analysis.status, 'pending');
+});
+
+test('재분석: POST /reviews/me/analysis/retry (202), 재시도 불가(409)는 not_retryable', async () => {
+  const calls = mockFetch(async () => reply(202, rawReview({ type: 'long', body: 'x'.repeat(10), analysis: { status: 'pending', attempts: 3 } })));
+  const r = await reviewApi.retryAnalysis(PID);
+  assert.equal(calls[0].method, 'POST');
+  assert.equal(calls[0].path, `${BASE}/me/analysis/retry`);
+  assert.equal(r.analysis.status, 'pending');
+  mockFetch(async () => reply(409, err('analysis_not_retryable')));
+  await assert.rejects(reviewApi.retryAnalysis(PID), (e) => e.code === 'not_retryable');
+});
+
+// ── 삭제 ──
+
+test('삭제: DELETE 204 성공, 이미 없으면(404 review_not_found)도 성공으로 본다', async () => {
+  const calls = mockFetch(async () => new Response(null, { status: 204 }));
+  await reviewApi.remove(PID);
+  assert.equal(calls[0].method, 'DELETE');
+  assert.equal(calls[0].path, `${BASE}/me`);
+  mockFetch(async () => reply(404, err('review_not_found')));
+  await reviewApi.remove(PID);
+});
+
+// ── 오류 ──
+
+test('입력 검증 오류(422)·서버 오류: 서버 message 는 화면 문구에 섞이지 않는다', async () => {
+  mockFetch(async () => reply(422, { error: { code: 'validation_error', message: 'server message must not reach the UI', fields: [] } }));
+  const e = await reviewApi.save(PID, { type: 'short', scores: emptyScores() }, false).catch((x) => x);
+  assert.equal(e.code, 'validation_error');
+  assert.doesNotMatch(reviewErrorMessage(e), /server message/);
+  mockFetch(async () => reply(500, err('internal_server_error')));
+  const e2 = await reviewApi.getMine(PID).catch((x) => x);
+  assert.equal(e2.code, 'server_error');
+  assert.doesNotMatch(reviewErrorMessage(e2), /server message/);
+});
+
+test('세션이 없으면 요청 없이 login_required', async () => {
+  await S.clearSession();
+  const calls = mockFetch(async () => reply(200, rawReview()));
+  await assert.rejects(reviewApi.getMine(PID), (e) => e.code === 'login_required');
+  assert.equal(calls.length, 0);
+});
