@@ -9,11 +9,15 @@ import { C, font, ink } from '../theme/tokens';
 import { T, Tag, Btn, CloseBar, FormNotice } from '../components/ui';
 import ReviewSheet from './ReviewSheet';
 import ProductReviews from './ProductReviews';
+import { CommunityFlavor, ProductInfo, SimilarBottles } from './DetailServerSections';
+import { useRemote } from '../lib/useRemote';
+import { getFlavor, getProduct, getRecommendations } from '../catalog/api';
+import type { ProductRef } from '../catalog/api';
 import { useMyReview } from '../reviews/useMyReview';
 import { Review, ReviewError, reviewApi, reviewErrorMessage } from '../reviews/api';
 import { AXIS_INFO, FLAVOR_AXES, ratedCount } from '../reviews/axes';
 import { useCollectionState } from '../collection/useCollectionState';
-import { collectionErrorMessage } from '../collection/api';
+import { collectionErrorMessage, isSyncableId } from '../collection/api';
 
 // 섹션 오버라인 — 10px · letter-spacing .11em · uppercase · 55% 잉크 (상세 화면 로컬 규격)
 function SectionLabel({ children, top }: { children: string; top: number }) {
@@ -41,7 +45,7 @@ function Swatch({ color }: { color: string }) {
 }
 
 export default function DetailScreen() {
-  const { st, set, unmarkTasted } = useBU();
+  const { st, set, unmarkTasted, openProduct } = useBU();
   // seed → 시음한 데이터셋 레코드 → (미시음이면) 도감 시트에서 넘어온 바틀 순으로 해석
   const d = BU.resolve(st.detailId)
     || (st.detailBottle && st.detailBottle.id === st.detailId
@@ -92,6 +96,16 @@ export default function DetailScreen() {
   const col = useCollectionState(d ? d.id : null, !!d && signedIn);
   const [confirmRm, setConfirmRm] = useState(false);
   useEffect(() => { setConfirmRm(false); }, [st.detailId]);
+
+  // 서버 상품 정보·향미 평균·비슷한 바틀 — 로그인 없이 된다. 미시음(이름 가림)·직접 추가(user:) 바틀은 부르지 않는다.
+  const serverId = d && !masked && isSyncableId(d.id) ? d.id : null;
+  const prod = useRemote(serverId && `p:${serverId}`, () => getProduct(serverId as string));
+  const flavor = useRemote(serverId && `f:${serverId}`, () => getFlavor(serverId as string));
+  const recs = useRemote(serverId && `r:${serverId}`, () => getRecommendations(serverId as string, 5));
+  const openRef = (p: ProductRef) => openProduct({
+    id: p.id, name: p.name, brand: p.brand, category: p.category, country: p.country, region: p.region,
+    abv: p.abv, image_url: p.imageUrl, is_active: true,
+  });
 
   const close = () => set({ page: null });
 
@@ -165,6 +179,13 @@ export default function DetailScreen() {
         {!!col.error && (
           <View style={{ marginTop: 6 }}><FormNotice tone="error">{collectionErrorMessage(col.error)}</FormNotice></View>
         )}
+
+        {/* 서버 상품 정보 — 사진·스타일, 앱 데이터에 없는 원산지·소개만 */}
+        <ProductInfo
+          remote={prod}
+          hasOrigin={d.src === 'dataset' && !!d.country}
+          hasAbout={d.src === 'dataset' && !!d.desc && !/[가-힣]/.test(d.desc)}
+        />
 
         {/* 원산지 (데이터셋 바틀 — CSV 원산지_국가·지역, 영어 표준 표기) */}
         {d.src === 'dataset' && d.country && (
@@ -242,8 +263,14 @@ export default function DetailScreen() {
           </View>
         )}
 
+        {/* 향미 평균 — 서버(사용자 리뷰 + AI 평가) 15축 */}
+        <CommunityFlavor remote={flavor} />
+
+        {/* 비슷한 바틀 — 서버 추천이 있으면 그것, 없으면(실패·리뷰 부족) 앱이 계산한 향미 이웃(시드만) */}
+        <SimilarBottles remote={recs} onOpen={openRef} />
+
         {/* 향미 이웃 — 시드 바틀만 관계 계산(데이터셋 바틀은 이웃 없음) */}
-        {neighbors.length > 0 && (
+        {neighbors.length > 0 && !recs.data?.items.length && (
         <>
         <SectionLabel top={28}>Flavor neighbors — nearest in the universe</SectionLabel>
         <View style={{ marginTop: 4 }}>
