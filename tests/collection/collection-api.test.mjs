@@ -74,20 +74,69 @@ test('planSync: 서버에만 → pull, 로컬에만(서버 상품 후보) → pu
   assert.deepEqual(push.map((r) => r.id), ['localonly']);
 });
 
-test('syncTasted: 받고(toRecord) 올리고, 서버 상품이 아닌 건 unavailable 로 돌려준다', async () => {
-  const puts = [];
-  mockFetch(async (c) => {
-    if (c.method === 'GET') return reply(200, { items: [item('serveronly'), item('both')], next_cursor: null });
-    puts.push(c.path);
-    return c.path.includes('/rochefort/') ? reply(404, err('product_not_found')) : reply(200, {});
-  });
+// 서버 일괄 업로드 흉내 — 전부 적용 또는 전부 미적용. 서버에 없는 상품이 섞이면 404 product_not_found.
+const UNKNOWN = new Set(['rochefort']);
+const batchServer = (calls, getItems = []) => async (c) => {
+  if (c.method === 'GET') return reply(200, { items: getItems, next_cursor: null });
+  calls.push(`${c.method} ${c.path}` + (c.body?.items ? ` [${c.body.items.map((x) => x.product_id).join(',')}]` : ''));
+  if (c.path.endsWith('/tasted:batch')) {
+    return c.body.items.some((x) => UNKNOWN.has(x.product_id))
+      ? reply(404, err('product_not_found'))
+      : reply(200, { items: c.body.items.map((x) => ({ product_id: x.product_id, is_favorite: false, tasted: true, tasted_at: x.tasted_at ?? null, updated_at: null })) });
+  }
+  return [...UNKNOWN].some((u) => c.path.includes(`/${u}/`)) ? reply(404, err('product_not_found')) : reply(200, {});
+};
+
+test('syncTasted: 받고(toRecord) 올리고, 일괄이 거절되면 1건씩 다시 보내 서버 상품이 아닌 것만 unavailable', async () => {
+  const calls = [];
+  mockFetch(batchServer(calls, [item('serveronly'), item('both')]));
   const local = [rec('both'), rec('whisky_wd_0695'), rec('rochefort'), rec('user:mine')];
   const out = await C.syncTasted(local, new Set(), async (s) => ({ ...rec(s.product.id, s.tastedAt), n: s.product.name }));
   assert.deepEqual(out.pulled.map((r) => [r.id, r.n, r.at]), [['serveronly', 'P serveronly', Date.parse('2026-11-01T09:00:00Z')]]);
-  assert.deepEqual(puts.sort(), ['/v1/users/me/products/rochefort/tasted', '/v1/users/me/products/whisky_wd_0695/tasted']);
+  assert.deepEqual(calls[0], 'POST /v1/users/me/products/tasted:batch [whisky_wd_0695,rochefort]'); // user: 는 보내지 않음
+  assert.deepEqual(calls.slice(1).sort(), ['PUT /v1/users/me/products/rochefort/tasted', 'PUT /v1/users/me/products/whisky_wd_0695/tasted']);
   assert.equal(out.pushed, 1);
   assert.deepEqual(out.unavailable, ['rochefort']);
   assert.equal(out.failed, 0);
+});
+
+test('syncTasted: 일괄 업로드가 받아들여지면 요청 1번(시각 포함), 100개씩 나눠 보냄', async () => {
+  const calls = [];
+  mockFetch(batchServer(calls));
+  const local = Array.from({ length: 230 }, (_, i) => rec('p' + i, Date.UTC(2026, 10, 1) + i * 1000));
+  const out = await C.syncTasted(local, new Set(), async () => null);
+  const posts = calls.filter((c) => c.startsWith('POST'));
+  assert.equal(posts.length, 3); // 100 + 100 + 30
+  assert.equal(calls.filter((c) => c.startsWith('PUT')).length, 0);
+  assert.deepEqual([out.pushed, out.failed, out.unavailable.length], [230, 0, 0]);
+});
+
+test('pushTastedBatch: 요청 형식 · 결과 구분(서버 오류는 1건씩 다시 두드리지 않음)', async () => {
+  const calls = mockFetch(async () => reply(200, { items: [] }));
+  assert.equal(await C.pushTastedBatch([rec('a'), rec('user:x'), rec('b', null)]), 'ok');
+  assert.equal(calls[0].method, 'POST');
+  assert.equal(calls[0].path, '/v1/users/me/products/tasted:batch');
+  assert.equal(calls[0].headers.Authorization, 'Bearer ACCESS-1');
+  assert.deepEqual(calls[0].body, { items: [{ product_id: 'a', tasted_at: '2026-11-20T03:00:00.000Z' }, { product_id: 'b' }] });
+  mockFetch(async () => reply(503, err('service_unavailable')));
+  assert.equal(await C.pushTastedBatch([rec('a')]), 'failed');
+  mockFetch(async () => reply(422, err('validation_error')));
+  assert.equal(await C.pushTastedBatch([rec('a')]), 'rejected');
+  mockFetch(async () => reply(404, err('not_found'))); // 일괄 API 가 없는 서버
+  assert.equal(await C.pushTastedBatch([rec('a')]), 'rejected');
+  assert.equal(await C.pushTastedBatch([rec('user:only')]), 'skipped');
+});
+
+test('syncTasted: 일괄이 서버 오류면 1건씩 보내지 않고 실패로 세어 다음 동기화로', async () => {
+  const calls = [];
+  mockFetch(async (c) => {
+    if (c.method === 'GET') return reply(200, { items: [], next_cursor: null });
+    calls.push(c.method + ' ' + c.path);
+    return reply(503, err('service_unavailable'));
+  });
+  const out = await C.syncTasted([rec('a'), rec('b'), rec('c')], new Set(), async () => null);
+  assert.deepEqual(calls, ['POST /v1/users/me/products/tasted:batch']);
+  assert.deepEqual([out.pushed, out.failed], [0, 3]);
 });
 
 test('syncTasted: 세션이 끊기면(refresh 실패) 남은 업로드를 멈추고 실패로 센다', async () => {

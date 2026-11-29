@@ -2,6 +2,7 @@
 //
 // 백엔드 계약 (api.bottleuniverse.app v0.2.0 openapi) — 모두 로그인 필요(401 missing/invalid_access_token)
 //   PUT/DELETE /v1/users/me/products/{id}/tasted    { tasted_at? } → 200 CollectionStateOut (PUT: 이미 있으면 시각만 갱신)
+//   POST       /v1/users/me/products/tasted:batch  { items:[{product_id, tasted_at?}] ≤100 } → 200 { items } (전부 적용 또는 전부 미적용)
 //   PUT/DELETE /v1/users/me/products/{id}/favorite                 → 200 CollectionStateOut
 //   GET        /v1/users/me/products/{id}                          → 200 CollectionStateOut (상세 화면용 내 상태)
 //   GET        /v1/users/me/products?filter=all|favorite|tasted&limit≤50&cursor → 200 { items, next_cursor }
@@ -70,6 +71,7 @@ const TIMEOUT_MS = 15000;
 const PAGE = 50; // 서버 limit 최대값
 const MAX_PAGES = 40; // 2,000개까지 — 무한 루프 방지
 const CONCURRENCY = 4;
+const BATCH_MAX = 100; // 일괄 업로드 한 번에 최대(서버 TastedBatchIn maxItems)
 
 // 직접 추가한 바틀(user:…)은 서버 상품이 아니다
 export const isSyncableId = (id: string): boolean => !!id && !id.startsWith('user:');
@@ -145,6 +147,23 @@ export async function removeTasted(id: string): Promise<PushResult> {
   if (!isSyncableId(id) || !canSync()) return 'skipped';
   const r = await call('DELETE', `${productPath(id)}/tasted`);
   return r.status === 404 && r.code === 'product_not_found' ? 'ok' : toPush(r);
+}
+
+// 시음 기록 일괄 업로드 — POST /v1/users/me/products/tasted:batch { items: [{product_id, tasted_at?}] } (최대 100개).
+// 서버는 전부 적용하거나 전부 적용하지 않는다(2026-11-29 추가). 결과:
+//   ok = 전부 반영 · auth = 로그인 만료 · failed = 서버·네트워크 오류(다음 동기화 때 재시도)
+//   rejected = 그 밖의 거절(서버에 없는 상품이 섞임·검증 오류·일괄 API 없는 서버) → 호출자가 1건씩 다시 보낸다
+export type BatchResult = 'ok' | 'auth' | 'failed' | 'rejected' | 'skipped';
+export async function pushTastedBatch(recs: TastedRecord[]): Promise<BatchResult> {
+  const items = recs.filter((r) => isSyncableId(r.id)).slice(0, BATCH_MAX).map((r) => (
+    typeof r.at === 'number' && isFinite(r.at) ? { product_id: r.id, tasted_at: new Date(r.at).toISOString() } : { product_id: r.id }
+  ));
+  if (!items.length || !canSync()) return 'skipped';
+  const r = await call('POST', '/v1/users/me/products/tasted:batch', { items });
+  if (ok(r)) return 'ok';
+  if (r.status === 401 || r.status === 403) return 'auth';
+  if (r.status === 0 || r.status === 429 || r.status >= 500) return 'failed';
+  return 'rejected';
 }
 
 function toPush(r: Resp): PushResult {
@@ -280,8 +299,23 @@ export async function syncTasted(
   let pushed = 0, failed = 0, stop = false;
   const unavailable: string[] = [];
   const done: string[] = [];
+
+  // ① 올릴 기록은 100개씩 일괄 업로드. 일괄이 거절되면(서버에 없는 상품이 섞임·검증 오류·일괄 API 없음) 그 묶음만
+  //    아래 ②에서 1건씩 다시 보내 어느 상품이 문제인지 가린다. 서버·네트워크 오류는 1건씩 다시 두드리지 않고 다음 동기화로.
+  const single: TastedRecord[] = [];
+  for (let i = 0; i < push.length && !stop; i += BATCH_MAX) {
+    const chunk = push.slice(i, i + BATCH_MAX);
+    const r = await pushTastedBatch(chunk);
+    if (r === 'ok') pushed += chunk.length;
+    else if (r === 'auth') { stop = true; failed += push.length - i; }
+    else if (r === 'failed') failed += chunk.length;
+    else single.push(...chunk); // 'rejected'
+  }
+  if (stop) return { pulled, pushed, unavailable, removed: done, failed: failed + remove.length };
+
+  // ② 1건씩: 일괄에서 거절된 묶음 + 이 기기에서 취소한 기록 삭제
   type Job = { kind: 'put'; rec: TastedRecord } | { kind: 'del'; id: string };
-  const queue: Job[] = [...push.map((rec) => ({ kind: 'put' as const, rec })), ...remove.map((id) => ({ kind: 'del' as const, id }))];
+  const queue: Job[] = [...single.map((rec) => ({ kind: 'put' as const, rec })), ...remove.map((id) => ({ kind: 'del' as const, id }))];
   const worker = async () => {
     while (!stop && queue.length) {
       const job = queue.shift()!;
