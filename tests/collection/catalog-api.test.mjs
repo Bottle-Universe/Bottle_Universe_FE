@@ -98,9 +98,9 @@ test('도감: 국가 목록·국가별 상품(커서·필터)', async () => {
     : reply(200, { country: { iso: '392', code: 'JP', name_en: 'Japan', total: 1557, categories: {} }, items: [{ product: { id: 'sake_0474', name: '獺祭', brand: '獺祭', category: '사케', region: '야마구치현', abv: null, image_url: null }, is_favorite: null, tasted_at: null }], next_cursor: 'c2' })));
   const cs = await K.getDogamCountries();
   assert.deepEqual([cs.countryCount, cs.countries[0].nameEn, cs.countries[0].total, cs.countries[0].tasted], [88, 'Japan', 1557, null]);
-  const p = await K.getCountryProducts('392', { category: '사케', cursor: 'c1', limit: 50 });
+  const p = await K.getCountryProducts('392', { category: '사케', cursor: 'c1', limit: 50, q: '  獺祭 ' });
   const q = new URL(calls[1].url).searchParams;
-  assert.deepEqual([calls[1].path, q.get('category'), q.get('cursor'), q.get('limit')], ['/v1/dogam/countries/392/products', '사케', 'c1', '50']);
+  assert.deepEqual([calls[1].path, q.get('category'), q.get('cursor'), q.get('limit'), q.get('q')], ['/v1/dogam/countries/392/products', '사케', 'c1', '50', '獺祭']);
   assert.deepEqual([p.items[0].product.id, p.items[0].product.region, p.nextCursor, p.country.total], ['sake_0474', '야마구치현', 'c2', 1557]);
 });
 

@@ -5,7 +5,7 @@
 //   GET /v1/products/{id}/recommendations       향미가 비슷한 상품(개인화 아님)   — 로그인 선택
 //   GET /v1/users/me/taste-report               마셔 본 기록 기반 취향 리포트     — 로그인 필요
 //   GET /v1/dogam/countries                     국가별 상품 수(+로그인 시 마셔 본 수)
-//   GET /v1/dogam/countries/{iso}/products      국가별 상품 목록(이름순, category·tasted_only·cursor)
+//   GET /v1/dogam/countries/{iso}/products      국가별 상품 목록(이름순, category·q·tasted_only·cursor)
 //
 // 서버의 한국어 문구(label·reason_text·summary_text·level)는 화면에 그대로 쓰지 않는다 — 영어 UI 는 축 key 로
 // reviews/axes.ts 의 영어 이름을 쓰고, 수준은 LEVEL_EN 으로 바꾼다. 서버 message 도 화면에 노출하지 않는다.
@@ -204,9 +204,11 @@ export async function getDogamCountries(): Promise<DogamCountries> {
   };
 }
 
-export async function getCountryProducts(iso: string, opts: { category?: string; tastedOnly?: boolean; cursor?: string | null; limit?: number } = {}): Promise<DogamPage> {
+// q = 상품명·지역명 부분 검색(서버 2026-11-29 추가, 최대 100자)
+export async function getCountryProducts(iso: string, opts: { category?: string; q?: string; tastedOnly?: boolean; cursor?: string | null; limit?: number } = {}): Promise<DogamPage> {
   const q = new URLSearchParams({ limit: String(opts.limit ?? 30) });
   if (opts.category) q.set('category', opts.category);
+  if (opts.q && opts.q.trim()) q.set('q', opts.q.trim().slice(0, 100));
   if (opts.tastedOnly) q.set('tasted_only', 'true');
   if (opts.cursor) q.set('cursor', opts.cursor);
   const r = await get(`/v1/dogam/countries/${encodeURIComponent(iso)}/products?${q.toString()}`, !!opts.tastedOnly);

@@ -6,7 +6,7 @@ import { ActivityIndicator, Animated, Easing, FlatList, Pressable, TextInput, Vi
 import { BU, Cat } from '../data/bottles';
 import { bus, CountryInfo } from '../lib/events';
 import { DogamBottle, regionEn } from '../data/dogam';
-import { AtlasSource, atlasIndex, atlasTotal, cachedCountryList, loadCountryList, searchCountryCached } from '../data/atlas';
+import { AtlasSource, atlasIndex, atlasTotal, cachedCountryList, loadCountryList } from '../data/atlas';
 import { isDrunk, useBU } from '../state/store';
 import { isFavorite } from '../collection/favorites';
 import { C, GINK, font, ink, paper, shadow } from '../theme/tokens';
@@ -69,58 +69,43 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
   const [list, setList] = useState<ListState | null>(null);
   const [q, setQ] = useState('');
   const [dq, setDq] = useState(''); // 디바운스된 검색어 — 입력마다 서버를 부르지 않음
-  const [found, setFound] = useState<{ q: string; source: AtlasSource; rows: DogamBottle[] } | null>(null);
-  const [searching, setSearching] = useState(false);
   const seq = useRef(0);
-  const sseq = useRef(0);
 
-  // 목록 — (국가, 주종)별로 기억해 둔 것이 있으면 요청 없이 바로 보여 주고, 없을 때만 서버에 묻는다(data/atlas.ts 캐시).
-  // more=true 는 "더 보기"(다음 페이지를 이어 붙임). 응답이 왔을 때 화면이 다른 주종이면 화면은 그대로 두되 캐시에는 남는다.
-  const loadPage = useCallback((c: Cat | null, more: boolean) => {
+  // 목록 — (국가, 주종, 검색어)별로 기억해 둔 것이 있으면 요청 없이 바로 보여 주고, 없을 때만 서버에 묻는다(data/atlas.ts 캐시).
+  // 검색도 같은 목록 API(q = 상품명·지역명 부분 검색)라 주종 필터·더 보기가 그대로 된다.
+  // more=true 는 "더 보기"(다음 페이지를 이어 붙임). 응답이 왔을 때 화면 조건이 바뀌었으면 화면은 그대로 두되 캐시에는 남는다.
+  const loadPage = useCallback((c: Cat | null, query: string, more: boolean) => {
     const mySeq = ++seq.current;
     if (!more) {
-      const cached = cachedCountryList(iso, c);
+      const cached = cachedCountryList(iso, c, query);
       if (cached) { setList({ ...cached, loading: false, failed: false }); return; }
     }
     setList((s) => (more && s ? { ...s, loading: true, failed: false } : { source: 'server', rows: [], cursor: null, total: 0, loading: true, failed: false }));
-    loadCountryList(iso, c, more)
+    loadCountryList(iso, c, more, query)
       .then((l) => { if (mySeq === seq.current) setList({ ...l, loading: false, failed: false }); })
       .catch(() => { if (mySeq === seq.current) setList((s) => (s ? { ...s, loading: false, failed: true } : s)); });
   }, [iso]);
 
-  useEffect(() => { setCat(null); setQ(''); setDq(''); setFound(null); }, [iso]);
-  useEffect(() => { loadPage(cat, false); }, [loadPage, cat]);
-
-  useEffect(() => { const t = setTimeout(() => setDq(q.trim()), 350); return () => clearTimeout(t); }, [q]);
-  // 검색 — 검색어가 바뀔 때만 부른다(결과는 국가·검색어별로 기억). 주종 필터는 아래 rows 에서 걸러, 주종을 바꿔도 다시 검색하지 않는다.
-  useEffect(() => {
-    if (!dq) { setFound(null); setSearching(false); return; }
-    const mySeq = ++sseq.current;
-    setSearching(true);
-    searchCountryCached(iso, dq, regionEn)
-      .then((r) => { if (mySeq === sseq.current) setFound({ q: dq, source: r.source, rows: r.rows }); })
-      .catch(() => { if (mySeq === sseq.current) setFound({ q: dq, source: 'local', rows: [] }); })
-      .finally(() => { if (mySeq === sseq.current) setSearching(false); });
-  }, [iso, dq]);
+  useEffect(() => { setCat(null); setQ(''); setDq(''); }, [iso]);
+  useEffect(() => { const t = setTimeout(() => setDq(q.trim()), 400); return () => clearTimeout(t); }, [q]);
+  useEffect(() => { loadPage(cat, dq, false); }, [loadPage, cat, dq]);
 
   const total = atlasTotal(iso);
   const cats = atlasIndex().countries[iso]?.cats || {};
   const catList = CAT_ORDER.filter((c) => (cats[c] || 0) > 0);
   const searchMode = !!dq;
   // 내가 시음한 이 나라 바틀 — 목록 맨 위에(최근 시음 순). 서버 목록은 이름순 50개씩이라 시음한 바틀이 아직 안 불러온
-  // 페이지에 있을 수 있으므로, 목록에서 찾지 않고 시음 기록에서 바로 꺼내 붙이고 아래 목록에서는 뺀다.
+  // 페이지에 있을 수 있으므로, 목록에서 찾지 않고 시음 기록에서 바로 꺼내 붙이고 아래 목록에서는 뺀다. 검색 중이면 검색어에 맞는 것만.
   const tastedRows = useMemo<DogamBottle[]>(() => BU.tastedList()
-    .filter((r) => r.iso === iso && (!cat || r.cat === cat))
+    .filter((r) => r.iso === iso && (!cat || r.cat === cat)
+      && (!dq || (r.n + ' ' + (r.rg || '') + ' ' + (regionEn(r.rg ?? null) || '')).toLowerCase().includes(dq.toLowerCase())))
     .sort((a, b) => (b.at || 0) - (a.at || 0))
     .map((r) => ({ id: r.id, n: r.n, cat: r.cat, cl: r.cl, abv: r.abv, rg: r.rg ?? null, sub: r.sub ?? null, desc: r.desc ?? null, src: r.src ?? null })),
-  [iso, cat, st.dataVersion]); // eslint-disable-line react-hooks/exhaustive-deps
-  const baseRows = searchMode ? (found?.rows ?? []).filter((b) => !cat || b.cat === cat) : (list ? (list.source === 'local' ? list.rows.slice(0, RENDER_CAP) : list.rows) : []);
-  const rows = searchMode
-    // 검색 결과는 그대로 두되 시음한 것을 앞으로(같은 그룹 안에서는 원래 순서 유지)
-    ? [...baseRows.filter((b) => isDrunk(b.id)), ...baseRows.filter((b) => !isDrunk(b.id))]
-    : [...tastedRows, ...baseRows.filter((b) => !tastedRows.some((t) => t.id === b.id))];
+  [iso, cat, dq, st.dataVersion]); // eslint-disable-line react-hooks/exhaustive-deps
+  const baseRows = list ? (list.source === 'local' ? list.rows.slice(0, RENDER_CAP) : list.rows) : [];
+  const rows = [...tastedRows, ...baseRows.filter((b) => !tastedRows.some((t) => t.id === b.id))];
   const pct = total ? Math.round((country.drunk / total) * 100) : 0;
-  const offline = (searchMode ? found?.source : list?.source) === 'local';
+  const offline = list?.source === 'local';
 
   // 바틀 없는 나라(지도에서 회색) = 준비 중 — 빈 목록 대신 Coming soon 안내. 목록을 확인하는 중이면 기다린다.
   if (total === 0 && !(list?.loading) && !(list && list.rows.length)) {
@@ -150,26 +135,22 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
   }
 
   const footer = () => {
-    if (searchMode) {
-      if (searching) return <ActivityIndicator color={C.accent} style={{ paddingVertical: 10 }} />;
-      return found && found.source === 'server' && found.rows.length ? (
-        <T style={{ fontSize: 10, color: ink(45), paddingVertical: 10, textAlign: 'center' }}>Closest matches by name</T>
-      ) : null;
-    }
     if (!list) return null;
     if (list.loading) return <ActivityIndicator color={C.accent} style={{ paddingVertical: 10 }} />;
     if (list.source === 'server') {
       if (list.failed) {
         return (
-          <Pressable onPress={() => loadPage(cat, true)} hitSlop={6} style={{ paddingVertical: 10, alignItems: 'center' }}>
+          <Pressable onPress={() => loadPage(cat, dq, true)} hitSlop={6} style={{ paddingVertical: 10, alignItems: 'center' }}>
             <T sb style={{ fontSize: 11.5, color: C.accent2_700 }}>Couldn’t load more — tap to retry</T>
           </Pressable>
         );
       }
       return list.cursor ? (
-        <Pressable onPress={() => loadPage(cat, true)} hitSlop={6} style={{ paddingVertical: 10, alignItems: 'center' }}>
+        <Pressable onPress={() => loadPage(cat, dq, true)} hitSlop={6} style={{ paddingVertical: 10, alignItems: 'center' }}>
           <T sb style={{ fontSize: 11.5, color: C.accent700 }}>
-            {`Load more · ${list.rows.length.toLocaleString('en-US')} / ${list.total.toLocaleString('en-US')}`}
+            {list.total >= 0
+              ? `Load more · ${list.rows.length.toLocaleString('en-US')} / ${list.total.toLocaleString('en-US')}`
+              : `Load more · ${list.rows.length.toLocaleString('en-US')} found`}
           </T>
         </Pressable>
       ) : null;
@@ -218,7 +199,7 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
         <TextInput
           value={q}
           onChangeText={setQ}
-          placeholder="Search by name"
+          placeholder="Search by name or region"
           placeholderTextColor={C.neutral400}
           autoCorrect={false}
           underlineColorAndroid="transparent"
@@ -253,7 +234,7 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
             />
           )}
           ListEmptyComponent={
-            (searchMode && searching) || (!searchMode && list?.loading) ? null : (
+            list?.loading ? null : (
               <T style={{ fontSize: 11.5, color: ink(55), paddingVertical: 16, textAlign: 'center' }}>
                 {searchMode ? 'No matching bottles' : list?.failed ? 'Couldn’t load this country’s bottles' : 'No bottles'}
               </T>
