@@ -7,6 +7,7 @@ import { authorize } from './social';
 import type { AuthorizeOptions } from './social';
 import { setSession } from './session';
 import { AuthError, authErrorMessage } from './errors';
+import { tr } from '../i18n';
 
 export type { Provider } from './config';
 export { isProviderConfigured } from './config';
@@ -83,6 +84,6 @@ export function toProfile(u: AuthUser, prev?: Profile | null): Profile {
 }
 
 export const errorMessage = (e: unknown): string =>
-  e instanceof AuthError ? authErrorMessage(e) : '로그인 중 오류가 발생했습니다.';
+  e instanceof AuthError ? authErrorMessage(e) : tr('Something went wrong while signing in.', '로그인 중 오류가 발생했습니다.');
 
 export const errorCode = (e: unknown): string | null => (e instanceof AuthError ? e.code : null);

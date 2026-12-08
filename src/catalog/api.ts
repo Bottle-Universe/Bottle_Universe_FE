@@ -10,6 +10,7 @@
 // 서버의 한국어 문구(label·reason_text·summary_text·level)는 화면에 그대로 쓰지 않는다 — 영어 UI 는 축 key 로
 // reviews/axes.ts 의 영어 이름을 쓰고, 수준은 LEVEL_EN 으로 바꾼다. 서버 message 도 화면에 노출하지 않는다.
 import { AUTH_API_URL } from '../auth/config';
+import { tr } from '../i18n';
 import { AuthError, authorizedFetch, getSession } from '../auth';
 import { FLAVOR_AXES } from '../reviews/axes';
 import type { FlavorAxis } from '../reviews/axes';
@@ -104,7 +105,10 @@ const ts = (v: unknown) => { const t = typeof v === 'string' ? Date.parse(v) : N
 const isAxis = (a: unknown): a is FlavorAxis => (FLAVOR_AXES as readonly string[]).includes(a as string);
 const LEVEL: Record<string, Level> = { 낮음: 'low', 보통: 'medium', 높음: 'high', low: 'low', medium: 'medium', high: 'high' };
 const level = (v: unknown): Level | null => (typeof v === 'string' && LEVEL[v]) || null;
-export const LEVEL_EN: Record<Level, string> = { low: 'Low', medium: 'Medium', high: 'High' };
+// 현재 언어의 수준 이름(이름은 예전 그대로)
+export const LEVEL_EN: Record<Level, string> = {
+  get low() { return tr('Low', '낮음'); }, get medium() { return tr('Medium', '보통'); }, get high() { return tr('High', '높음'); },
+};
 
 function toRef(p: unknown): ProductRef | null {
   const o = p as O | null;

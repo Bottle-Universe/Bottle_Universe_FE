@@ -5,14 +5,14 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Animated, Easing, FlatList, Pressable, TextInput, View } from 'react-native';
 import { BU, Cat } from '../data/bottles';
 import { bus, CountryInfo } from '../lib/events';
-import { DogamBottle, regionEn } from '../data/dogam';
+import { countryName, DogamBottle, regionEn, regionName } from '../data/dogam';
 import { AtlasSource, atlasIndex, atlasTotal, cachedCountryList, loadCountryList } from '../data/atlas';
 import { isDrunk, useBU } from '../state/store';
 import { isFavorite } from '../collection/favorites';
 import { C, GINK, font, ink, paper, shadow } from '../theme/tokens';
 import { Overline, ProgressBar, T, Tag } from '../components/ui';
+import { locale, tr, useLang } from '../i18n';
 
-const CAT_KO: Record<Cat, string> = { sake: 'Sake', wine: 'Wine', beer: 'Beer', whisky: 'Whisky' };
 const CAT_ORDER: Cat[] = ['whisky', 'wine', 'beer', 'sake'];
 const RENDER_CAP = 300; // 앱 데이터(오프라인) 목록 렌더 상한 (대국가 성능)
 
@@ -38,7 +38,7 @@ function Rise({ children }: { children: React.ReactNode }) {
 // 탭하면 상세로 접속. 시음=공개, 미시음=???(상세는 마스킹). 등록은 스캔으로만.
 function Row({ b, tasted, onOpen }: { b: DogamBottle; tasted: boolean; onOpen: () => void }) {
   const clKo = BU.clusters[b.cl]?.ko || b.cl;
-  const meta = [CAT_KO[b.cat], b.abv != null ? b.abv + '%' : null, regionEn(b.rg)].filter(Boolean).join(' · ');
+  const meta = [BU.cats[b.cat].ko, b.abv != null ? b.abv + '%' : null, regionName(b.rg)].filter(Boolean).join(' · ');
   return (
     <Pressable
       onPress={onOpen}
@@ -53,8 +53,8 @@ function Row({ b, tasted, onOpen }: { b: DogamBottle; tasted: boolean; onOpen: (
         <T style={{ fontSize: 10.5, color: ink(55) }} numberOfLines={1}>{tasted ? `${clKo} · ${meta}` : meta}</T>
       </View>
       {tasted
-        ? <Tag kind="accent" style={{ paddingVertical: 2 }}>Tasted</Tag>
-        : <Tag kind="neutral" style={{ paddingVertical: 2 }}>Untasted</Tag>}
+        ? <Tag kind="accent" style={{ paddingVertical: 2 }}>{tr('Tasted', '시음함')}</Tag>
+        : <Tag kind="neutral" style={{ paddingVertical: 2 }}>{tr('Untasted', '미시음')}</Tag>}
       <T style={{ fontSize: 15, color: ink(35), marginLeft: 1 }}>›</T>
     </Pressable>
   );
@@ -64,7 +64,10 @@ interface ListState { source: AtlasSource; rows: DogamBottle[]; cursor: string |
 
 export default function DogamSheet({ country }: { country: CountryInfo }) {
   const { st, set } = useBU();
+  const lang = useLang();
   const iso = country.id;
+  const cName = countryName(iso) || country.name || country.ko;
+  const num = (n: number) => n.toLocaleString(locale());
   const [cat, setCat] = useState<Cat | null>(null);
   const [list, setList] = useState<ListState | null>(null);
   const [q, setQ] = useState('');
@@ -113,20 +116,20 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
       <Rise>
         <View style={{ paddingTop: 12, paddingHorizontal: 14, paddingBottom: 26 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Overline>Atlas · Origin</Overline>
+            <Overline>{tr('Atlas · Origin', '도감 · 원산지')}</Overline>
             <View style={{ flex: 1 }} />
             <Pressable onPress={() => bus.emit('bu-country-clear')} hitSlop={10}>
               <T style={{ fontSize: 16, color: C.text, lineHeight: 20 }}>×</T>
             </Pressable>
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 }}>
-            <T sb style={{ fontSize: 18 }}>{country.ko || country.name}</T>
-            <Tag kind="neutral" style={{ paddingVertical: 2 }}>Coming soon</Tag>
+            <T sb style={{ fontSize: 18 }}>{cName}</T>
+            <Tag kind="neutral" style={{ paddingVertical: 2 }}>{tr('Coming soon', '준비 중')}</Tag>
           </View>
           <View style={{ alignItems: 'center', paddingTop: 20, paddingBottom: 6 }}>
-            <T sb style={{ fontSize: 15, color: ink(60), letterSpacing: 0.3 }}>Coming soon</T>
+            <T sb style={{ fontSize: 15, color: ink(60), letterSpacing: 0.3 }}>{tr('Coming soon', '준비 중')}</T>
             <T style={{ fontSize: 11.5, color: ink(45), marginTop: 7, textAlign: 'center', lineHeight: 18 }}>
-              No bottles for this region yet{'\n'}this country’s collection is coming soon
+              {tr('No bottles for this region yet\nthis country’s collection is coming soon', '이 지역에는 아직 바틀이 없어요\n이 나라의 컬렉션을 준비하고 있어요')}
             </T>
           </View>
         </View>
@@ -141,7 +144,7 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
       if (list.failed) {
         return (
           <Pressable onPress={() => loadPage(cat, dq, true)} hitSlop={6} style={{ paddingVertical: 10, alignItems: 'center' }}>
-            <T sb style={{ fontSize: 11.5, color: C.accent2_700 }}>Couldn’t load more — tap to retry</T>
+            <T sb style={{ fontSize: 11.5, color: C.accent2_700 }}>{tr('Couldn’t load more — tap to retry', '더 불러오지 못했어요 — 눌러서 다시 시도')}</T>
           </Pressable>
         );
       }
@@ -149,15 +152,15 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
         <Pressable onPress={() => loadPage(cat, dq, true)} hitSlop={6} style={{ paddingVertical: 10, alignItems: 'center' }}>
           <T sb style={{ fontSize: 11.5, color: C.accent700 }}>
             {list.total >= 0
-              ? `Load more · ${list.rows.length.toLocaleString('en-US')} / ${list.total.toLocaleString('en-US')}`
-              : `Load more · ${list.rows.length.toLocaleString('en-US')} found`}
+              ? tr('Load more', '더 보기') + ` · ${num(list.rows.length)} / ${num(list.total)}`
+              : tr(`Load more · ${num(list.rows.length)} found`, `더 보기 · ${num(list.rows.length)}개 찾음`)}
           </T>
         </Pressable>
       ) : null;
     }
     return list.rows.length > RENDER_CAP ? (
       <T style={{ fontSize: 10, color: ink(45), paddingVertical: 10, textAlign: 'center' }}>
-        Showing {RENDER_CAP.toLocaleString('en-US')} / {list.rows.length.toLocaleString('en-US')} — narrow with search
+        {tr(`Showing ${num(RENDER_CAP)} / ${num(list.rows.length)} — narrow with search`, `${num(list.rows.length)}개 중 ${num(RENDER_CAP)}개 표시 — 검색으로 좁혀 보세요`)}
       </T>
     ) : null;
   };
@@ -166,20 +169,20 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
     <Rise>
       <View style={{ paddingTop: 12, paddingHorizontal: 14, paddingBottom: 2 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Overline>Atlas · Origin</Overline>
-          {offline && <Tag kind="neutral" style={{ paddingVertical: 1 }}>Offline copy</Tag>}
+          <Overline>{tr('Atlas · Origin', '도감 · 원산지')}</Overline>
+          {offline && <Tag kind="neutral" style={{ paddingVertical: 1 }}>{tr('Offline copy', '오프라인 사본')}</Tag>}
           <View style={{ flex: 1 }} />
           <Pressable onPress={() => bus.emit('bu-country-clear')} hitSlop={10}>
             <T style={{ fontSize: 16, color: C.text, lineHeight: 20 }}>×</T>
           </Pressable>
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8, marginTop: 2 }}>
-          <T sb style={{ fontSize: 18 }}>{country.name || country.ko}</T>
-          <T style={{ fontSize: 11, color: ink(55) }}>{total.toLocaleString('en-US')} bottles</T>
+          <T sb style={{ fontSize: 18 }}>{cName}</T>
+          <T style={{ fontSize: 11, color: ink(55) }}>{tr(`${num(total)} bottles`, `바틀 ${num(total)}개`)}</T>
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 }}>
           <ProgressBar pct={pct} color={C.green} height={5} style={{ flex: 1, borderRadius: 2 }} />
-          <T style={{ fontSize: 10.5, color: ink(55) }}>{country.drunk}/{total} tasted · {pct}%</T>
+          <T style={{ fontSize: 10.5, color: ink(55) }}>{tr(`${country.drunk}/${total} tasted · ${pct}%`, `${country.drunk}/${total} 시음 · ${pct}%`)}</T>
         </View>
         {catList.length > 1 && (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 9 }}>
@@ -189,7 +192,7 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
                 <Pressable key={c || 'all'} onPress={() => setCat(c)} hitSlop={4}
                   style={{ paddingVertical: 3, paddingHorizontal: 9, borderRadius: 2, borderWidth: 1, borderColor: on ? C.accent : C.neutral300, backgroundColor: on ? C.accent100 : 'transparent' }}>
                   <T sb style={{ fontSize: 10.5, color: on ? C.accent800 : ink(65) }}>
-                    {c ? `${CAT_KO[c]} ${(cats[c] || 0).toLocaleString('en-US')}` : 'All'}
+                    {c ? `${BU.cats[c].ko} ${num(cats[c] || 0)}` : tr('All', '전체')}
                   </T>
                 </Pressable>
               );
@@ -199,7 +202,7 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
         <TextInput
           value={q}
           onChangeText={setQ}
-          placeholder="Search by name or region"
+          placeholder={tr('Search by name or region', '이름이나 지역으로 검색')}
           placeholderTextColor={C.neutral400}
           autoCorrect={false}
           underlineColorAndroid="transparent"
@@ -214,12 +217,12 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
       {!searchMode && !tastedRows.length && (!list || (list.loading && !list.rows.length)) ? (
         <View style={{ paddingVertical: 30, alignItems: 'center' }}>
           <ActivityIndicator color={C.accent} />
-          <T style={{ fontSize: 11, color: ink(55), marginTop: 8 }}>Loading atlas…</T>
+          <T style={{ fontSize: 11, color: ink(55), marginTop: 8 }}>{tr('Loading atlas…', '도감 불러오는 중…')}</T>
         </View>
       ) : (
         <FlatList
           data={rows}
-          extraData={st.dataVersion}
+          extraData={st.dataVersion + lang}
           keyExtractor={(b) => b.id}
           keyboardShouldPersistTaps="handled"
           style={{ paddingHorizontal: 14 }}
@@ -236,7 +239,7 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
           ListEmptyComponent={
             list?.loading ? null : (
               <T style={{ fontSize: 11.5, color: ink(55), paddingVertical: 16, textAlign: 'center' }}>
-                {searchMode ? 'No matching bottles' : list?.failed ? 'Couldn’t load this country’s bottles' : 'No bottles'}
+                {searchMode ? tr('No matching bottles', '맞는 바틀이 없어요') : list?.failed ? tr('Couldn’t load this country’s bottles', '이 나라의 바틀을 불러오지 못했어요') : tr('No bottles', '바틀이 없어요')}
               </T>
             )
           }

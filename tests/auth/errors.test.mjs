@@ -3,6 +3,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { toAuthError, authErrorMessage, AuthError } from '../../src/auth/errors.ts';
+import { setLang } from '../../src/i18n/index.ts';
+
+setLang('ko'); // 아래 문구 검사는 한국어 화면 기준
 
 const code = (status, body, ctx) => toAuthError(status, body, ctx).code;
 const v02 = (c, extra = {}) => ({ error: { code: c, message: 'server message', ...extra } });

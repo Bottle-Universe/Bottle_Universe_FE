@@ -3,6 +3,8 @@
 // 프론트는 error.code 로만 분기하고 message 문자열에 의존하지 않는다.
 // v0.1 형식 { "detail": { "code" } } 과 FastAPI 기본 검증 오류(detail 배열)도 계속 받는다(구버전 서버 대비).
 
+import { tr } from '../i18n';
+
 export type AuthErrorCode =
   // ── 백엔드 v0.2 오류 계약 ──
   | 'invalid_redirect_uri' // 400 — 서버 redirect 허용 목록에 없음. provider 교환 전 거절이라 code 는 소모되지 않음
@@ -123,62 +125,62 @@ export function toAuthError(status: number, body: unknown, context: 'oauth' | 'e
 // 다시 시도해도 같은 결과라 "다시 시도" 대신 고칠 항목을 알려 준다. 알 수 없는 필드면 일반 문구.
 function validationMessage(fields: AuthErrorField[]): string {
   const names = fieldNames(fields);
-  if (names.has('email')) return '이메일 주소 형식을 확인해 주세요.';
-  if (names.has('password')) return '비밀번호 길이를 확인해 주세요. 가입은 10~128자, 로그인은 128자 이하입니다.';
-  if (names.has('nickname')) return '닉네임은 2~20자의 한글·영문·숫자·밑줄(_)만 사용할 수 있어요.';
-  if (names.has('display_name')) return '표시 이름은 1~100자로 입력해 주세요.';
-  if (names.has('token')) return '인증 링크가 올바르지 않습니다. 로그인 화면에서 인증 메일을 다시 받아 주세요.';
-  return '입력값을 처리하지 못했습니다. 입력 내용을 확인해 주세요.';
+  if (names.has('email')) return tr('Please check the email address format.', '이메일 주소 형식을 확인해 주세요.');
+  if (names.has('password')) return tr('Please check the password length: 10–128 characters to sign up, up to 128 to log in.', '비밀번호 길이를 확인해 주세요. 가입은 10~128자, 로그인은 128자 이하입니다.');
+  if (names.has('nickname')) return tr('Nicknames must be 2–20 characters: Korean, English letters, numbers, or underscores (_).', '닉네임은 2~20자의 한글·영문·숫자·밑줄(_)만 사용할 수 있어요.');
+  if (names.has('display_name')) return tr('Display names must be 1–100 characters.', '표시 이름은 1~100자로 입력해 주세요.');
+  if (names.has('token')) return tr('The verification link is invalid. Request a new verification email from the login screen.', '인증 링크가 올바르지 않습니다. 로그인 화면에서 인증 메일을 다시 받아 주세요.');
+  return tr('We couldn’t process your input. Please check what you entered.', '입력값을 처리하지 못했습니다. 입력 내용을 확인해 주세요.');
 }
 
-// 사용자 노출 메시지(한국어) — v0.2 §7 "프론트 처리" 열 기반. 백엔드 message 는 노출하지 않는다.
+// 사용자 노출 메시지(현재 언어) — v0.2 §7 "프론트 처리" 열 기반. 백엔드 message 는 노출하지 않는다.
 export function authErrorMessage(e: AuthError): string {
   switch (e.code) {
     case 'cancelled':
-      return '로그인이 취소되었습니다.';
+      return tr('Sign-in was cancelled.', '로그인이 취소되었습니다.');
     case 'state_mismatch':
-      return '보안 검증에 실패했습니다. 처음부터 다시 시도해 주세요.';
+      return tr('Security check failed. Please start over.', '보안 검증에 실패했습니다. 처음부터 다시 시도해 주세요.');
     case 'config_missing':
     case 'invalid_redirect_uri':
-      return '로그인 설정이 올바르지 않습니다. 관리자에게 문의해 주세요.'; // client id·redirect 허용 목록·운영 빌드 http 주소
+      return tr('Sign-in isn’t configured correctly. Please contact the administrator.', '로그인 설정이 올바르지 않습니다. 관리자에게 문의해 주세요.'); // client id·redirect 허용 목록·운영 빌드 http 주소
     case 'oauth_exchange_failed':
-      return '소셜 인증에 실패했습니다. 잠시 후 처음부터 다시 시도해 주세요.';
+      return tr('Social sign-in failed. Please wait a moment and start over.', '소셜 인증에 실패했습니다. 잠시 후 처음부터 다시 시도해 주세요.');
     case 'missing_access_token':
     case 'invalid_access_token':
     case 'invalid_refresh_token':
-      return '세션이 만료되었습니다. 다시 로그인해 주세요.';
+      return tr('Your session has expired. Please log in again.', '세션이 만료되었습니다. 다시 로그인해 주세요.');
     case 'user_unavailable':
-      return '현재 사용할 수 없는 계정입니다.';
+      return tr('This account is currently unavailable.', '현재 사용할 수 없는 계정입니다.');
     case 'social_account_conflict':
-      return '계정 연결 중 문제가 발생했습니다. 잠시 후 다시 시도해 주세요.';
+      return tr('Something went wrong linking your account. Please try again shortly.', '계정 연결 중 문제가 발생했습니다. 잠시 후 다시 시도해 주세요.');
     case 'validation_error':
       return validationMessage(e.fields);
     case 'not_found':
     case 'method_not_allowed':
-      return '요청을 처리하지 못했습니다. 다시 시도해 주세요.';
+      return tr('We couldn’t process the request. Please try again.', '요청을 처리하지 못했습니다. 다시 시도해 주세요.');
     case 'internal_server_error':
-      return '서버에 일시적인 문제가 있습니다. 잠시 후 다시 시도해 주세요.';
+      return tr('The server is having a temporary problem. Please try again shortly.', '서버에 일시적인 문제가 있습니다. 잠시 후 다시 시도해 주세요.');
     case 'network_error':
-      return '네트워크 연결을 확인해 주세요.';
+      return tr('Please check your network connection.', '네트워크 연결을 확인해 주세요.');
     case 'invalid_credentials':
-      return '이메일 또는 비밀번호가 올바르지 않습니다.';
+      return tr('Incorrect email or password.', '이메일 또는 비밀번호가 올바르지 않습니다.');
     case 'email_not_verified':
-      return '이메일 인증이 필요합니다. 받은 편지함의 인증 링크를 확인해 주세요.';
+      return tr('Email verification is required. Check your inbox for the verification link.', '이메일 인증이 필요합니다. 받은 편지함의 인증 링크를 확인해 주세요.');
     case 'email_already_registered':
-      return '이미 가입된 이메일입니다. 로그인하거나 인증 메일을 다시 받아 주세요.';
+      return tr('This email is already registered. Log in or request a new verification email.', '이미 가입된 이메일입니다. 로그인하거나 인증 메일을 다시 받아 주세요.');
     case 'invalid_or_expired_verification_token':
-      return '인증 링크가 만료되었거나 이미 사용되었습니다. 로그인 화면에서 인증 메일을 다시 받아 주세요.';
+      return tr('The verification link has expired or was already used. Request a new one from the login screen.', '인증 링크가 만료되었거나 이미 사용되었습니다. 로그인 화면에서 인증 메일을 다시 받아 주세요.');
     case 'email_delivery_failed':
-      return '인증 메일을 보내지 못했습니다. 잠시 후 인증 메일 재발송을 눌러 주세요.';
+      return tr('We couldn’t send the verification email. Please tap Resend verification email in a moment.', '인증 메일을 보내지 못했습니다. 잠시 후 인증 메일 재발송을 눌러 주세요.');
     case 'nickname_required':
       // 정상 흐름(첫 시도)에서는 이 메시지가 안 뜬다(SocialNicknameScreen 이 조용히 뜸) —
       // 닉네임을 이미 보냈는데도 이 코드가 다시 나온 예외적인 경우에만 노출된다.
-      return '닉네임 설정에 실패했습니다. 잠시 후 다시 시도해 주세요.';
+      return tr('Couldn’t set your nickname. Please try again shortly.', '닉네임 설정에 실패했습니다. 잠시 후 다시 시도해 주세요.');
     case 'nickname_already_taken':
-      return '이미 사용 중인 닉네임입니다. 다른 닉네임을 입력해 주세요.';
+      return tr('That nickname is already taken. Please choose another.', '이미 사용 중인 닉네임입니다. 다른 닉네임을 입력해 주세요.');
     case 'invalid_nickname':
-      return '닉네임은 2~20자의 한글·영문·숫자·밑줄(_)만 사용할 수 있어요.';
+      return tr('Nicknames must be 2–20 characters: Korean, English letters, numbers, or underscores (_).', '닉네임은 2~20자의 한글·영문·숫자·밑줄(_)만 사용할 수 있어요.');
     default:
-      return '로그인 중 오류가 발생했습니다.';
+      return tr('Something went wrong while signing in.', '로그인 중 오류가 발생했습니다.');
   }
 }

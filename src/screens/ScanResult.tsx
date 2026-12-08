@@ -2,15 +2,15 @@
 // 못 찾으면 인식된 국가 안에서 이름으로 재검색(폴백). "아무거나 자동 등록"을 대체한다.
 import React, { useEffect, useRef, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
-import { BU, Cat } from '../data/bottles';
+import { BU } from '../data/bottles';
 import { useBU, isDrunk } from '../state/store';
 import { canAutoRecognize, Candidate, categoryLabel } from '../scan/recognizer';
-import { countryEn, regionEn } from '../data/dogam';
+import { countryName, regionName } from '../data/dogam';
 import { C, font, ink, shadow } from '../theme/tokens';
 import { Btn, T, Tag } from '../components/ui';
 import { FLAVOR_AXES } from '../reviews/axes';
+import { getLang, tr } from '../i18n';
 
-const CAT_KO: Record<Cat, string> = { sake: 'Sake', wine: 'Wine', beer: 'Beer', whisky: 'Whisky' };
 
 // 15축 순서 (백엔드 axes.py와 동일)
 const AXES_ORDER = FLAVOR_AXES;
@@ -29,7 +29,7 @@ function FlavorBars({ flavor, color }: { flavor: { scores: Record<string, number
         })}
       </View>
       <T style={{ fontSize: 9, color: ink(45), marginTop: 3 }}>
-        {'Flavor profile' + (flavor.coverage != null ? ` · ${Math.round(flavor.coverage * 100)}% mentioned` : '')}
+        {tr('Flavor profile', '향미 프로필') + (flavor.coverage != null ? tr(` · ${Math.round(flavor.coverage * 100)}% mentioned`, ` · ${Math.round(flavor.coverage * 100)}% 언급`) : '')}
       </T>
     </View>
   );
@@ -50,10 +50,10 @@ function BottleConfirm({ uri, box }: { uri: string; box: [number, number, number
   return (
     <View style={{ marginTop: 12 }}>
       <T style={{ fontSize: 8.5, letterSpacing: 8.5 * 0.16, textTransform: 'uppercase', color: ink(55), marginBottom: 6 }}>
-        {box ? 'Captured bottle · detected area' : 'Captured bottle'}
+        {box ? tr('Captured bottle · detected area', '촬영한 바틀 · 인식 영역') : tr('Captured bottle', '촬영한 바틀')}
       </T>
       <View style={{ width: '100%', aspectRatio: ar, borderRadius: 2, overflow: 'hidden', backgroundColor: '#000', maxHeight: 260, alignSelf: 'center' }}>
-        <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityLabel="Captured bottle" />
+        <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityLabel={tr('Captured bottle', '촬영한 바틀')} />
         {box ? (
           <>
             <View style={{ position: 'absolute', left: 0, right: 0, top: 0, height: `${top}%`, backgroundColor: dim }} />
@@ -65,7 +65,7 @@ function BottleConfirm({ uri, box }: { uri: string; box: [number, number, number
         ) : null}
       </View>
       <T style={{ fontSize: 10.5, color: ink(55), marginTop: 6, lineHeight: 15 }}>
-        {box ? 'Confirm the highlighted bottle, then pick a candidate below to register' : 'Your captured photo'}
+        {box ? tr('Confirm the highlighted bottle, then pick a candidate below to register', '표시된 바틀을 확인한 뒤 아래 후보 중 하나를 골라 등록하세요') : tr('Your captured photo', '촬영한 사진')}
       </T>
     </View>
   );
@@ -74,7 +74,7 @@ function BottleConfirm({ uri, box }: { uri: string; box: [number, number, number
 function CandRow({ c, onPick }: { c: Candidate; onPick: () => void }) {
   const tasted = isDrunk(c.id);
   const clKo = BU.clusters[c.cl]?.ko || c.cl;
-  const meta = [CAT_KO[c.cat], c.abv != null ? c.abv + '%' : null, regionEn(c.rg)].filter(Boolean).join(' · ');
+  const meta = [BU.cats[c.cat].ko, c.abv != null ? c.abv + '%' : null, regionName(c.rg)].filter(Boolean).join(' · ');
   return (
     <View style={{ borderTopWidth: 1, borderTopColor: ink(7) }}>
       <Pressable
@@ -91,10 +91,10 @@ function CandRow({ c, onPick }: { c: Candidate; onPick: () => void }) {
         </View>
         {tasted
           ? (<View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <Tag kind="accent" style={{ paddingVertical: 2 }}>Tasted</Tag>
-              <T style={{ fontSize: 11, color: C.accent700 }}>View →</T>
+              <Tag kind="accent" style={{ paddingVertical: 2 }}>{tr('Tasted', '시음함')}</Tag>
+              <T style={{ fontSize: 11, color: C.accent700 }}>{tr('View →', '보기 →')}</T>
             </View>)
-          : <T style={{ fontSize: 11, color: C.accent700 }}>This one →</T>}
+          : <T style={{ fontSize: 11, color: C.accent700 }}>{tr('This one →', '이거예요 →')}</T>}
       </Pressable>
       {/* 등록 전 향미 미리보기 (백엔드 좌표계 fit + 좌표 부착 시에만 flavor가 옴) */}
       {c.flavor ? <View style={{ paddingBottom: 10 }}><FlavorBars flavor={c.flavor} color={BU.cats[c.cat].color} /></View> : null}
@@ -118,25 +118,29 @@ export default function ScanResult() {
   const ex = r.extract;
   const readLabel = ex ? [ex.brand, ex.name].filter(Boolean).join(' ') : '';
   const exCat = ex ? categoryLabel(ex.category) : null;
-  const exCountry = ex ? (r.iso ? countryEn(r.iso) : ex.country && !/[가-힣]/.test(ex.country) ? ex.country : null) : null;
+  // 국가: 인식한 iso 가 있으면 현재 언어 이름, 없으면 서버가 읽은 값(영어 화면에서는 한글 원문을 숨김)
+  const exCountry = ex ? (r.iso ? countryName(r.iso) : ex.country && (getLang() === 'ko' || !/[가-힣]/.test(ex.country)) ? ex.country : null) : null;
   // 라벨에서 아무것도 못 읽었으면(전부 빈 값) 읽은 라벨·신뢰도를 보여 주지 않는다
   const exRead = !!ex && !!(readLabel || exCat || exCountry || ex.abv != null);
   const has = r.candidates.length > 0;
-  const isoKo = r.iso ? countryEn(r.iso) : null;
+  const isoKo = r.iso ? countryName(r.iso) : null;
 
   // 안내 문구 (후보 없음)
   let hint = '';
   if (!has) {
     if (r.error === 'NO_KEY' || (r.error && r.error.startsWith('HTTP')) || r.error === 'NO_IMAGE') {
       hint = r.error === 'NO_IMAGE'
-        ? 'Take a photo of a label to auto-recognize it. For now, search by name to register.'
+        ? tr('Take a photo of a label to auto-recognize it. For now, search by name to register.', '라벨을 촬영하면 자동으로 인식해요. 지금은 이름으로 검색해 등록하세요.')
         : !canAutoRecognize()
-          ? 'Auto recognition isn’t set up yet. Search by name to register.'
-          : 'There was a problem with the recognition server. Search by name or try scanning again.';
+          ? tr('Auto recognition isn’t set up yet. Search by name to register.', '자동 인식이 아직 설정되지 않았어요. 이름으로 검색해 등록하세요.')
+          : tr('There was a problem with the recognition server. Search by name or try scanning again.', '인식 서버에 문제가 있어요. 이름으로 검색하거나 다시 스캔해 보세요.');
     } else if (exRead && (readLabel || exCat)) {
-      hint = `Read as "${readLabel || exCat}"${isoKo ? ` · ${isoKo}` : ''}, but no direct match in the dataset. Try narrowing by name.`;
+      hint = tr(
+        `Read as "${readLabel || exCat}"${isoKo ? ` · ${isoKo}` : ''}, but no direct match in the dataset. Try narrowing by name.`,
+        `"${readLabel || exCat}"${isoKo ? ` · ${isoKo}` : ''}(으)로 읽었지만 데이터셋에 딱 맞는 바틀이 없어요. 이름으로 좁혀 보세요.`,
+      );
     } else {
-      hint = 'Couldn’t read the label. Search by name or scan again.';
+      hint = tr('Couldn’t read the label. Search by name or scan again.', '라벨을 읽지 못했어요. 이름으로 검색하거나 다시 스캔해 보세요.');
     }
   }
 
@@ -145,8 +149,8 @@ export default function ScanResult() {
       <View style={{ width: '100%', maxWidth: 380, maxHeight: '82%', backgroundColor: C.bg, borderRadius: 2, ...shadow.lg }}>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 20 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Tag kind={has ? 'accent' : 'neutral'}>{has ? 'Identified' : 'Check needed'}</Tag>
-            {exRead && ex!.confidence > 0 && <T style={{ fontSize: 10.5, color: ink(55) }}>{'AI recognition v0.9 · ' + Math.round(ex!.confidence * 100) + '% confidence'}</T>}
+            <Tag kind={has ? 'accent' : 'neutral'}>{has ? tr('Identified', '인식됨') : tr('Check needed', '확인 필요')}</Tag>
+            {exRead && ex!.confidence > 0 && <T style={{ fontSize: 10.5, color: ink(55) }}>{tr('AI recognition v0.9 · ', 'AI 인식 v0.9 · ') + tr(Math.round(ex!.confidence * 100) + '% confidence', '신뢰도 ' + Math.round(ex!.confidence * 100) + '%')}</T>}
             <View style={{ flex: 1 }} />
             <Pressable onPress={closeScanResult} hitSlop={10}><T style={{ fontSize: 16, color: C.text }}>×</T></Pressable>
           </View>
@@ -157,7 +161,7 @@ export default function ScanResult() {
           {/* AI가 읽은 라벨 */}
           {exRead ? (
             <View style={{ marginTop: 12, backgroundColor: C.card, borderWidth: 1, borderColor: C.neutral200, borderRadius: 2, padding: 12 }}>
-              <T style={{ fontSize: 8.5, letterSpacing: 8.5 * 0.16, textTransform: 'uppercase', color: ink(55) }}>Label read by AI</T>
+              <T style={{ fontSize: 8.5, letterSpacing: 8.5 * 0.16, textTransform: 'uppercase', color: ink(55) }}>{tr('Label read by AI', 'AI가 읽은 라벨')}</T>
               {!!readLabel && <T sb style={{ fontSize: 15, marginTop: 4 }}>{readLabel}</T>}
               <T style={{ fontSize: 11, color: ink(55), marginTop: 3 }}>
                 {[exCat, exCountry, ex!.abv != null ? ex!.abv + '% vol' : null].filter(Boolean).join(' · ')}
@@ -168,7 +172,7 @@ export default function ScanResult() {
           {/* 후보 목록 */}
           {has ? (
             <View style={{ marginTop: 14 }}>
-              <T style={{ fontSize: 10.5, color: ink(55), marginBottom: 2 }}>Closest bottles — pick the right one to register</T>
+              <T style={{ fontSize: 10.5, color: ink(55), marginBottom: 2 }}>{tr('Closest bottles — pick the right one to register', '가장 가까운 바틀 — 맞는 것을 골라 등록하세요')}</T>
               {r.candidates.map((c) => (
                 <CandRow key={c.id} c={c} onPick={() => pickCandidate(c)} />
               ))}
@@ -180,12 +184,12 @@ export default function ScanResult() {
           {/* 이름으로 직접 찾기 — 국가 인식 여부와 무관하게 항상 사용 가능(백엔드 전역 조회) */}
           <View style={{ marginTop: 16 }}>
             <T style={{ fontSize: 9.5, letterSpacing: 9.5 * 0.11, textTransform: 'uppercase', color: ink(55) }}>
-              {'Search by name' + (isoKo ? ` · ${isoKo}` : '')}
+              {tr('Search by name', '이름으로 찾기') + (isoKo ? ` · ${isoKo}` : '')}
             </T>
             <TextInput
               value={q}
               onChangeText={setQ}
-              placeholder="Enter product name (e.g. Macallan 12)"
+              placeholder={tr('Enter product name (e.g. Macallan 12)', '제품명을 입력하세요 (예: Macallan 12)')}
               placeholderTextColor={C.neutral400}
               autoCorrect={false}
               underlineColorAndroid="transparent"
@@ -201,27 +205,27 @@ export default function ScanResult() {
           {readLabel ? (
             <View style={{ marginTop: 14 }}>
               <T style={{ fontSize: 9.5, letterSpacing: 9.5 * 0.11, textTransform: 'uppercase', color: ink(55), marginBottom: 8 }}>
-                Not in the list?
+                {tr('Not in the list?', '목록에 없나요?')}
               </T>
               <View style={{ flexDirection: 'row', gap: 8 }}>
                 <View style={{ flex: 1 }}>
-                  <Btn kind="ghost" label="Search the web" onPress={scanWebSearch} textStyle={{ fontSize: 12.5 }} />
+                  <Btn kind="ghost" label={tr('Search the web', '웹에서 찾기')} onPress={scanWebSearch} textStyle={{ fontSize: 12.5 }} />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Btn kind="secondary" label="Add manually" onPress={registerManual} textStyle={{ fontSize: 12.5 }} />
+                  <Btn kind="secondary" label={tr('Add manually', '직접 등록')} onPress={registerManual} textStyle={{ fontSize: 12.5 }} />
                 </View>
               </View>
               <T style={{ fontSize: 9.5, color: ink(45), marginTop: 6, lineHeight: 14 }}>
-                Search the web: find bottles not in the dataset · Add manually: register the read label as-is
+                {tr('Search the web: find bottles not in the dataset · Add manually: register the read label as-is', '웹에서 찾기: 데이터셋에 없는 바틀 찾기 · 직접 등록: 읽은 라벨 그대로 등록')}
               </T>
             </View>
           ) : null}
 
           {/* 액션 */}
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 16 }}>
-            <Btn kind="ghost" label="Rescan" onPress={() => { closeScanResult(); set({ tab: 'scan' }); }} textStyle={{ fontSize: 12.5 }} />
+            <Btn kind="ghost" label={tr('Rescan', '다시 스캔')} onPress={() => { closeScanResult(); set({ tab: 'scan' }); }} textStyle={{ fontSize: 12.5 }} />
             <View style={{ flex: 1 }} />
-            <Btn kind="ghost" label="Close" onPress={closeScanResult} textStyle={{ fontSize: 12.5 }} />
+            <Btn kind="ghost" label={tr('Close', '닫기')} onPress={closeScanResult} textStyle={{ fontSize: 12.5 }} />
           </View>
         </ScrollView>
       </View>

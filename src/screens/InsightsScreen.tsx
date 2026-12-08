@@ -8,6 +8,7 @@ import { computeInsights, Insights, MixItem, FunnelStep } from '../analytics/ins
 import { useBU } from '../state/store';
 import { C, ink, radius } from '../theme/tokens';
 import { Btn, CloseBar, NewsRule, Overline, T } from '../components/ui';
+import { locale, tr } from '../i18n';
 
 const pctS = (x: number) => Math.round(x * 100) + '%';
 
@@ -31,7 +32,7 @@ function BarRow({ label, value, max, color, sub }: { label: string; value: numbe
         <View style={{ width: `${w}%`, height: '100%', backgroundColor: color, borderRadius: 3 }} />
       </View>
       <T sb style={{ fontSize: 11.5, color: ink(75), width: sub ? 62 : 34, textAlign: 'right' }}>
-        {value.toLocaleString('en-US')}{sub ? ' · ' + sub : ''}
+        {value.toLocaleString(locale())}{sub ? ' · ' + sub : ''}
       </T>
     </View>
   );
@@ -48,8 +49,8 @@ function Funnel({ steps }: { steps: FunnelStep[] }) {
           <View key={s.key} style={{ marginTop: i ? 10 : 4 }}>
             <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8 }}>
               <T sb style={{ fontSize: 12.5, color: C.text }}>{s.label}</T>
-              <T sb style={{ fontSize: 13, color: C.text }}>{s.count.toLocaleString('en-US')}</T>
-              {i > 0 && <T style={{ fontSize: 10.5, color: C.accent700 }}>{'conv. ' + pctS(s.pct)}</T>}
+              <T sb style={{ fontSize: 13, color: C.text }}>{s.count.toLocaleString(locale())}</T>
+              {i > 0 && <T style={{ fontSize: 10.5, color: C.accent700 }}>{tr('conv. ', '전환 ') + pctS(s.pct)}</T>}
             </View>
             <View style={{ height: 14, backgroundColor: ink(6), borderRadius: 3, overflow: 'hidden', marginTop: 4 }}>
               <View style={{ width: `${w}%`, height: '100%', backgroundColor: C.accent, borderRadius: 3, opacity: 1 - i * 0.22 }} />
@@ -91,7 +92,7 @@ function Activity({ data }: { data: { key: string; label: string; count: number 
       </View>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 }}>
         <T style={{ fontSize: 9, color: ink(45) }}>{data[0]?.label}</T>
-        <T style={{ fontSize: 9, color: ink(45) }}>Today</T>
+        <T style={{ fontSize: 9, color: ink(45) }}>{tr('Today', '오늘')}</T>
       </View>
     </View>
   );
@@ -124,19 +125,19 @@ export default function InsightsScreen() {
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <CloseBar onPress={() => set({ page: null })} />
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingTop: 0, paddingHorizontal: 22, paddingBottom: 48 }} showsVerticalScrollIndicator={false}>
-        <Overline>Bottle Universe · Admin console</Overline>
-        <T sb style={{ fontSize: 24, letterSpacing: -0.4, marginTop: 4, marginBottom: 3 }}>Insights console</T>
+        <Overline>{tr('Bottle Universe · Admin console', 'Bottle Universe · 관리자 콘솔')}</Overline>
+        <T sb style={{ fontSize: 24, letterSpacing: -0.4, marginTop: 4, marginBottom: 3 }}>{tr('Insights console', '인사이트 콘솔')}</T>
         <T style={{ fontSize: 11, color: ink(55), lineHeight: 16 }}>
-          {ins ? `Aggregate view · no personal identification (k-anonymous) · ${ins.totalEvents.toLocaleString('en-US')} local events` : 'Loading…'}
+          {ins ? tr(`Aggregate view · no personal identification (k-anonymous) · ${ins.totalEvents.toLocaleString(locale())} local events`, `집계 보기 · 개인 식별 없음 (k-익명성) · 로컬 이벤트 ${ins.totalEvents.toLocaleString(locale())}건`) : tr('Loading…', '불러오는 중…')}
         </T>
 
         {empty && (
           <View style={{ marginTop: 20, borderWidth: 1, borderColor: C.neutral200, borderRadius: radius, padding: 16, backgroundColor: C.card }}>
-            <T sb style={{ fontSize: 13 }}>No events to aggregate yet</T>
+            <T sb style={{ fontSize: 13 }}>{tr('No events to aggregate yet', '아직 집계할 이벤트가 없어요')}</T>
             <T style={{ fontSize: 11, color: ink(55), marginTop: 6, lineHeight: 17 }}>
-              Scanning, registering, and viewing details build up events. Generate sample events to preview the console.
+              {tr('Scanning, registering, and viewing details build up events. Generate sample events to preview the console.', '스캔·등록·상세 보기를 하면 이벤트가 쌓여요. 샘플 이벤트를 만들어 콘솔을 미리 볼 수 있어요.')}
             </T>
-            <Btn kind="primary" label={busy ? 'Generating…' : 'Generate sample events'} onPress={doSeed} disabled={busy} style={{ marginTop: 12, alignSelf: 'flex-start' }} textStyle={{ fontSize: 12.5 }} />
+            <Btn kind="primary" label={busy ? tr('Generating…', '만드는 중…') : tr('Generate sample events', '샘플 이벤트 만들기')} onPress={doSeed} disabled={busy} style={{ marginTop: 12, alignSelf: 'flex-start' }} textStyle={{ fontSize: 12.5 }} />
           </View>
         )}
 
@@ -144,54 +145,54 @@ export default function InsightsScreen() {
           <>
             {/* KPI */}
             <View style={{ flexDirection: 'row', gap: 12, marginTop: 22 }}>
-              <Kpi value={ins.kpis.scans.toLocaleString('en-US')} label="Total scans" />
-              <Kpi value={pctS(ins.kpis.recognizeRate)} label="Recognition rate" accent />
-              <Kpi value={ins.kpis.registers.toLocaleString('en-US')} label="Registered" />
-              <Kpi value={ins.kpis.countries.toLocaleString('en-US')} label="Countries" />
+              <Kpi value={ins.kpis.scans.toLocaleString(locale())} label={tr('Total scans', '전체 스캔')} />
+              <Kpi value={pctS(ins.kpis.recognizeRate)} label={tr('Recognition rate', '인식률')} accent />
+              <Kpi value={ins.kpis.registers.toLocaleString(locale())} label={tr('Registered', '등록')} />
+              <Kpi value={ins.kpis.countries.toLocaleString(locale())} label={tr('Countries', '국가')} />
             </View>
 
-            <Section label="Recognition funnel (A4) — scan → recognize → register" />
+            <Section label={tr('Recognition funnel (A4) — scan → recognize → register', '인식 퍼널 (A4) — 스캔 → 인식 → 등록')} />
             <Funnel steps={ins.funnel} />
 
-            <Section label="Category mix (A3) — by registration" />
+            <Section label={tr('Category mix (A3) — by registration', '주종 구성 (A3) — 등록 기준')} />
             {ins.catMix.length ? ins.catMix.map((m: MixItem) => (
               <BarRow key={m.key} label={m.label} value={m.count} max={catMax} color={m.color} />
-            )) : <T style={{ fontSize: 11, color: ink(45), marginTop: 8 }}>No registration data</T>}
+            )) : <T style={{ fontSize: 11, color: ink(45), marginTop: 8 }}>{tr('No registration data', '등록 데이터 없음')}</T>}
 
-            <Section label="Recognition path · confidence (A5)" />
+            <Section label={tr('Recognition path · confidence (A5)', '인식 경로 · 신뢰도 (A5)')} />
             <View style={{ flexDirection: 'row', gap: 16, marginTop: 8 }}>
-              <Kpi value={pathTotal ? Math.round((ins.path.vlm / pathTotal) * 100) + '%' : '—'} label="VLM path" accent />
-              <Kpi value={pathTotal ? Math.round((ins.path.manual / pathTotal) * 100) + '%' : '—'} label="Manual search" />
-              <Kpi value={ins.path.avgConf ? ins.path.avgConf.toFixed(2) : '—'} label="Avg. confidence" />
+              <Kpi value={pathTotal ? Math.round((ins.path.vlm / pathTotal) * 100) + '%' : '—'} label={tr('VLM path', 'VLM 경로')} accent />
+              <Kpi value={pathTotal ? Math.round((ins.path.manual / pathTotal) * 100) + '%' : '—'} label={tr('Manual search', '직접 검색')} />
+              <Kpi value={ins.path.avgConf ? ins.path.avgConf.toFixed(2) : '—'} label={tr('Avg. confidence', '평균 신뢰도')} />
             </View>
             <View style={{ marginTop: 6 }}>
-              <BarRow label="Recognized" value={ins.path.recognized} max={ins.path.recognized + ins.path.noMatch || 1} color={C.accent} />
-              <BarRow label="No match" value={ins.path.noMatch} max={ins.path.recognized + ins.path.noMatch || 1} color={C.accent2} />
+              <BarRow label={tr('Recognized', '인식됨')} value={ins.path.recognized} max={ins.path.recognized + ins.path.noMatch || 1} color={C.accent} />
+              <BarRow label={tr('No match', '못 찾음')} value={ins.path.noMatch} max={ins.path.recognized + ins.path.noMatch || 1} color={C.accent2} />
             </View>
 
-            <Section label="Top countries (A1/A3)" />
+            <Section label={tr('Top countries (A1/A3)', '상위 국가 (A1/A3)')} />
             {ins.countryTop.length ? ins.countryTop.map((m) => (
               <BarRow key={m.key} label={m.label} value={m.count} max={ctryMax} color={C.accent} />
-            )) : <T style={{ fontSize: 11, color: ink(45), marginTop: 8 }}>No data</T>}
+            )) : <T style={{ fontSize: 11, color: ink(45), marginTop: 8 }}>{tr('No data', '데이터 없음')}</T>}
 
-            <Section label="Flavor family mix (A3)" />
+            <Section label={tr('Flavor family mix (A3)', '향미 계열 구성 (A3)')} />
             {ins.clusterMix.length ? ins.clusterMix.map((m) => (
               <BarRow key={m.key} label={m.label} value={m.count} max={clMax} color={C.accent2} />
-            )) : <T style={{ fontSize: 11, color: ink(45), marginTop: 8 }}>No data</T>}
+            )) : <T style={{ fontSize: 11, color: ink(45), marginTop: 8 }}>{tr('No data', '데이터 없음')}</T>}
 
-            <Section label="Daily activity (last 14 days)" />
+            <Section label={tr('Daily activity (last 14 days)', '일별 활동 (최근 14일)')} />
             <Activity data={ins.activity} />
 
-            <Section label="Coverage (A1)" />
-            <Meter label="Countries" value={ins.coverage.countries} total={ins.coverage.countryTotal} color={C.green} />
-            <Meter label="Categories" value={ins.coverage.cats} total={ins.coverage.catTotal} color={C.accent} />
+            <Section label={tr('Coverage (A1)', '커버리지 (A1)')} />
+            <Meter label={tr('Countries', '국가')} value={ins.coverage.countries} total={ins.coverage.countryTotal} color={C.green} />
+            <Meter label={tr('Categories', '주종')} value={ins.coverage.cats} total={ins.coverage.catTotal} color={C.accent} />
 
             <View style={{ flexDirection: 'row', gap: 10, marginTop: 26 }}>
-              <Btn kind="ghost" label="Regenerate samples" onPress={doSeed} disabled={busy} textStyle={{ fontSize: 12 }} />
-              <Btn kind="ghost" label="Clear logs" onPress={doClear} disabled={busy} textStyle={{ fontSize: 12 }} />
+              <Btn kind="ghost" label={tr('Regenerate samples', '샘플 다시 만들기')} onPress={doSeed} disabled={busy} textStyle={{ fontSize: 12 }} />
+              <Btn kind="ghost" label={tr('Clear logs', '로그 지우기')} onPress={doClear} disabled={busy} textStyle={{ fontSize: 12 }} />
             </View>
             <T style={{ fontSize: 9.5, color: ink(40), marginTop: 14, lineHeight: 15 }}>
-              Local event aggregation (MVP) · real backend daily aggregation, k-anonymity (k=10), RBAC, and audit logs land in Phase 2.
+              {tr('Local event aggregation (MVP) · real backend daily aggregation, k-anonymity (k=10), RBAC, and audit logs land in Phase 2.', '로컬 이벤트 집계 (MVP) · 실제 백엔드 일별 집계, k-익명성 (k=10), RBAC, 감사 로그는 2단계에서 적용돼요.')}
             </T>
           </>
         )}

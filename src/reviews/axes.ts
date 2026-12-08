@@ -1,5 +1,7 @@
 // reviews/axes.ts — 15개 향미 축 (백엔드 bottleuniverse/flavor/axes.py 와 순서·키 동일, main 0f06719 기준). 점수는 0~10 정수.
 // 백엔드는 모르는 키가 섞인 점수를 422 로 거절한다(extra="forbid") — 키 이름을 임의로 바꾸지 말 것.
+import { tr } from '../i18n';
+
 export const FLAVOR_AXES = [
   'sweet', 'acidity', 'umami', 'tannin', 'body', 'carbonation', 'alcohol', 'finish',
   'fruity', 'floral_herbal', 'nutty_roasted', 'oak_vanilla', 'spicy', 'yeast_earthy', 'peat_smoky',
@@ -14,22 +16,26 @@ export const SCORE_MIN = 0;
 export const SCORE_MAX = 10;
 
 // 표시용 라벨 + 0점↔10점 앵커 (axes.py LABELS/ANCHORS 영어 표기)
-export const AXIS_INFO: Record<FlavorAxis, { label: string; lo: string; hi: string }> = {
-  sweet: { label: 'Sweetness', lo: 'Dry', hi: 'Very sweet' },
-  acidity: { label: 'Acidity', lo: 'None', hi: 'Very tart' },
-  umami: { label: 'Umami', lo: 'None', hi: 'Rich, savory' },
-  tannin: { label: 'Tannin', lo: 'None', hi: 'Very grippy' },
-  body: { label: 'Body', lo: 'Very light', hi: 'Very full' },
-  carbonation: { label: 'Carbonation', lo: 'Still', hi: 'Very fizzy' },
-  alcohol: { label: 'Alcohol heat', lo: 'None', hi: 'Strong burn' },
-  finish: { label: 'Finish', lo: 'Short', hi: 'Very long' },
-  fruity: { label: 'Fruity', lo: 'None', hi: 'Lush fruit' },
-  floral_herbal: { label: 'Floral · Herbal', lo: 'None', hi: 'Pronounced' },
-  nutty_roasted: { label: 'Nutty · Roast', lo: 'None', hi: 'Deep roast' },
-  oak_vanilla: { label: 'Oak · Vanilla', lo: 'None', hi: 'Heavy oak' },
-  spicy: { label: 'Spicy', lo: 'None', hi: 'Peppery' },
-  yeast_earthy: { label: 'Yeast · Earth', lo: 'None', hi: 'Pronounced' },
-  peat_smoky: { label: 'Peat · Smoke', lo: 'None', hi: 'Heavy peat' },
+// 현재 언어로 읽히도록 getter (영어 = axes.py 표기)
+const axis = (label: string, labelKo: string, lo: string, loKo: string, hi: string, hiKo: string) => ({
+  get label() { return tr(label, labelKo); }, get lo() { return tr(lo, loKo); }, get hi() { return tr(hi, hiKo); },
+});
+export const AXIS_INFO: Record<FlavorAxis, { readonly label: string; readonly lo: string; readonly hi: string }> = {
+  sweet: axis('Sweetness', '단맛', 'Dry', '드라이', 'Very sweet', '아주 달콤'),
+  acidity: axis('Acidity', '산미', 'None', '없음', 'Very tart', '아주 시큼'),
+  umami: axis('Umami', '감칠맛', 'None', '없음', 'Rich, savory', '진하고 풍부'),
+  tannin: axis('Tannin', '타닌', 'None', '없음', 'Very grippy', '아주 떫음'),
+  body: axis('Body', '바디감', 'Very light', '아주 가벼움', 'Very full', '아주 묵직'),
+  carbonation: axis('Carbonation', '탄산', 'Still', '없음', 'Very fizzy', '아주 강한 탄산'),
+  alcohol: axis('Alcohol heat', '알코올감', 'None', '없음', 'Strong burn', '강하게 화끈'),
+  finish: axis('Finish', '여운', 'Short', '짧음', 'Very long', '아주 긺'),
+  fruity: axis('Fruity', '과일향', 'None', '없음', 'Lush fruit', '풍성한 과일'),
+  floral_herbal: axis('Floral · Herbal', '꽃 · 허브', 'None', '없음', 'Pronounced', '뚜렷함'),
+  nutty_roasted: axis('Nutty · Roast', '견과 · 로스팅', 'None', '없음', 'Deep roast', '진한 로스팅'),
+  oak_vanilla: axis('Oak · Vanilla', '오크 · 바닐라', 'None', '없음', 'Heavy oak', '강한 오크'),
+  spicy: axis('Spicy', '스파이시', 'None', '없음', 'Peppery', '후추처럼 강함'),
+  yeast_earthy: axis('Yeast · Earth', '효모 · 흙', 'None', '없음', 'Pronounced', '뚜렷함'),
+  peat_smoky: axis('Peat · Smoke', '피트 · 스모크', 'None', '없음', 'Heavy peat', '강한 피트'),
 };
 
 export const emptyScores = (): FlavorScores =>

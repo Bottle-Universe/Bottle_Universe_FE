@@ -16,6 +16,7 @@ import { refreshAtlas } from '../data/atlas';
 import { clearFavorites, loadFavorites } from '../collection/favorites';
 import * as Linking from 'expo-linking';
 import { Platform } from 'react-native';
+import { tr } from '../i18n';
 
 export type Tab = 'scan' | 'universe' | 'quests' | 'acct';
 // 상세에서 돌아갈 수 있는 서브 화면
@@ -424,7 +425,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     const password = s.authPassword;
     if (!nickname || !email || !password || s.authBusy) return;
     if (password !== s.authPasswordConfirm) {
-      set({ authError: '비밀번호가 일치하지 않습니다.', authErrorCode: null });
+      set({ authError: tr('Passwords don’t match.', '비밀번호가 일치하지 않습니다.'), authErrorCode: null });
       return;
     }
     set({ authBusy: 'email', authError: null, authErrorCode: null });
@@ -432,7 +433,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       await auth.emailSignup({ email, password, nickname });
       set({
         authBusy: null, authError: null, authErrorCode: null, authView: 'login',
-        authNotice: `${email} 로 인증 메일을 보냈습니다. 메일의 링크를 열면 바로 로그인됩니다.`,
+        authNotice: tr(`We sent a verification email to ${email}. Open the link in it to sign in.`, `${email} 로 인증 메일을 보냈습니다. 메일의 링크를 열면 바로 로그인됩니다.`),
         authPassword: '', authPasswordConfirm: '',
       });
     } catch (e) {
@@ -454,7 +455,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     if (s.authBusy) return;
     // 인증 링크에서 넘어온 경우 등 이메일 칸이 비어 있으면 조용히 무시하지 않고 입력을 요청한다(재발송 버튼은 유지)
     if (!email) {
-      set({ authError: '인증 메일을 받을 이메일 주소를 입력한 뒤 재발송을 눌러 주세요.' });
+      set({ authError: tr('Enter the email address to send the verification email to, then tap Resend.', '인증 메일을 받을 이메일 주소를 입력한 뒤 재발송을 눌러 주세요.') });
       return;
     }
     set({ authBusy: 'email', authError: null });
@@ -463,7 +464,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       // v0.2 §5 — 재발송은 대상 여부와 무관하게 같은 202 를 준다(계정 존재 여부 비노출). 새 링크가 나가면 이전 링크는 무효.
       set({
         authBusy: null, authError: null, authErrorCode: null,
-        authNotice: `인증이 필요한 계정이면 ${email} 로 새 인증 메일을 보냈습니다. 이전 링크는 더 이상 쓸 수 없어요.`,
+        authNotice: tr(`If this account needs verification, we sent a new email to ${email}. Earlier links no longer work.`, `인증이 필요한 계정이면 ${email} 로 새 인증 메일을 보냈습니다. 이전 링크는 더 이상 쓸 수 없어요.`),
       });
     } catch (e) {
       set({ authBusy: null, authError: auth.errorMessage(e), authErrorCode: auth.errorCode(e) });

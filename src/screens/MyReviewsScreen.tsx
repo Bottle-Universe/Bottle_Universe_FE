@@ -7,6 +7,7 @@ import { Btn, CloseBar, FormNotice, NewsRule, Overline, T } from '../components/
 import { Review, canReview, reviewApi, reviewErrorMessage } from '../reviews/api';
 import { BU } from '../data/bottles';
 import { ReviewCard } from './ProductReviews';
+import { tr } from '../i18n';
 
 export default function MyReviewsScreen() {
   const { st, set, openProduct } = useBU();
@@ -43,16 +44,16 @@ export default function MyReviewsScreen() {
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <CloseBar onPress={() => set({ page: null })} />
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingTop: 0, paddingHorizontal: 22, paddingBottom: 48 }} showsVerticalScrollIndicator={false}>
-        <Overline>Bottle Universe · My account</Overline>
-        <T sb style={{ fontSize: 24, letterSpacing: -0.4, marginTop: 4, marginBottom: 3 }}>My reviews</T>
-        <T style={{ fontSize: 11, color: ink(55), lineHeight: 16 }}>Every review you’ve written, newest first</T>
+        <Overline>{tr('Bottle Universe · My account', 'Bottle Universe · 내 계정')}</Overline>
+        <T sb style={{ fontSize: 24, letterSpacing: -0.4, marginTop: 4, marginBottom: 3 }}>{tr('My reviews', '내 리뷰')}</T>
+        <T style={{ fontSize: 11, color: ink(55), lineHeight: 16 }}>{tr('Every review you’ve written, newest first', '내가 쓴 리뷰 전체, 최신순')}</T>
 
         <View style={{ marginTop: 22 }}>
-          <NewsRule left="Reviews" right={loaded ? String(items.length) + (cursor ? '+' : '') : undefined} />
+          <NewsRule left={tr('Reviews', '리뷰')} right={loaded ? String(items.length) + (cursor ? '+' : '') : undefined} />
         </View>
 
         {!signedIn ? (
-          <T style={{ fontSize: 11.5, color: ink(55), marginTop: 10 }}>Sign in to see your reviews.</T>
+          <T style={{ fontSize: 11.5, color: ink(55), marginTop: 10 }}>{tr('Sign in to see your reviews.', '로그인하면 내 리뷰를 볼 수 있어요.')}</T>
         ) : (
           <>
             {items.map((r) => (
@@ -61,17 +62,17 @@ export default function MyReviewsScreen() {
               </Pressable>
             ))}
             {loaded && !items.length && !error && (
-              <T style={{ fontSize: 11.5, color: ink(55), marginTop: 10 }}>No reviews yet — open a bottle you’ve tasted and add one.</T>
+              <T style={{ fontSize: 11.5, color: ink(55), marginTop: 10 }}>{tr('No reviews yet — open a bottle you’ve tasted and add one.', '아직 리뷰가 없어요 — 시음한 바틀을 열어 리뷰를 남겨 보세요.')}</T>
             )}
-            {loading && <T style={{ fontSize: 11.5, color: ink(55), marginTop: 10 }}>Loading…</T>}
+            {loading && <T style={{ fontSize: 11.5, color: ink(55), marginTop: 10 }}>{tr('Loading…', '불러오는 중…')}</T>}
             {!!error && (
               <View style={{ marginTop: 10 }}>
                 <FormNotice tone="error">{reviewErrorMessage(error)}</FormNotice>
-                <Btn kind="ghost" label="Try again" onPress={() => load(loaded ? cursor : null)} style={{ alignSelf: 'flex-start', marginLeft: -5, marginTop: 4 }} textStyle={{ fontSize: 12 }} />
+                <Btn kind="ghost" label={tr('Try again', '다시 시도')} onPress={() => load(loaded ? cursor : null)} style={{ alignSelf: 'flex-start', marginLeft: -5, marginTop: 4 }} textStyle={{ fontSize: 12 }} />
               </View>
             )}
             {!!cursor && !loading && !error && (
-              <Btn kind="ghost" label="Load more" onPress={() => load(cursor)} style={{ alignSelf: 'flex-start', marginLeft: -5, marginTop: 8 }} textStyle={{ fontSize: 12 }} />
+              <Btn kind="ghost" label={tr('Load more', '더 보기')} onPress={() => load(cursor)} style={{ alignSelf: 'flex-start', marginLeft: -5, marginTop: 8 }} textStyle={{ fontSize: 12 }} />
             )}
           </>
         )}

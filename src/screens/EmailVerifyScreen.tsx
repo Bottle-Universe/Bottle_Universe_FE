@@ -6,6 +6,7 @@ import { ActivityIndicator, View } from 'react-native';
 import { C, ink } from '../theme/tokens';
 import { useBU } from '../state/store';
 import { Btn, T } from '../components/ui';
+import { tr } from '../i18n';
 
 export default function EmailVerifyScreen() {
   const { st, dismissEmailVerify, set } = useBU();
@@ -31,25 +32,25 @@ export default function EmailVerifyScreen() {
       {v.status === 'verifying' && (
         <>
           <ActivityIndicator color={C.accent} />
-          <T sb style={{ fontSize: 15, marginTop: 16, textAlign: 'center' }}>이메일 인증 중…</T>
+          <T sb style={{ fontSize: 15, marginTop: 16, textAlign: 'center' }}>{tr('Verifying your email…', '이메일 인증 중…')}</T>
         </>
       )}
       {v.status === 'success' && (
         <>
-          <T sb style={{ fontSize: 19, textAlign: 'center' }}>이메일 인증 완료</T>
+          <T sb style={{ fontSize: 19, textAlign: 'center' }}>{tr('Email verified', '이메일 인증 완료')}</T>
           <T style={{ fontSize: 12, color: ink(60), marginTop: 8, textAlign: 'center', lineHeight: 18 }}>
-            인증이 완료되어 로그인되었습니다.
+            {tr('Your email is verified and you’re signed in.', '인증이 완료되어 로그인되었습니다.')}
           </T>
-          <Btn kind="primary" label="시작하기" onPress={start} style={{ marginTop: 28 }} />
+          <Btn kind="primary" label={tr('Get started', '시작하기')} onPress={start} style={{ marginTop: 28 }} />
         </>
       )}
       {v.status === 'error' && (
         <>
-          <T sb style={{ fontSize: 19, textAlign: 'center' }}>인증에 실패했습니다</T>
+          <T sb style={{ fontSize: 19, textAlign: 'center' }}>{tr('Verification failed', '인증에 실패했습니다')}</T>
           <T style={{ fontSize: 12, color: ink(60), marginTop: 8, textAlign: 'center', lineHeight: 18 }}>
-            {v.message || '링크가 만료되었거나 이미 사용되었을 수 있습니다. 로그인 화면에서 인증 메일을 다시 받아 보세요.'}
+            {v.message || tr('The link may have expired or already been used. Request a new verification email from the login screen.', '링크가 만료되었거나 이미 사용되었을 수 있습니다. 로그인 화면에서 인증 메일을 다시 받아 보세요.')}
           </T>
-          <Btn kind="primary" label="로그인 화면으로" onPress={goToLogin} style={{ marginTop: 28 }} />
+          <Btn kind="primary" label={tr('Go to login', '로그인 화면으로')} onPress={goToLogin} style={{ marginTop: 28 }} />
         </>
       )}
     </View>

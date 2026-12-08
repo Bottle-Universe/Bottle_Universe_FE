@@ -6,6 +6,7 @@ import { C, ink } from '../theme/tokens';
 import { Btn, FormNotice, T, Tag } from '../components/ui';
 import { Review, ReviewError, reviewApi, reviewErrorMessage } from '../reviews/api';
 import { AXIS_INFO, FLAVOR_AXES } from '../reviews/axes';
+import { locale, tr } from '../i18n';
 
 const PAGE = 5;
 
@@ -19,7 +20,7 @@ export function topNotes(r: Review, n = 4): string {
 }
 
 export const shortDate = (t: number | null | undefined) =>
-  t ? new Date(t).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) : '';
+  t ? new Date(t).toLocaleDateString(locale(), { year: 'numeric', month: 'short', day: 'numeric' }) : '';
 
 export function ReviewCard({ r, mine, title }: { r: Review; mine?: boolean; title?: string }) {
   const notes = topNotes(r);
@@ -28,17 +29,17 @@ export function ReviewCard({ r, mine, title }: { r: Review; mine?: boolean; titl
     <View style={{ paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: ink(8) }}>
       {!!title && <T sb style={{ fontSize: 13.5, marginBottom: 3 }} numberOfLines={1}>{title}</T>}
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
-        {!title && <T sb style={{ fontSize: 12.5 }}>{r.author || 'Anonymous'}</T>}
-        {mine && <Tag kind="accent" style={{ paddingVertical: 1 }}>You</Tag>}
+        {!title && <T sb style={{ fontSize: 12.5 }}>{r.author || tr('Anonymous', '익명')}</T>}
+        {mine && <Tag kind="accent" style={{ paddingVertical: 1 }}>{tr('You', '나')}</Tag>}
         <T style={{ fontSize: 10.5, color: ink(50) }}>
-          {[r.type === 'short' ? 'Quick review' : 'Written review', shortDate(r.createdAt ?? r.updatedAt)].filter(Boolean).join(' · ')}
+          {[r.type === 'short' ? tr('Quick review', '간단 리뷰') : tr('Written review', '글 리뷰'), shortDate(r.createdAt ?? r.updatedAt)].filter(Boolean).join(' · ')}
         </T>
       </View>
       {r.type === 'long' && !!r.body && (
         <T style={{ fontSize: 12.5, lineHeight: 19, color: ink(82), marginTop: 5 }} numberOfLines={4}>{r.body}</T>
       )}
       {!!notes && <T style={{ fontSize: 11, color: C.accent700, marginTop: 5 }}>{notes}</T>}
-      {analyzing && <T style={{ fontSize: 10.5, color: ink(50), marginTop: 4 }}>Analyzing flavor…</T>}
+      {analyzing && <T style={{ fontSize: 10.5, color: ink(50), marginTop: 4 }}>{tr('Analyzing flavor…', '향미 분석 중…')}</T>}
     </View>
   );
 }
@@ -72,21 +73,21 @@ export default function ProductReviews({ productId, myReviewId, refreshKey }: { 
   return (
     <View style={{ marginTop: 28 }}>
       <T style={{ fontSize: 10, letterSpacing: 10 * 0.11, textTransform: 'uppercase', color: ink(55) }}>
-        {'Reviews' + (loaded && items.length ? ` · ${items.length}${cursor ? '+' : ''}` : '')}
+        {tr('Reviews', '리뷰') + (loaded && items.length ? ` · ${items.length}${cursor ? '+' : ''}` : '')}
       </T>
       {items.map((r) => <ReviewCard key={r.id} r={r} mine={!!myReviewId && r.id === myReviewId} />)}
       {loaded && !items.length && !error && (
-        <T style={{ fontSize: 12, color: ink(55), marginTop: 6 }}>No reviews yet — be the first to share how it tasted.</T>
+        <T style={{ fontSize: 12, color: ink(55), marginTop: 6 }}>{tr('No reviews yet — be the first to share how it tasted.', '아직 리뷰가 없어요 — 첫 번째로 맛을 남겨 주세요.')}</T>
       )}
-      {!loaded && loading && <T style={{ fontSize: 12, color: ink(55), marginTop: 6 }}>Loading reviews…</T>}
+      {!loaded && loading && <T style={{ fontSize: 12, color: ink(55), marginTop: 6 }}>{tr('Loading reviews…', '리뷰 불러오는 중…')}</T>}
       {!!error && (
         <View style={{ marginTop: 6 }}>
           <FormNotice tone="error">{reviewErrorMessage(error)}</FormNotice>
-          <Btn kind="ghost" label="Try again" onPress={() => load(loaded ? cursor : null)} style={{ alignSelf: 'flex-start', marginLeft: -5, marginTop: 2 }} textStyle={{ fontSize: 12 }} />
+          <Btn kind="ghost" label={tr('Try again', '다시 시도')} onPress={() => load(loaded ? cursor : null)} style={{ alignSelf: 'flex-start', marginLeft: -5, marginTop: 2 }} textStyle={{ fontSize: 12 }} />
         </View>
       )}
       {!!cursor && !loading && !error && (
-        <Btn kind="ghost" label="Load more" onPress={() => load(cursor)} style={{ alignSelf: 'flex-start', marginLeft: -5, marginTop: 6 }} textStyle={{ fontSize: 12 }} />
+        <Btn kind="ghost" label={tr('Load more', '더 보기')} onPress={() => load(cursor)} style={{ alignSelf: 'flex-start', marginLeft: -5, marginTop: 6 }} textStyle={{ fontSize: 12 }} />
       )}
     </View>
   );

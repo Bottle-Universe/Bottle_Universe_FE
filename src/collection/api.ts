@@ -16,6 +16,7 @@
 //   - 로그인(세션 있음) 상태에서만 보낸다. 게스트·로그아웃은 로컬만.
 //   - 합치기는 합집합. 단, 이 기기에서 취소한 기록(removed)은 서버에서 다시 받지 않고 DELETE 를 재시도한다.
 import { AUTH_API_URL } from '../auth/config';
+import { tr } from '../i18n';
 import { AuthError, authorizedFetch, getSession } from '../auth';
 import type { TastedRecord } from '../data/bottles';
 
@@ -60,11 +61,11 @@ export const CollectionSyncError = CollectionError;
 
 export function collectionErrorMessage(e: unknown): string {
   const k = e instanceof CollectionError ? e.kind : 'server_error';
-  if (k === 'login_required') return 'Your session ended — sign in again.';
-  if (k === 'network_error') return 'Couldn’t reach the server. Check your connection and try again.';
-  if (k === 'rate_limited') return 'Too many requests — wait a moment and try again.';
-  if (k === 'product_unavailable') return 'This bottle isn’t in the catalog, so it can’t be saved to your account.';
-  return 'Something went wrong on our side. Please try again.';
+  if (k === 'login_required') return tr('Your session ended — sign in again.', '세션이 끝났어요 — 다시 로그인해 주세요.');
+  if (k === 'network_error') return tr('Couldn’t reach the server. Check your connection and try again.', '서버에 연결하지 못했어요. 네트워크를 확인하고 다시 시도해 주세요.');
+  if (k === 'rate_limited') return tr('Too many requests — wait a moment and try again.', '요청이 너무 많아요 — 잠시 후 다시 시도해 주세요.');
+  if (k === 'product_unavailable') return tr('This bottle isn’t in the catalog, so it can’t be saved to your account.', '카탈로그에 없는 바틀이라 계정에 저장할 수 없어요.');
+  return tr('Something went wrong on our side. Please try again.', '서버 쪽에 문제가 생겼어요. 다시 시도해 주세요.');
 }
 
 const TIMEOUT_MS = 15000;

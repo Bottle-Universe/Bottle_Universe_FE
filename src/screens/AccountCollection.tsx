@@ -9,6 +9,7 @@ import { Btn, FormNotice, NewsRule, T } from '../components/ui';
 import { CollectionItem, CollectionSummary, canSync, collectionErrorMessage, getSummary, listProducts } from '../collection/api';
 import { serverToDogam } from '../collection/records';
 import { bus } from '../lib/events';
+import { getLang, tr } from '../i18n';
 
 const RELOAD_DELAY_MS = 800; // 데모 일괄 등록처럼 연속 변경은 한 번만 다시 불러온다
 
@@ -37,15 +38,16 @@ export function ServerSummaryLine() {
   }, [key, saved]);
   if (!signedIn) return null;
   const text = sum
-    ? `Saved to your account · ${sum.tastedCount} tasted · ${sum.favoriteCount} saved`
-    : failed ? 'Couldn’t reach your account — tastings are kept on this device and will sync later' : 'Checking your account…';
+    ? tr(`Saved to your account · ${sum.tastedCount} tasted · ${sum.favoriteCount} saved`, `내 계정에 저장됨 · 시음 ${sum.tastedCount} · 관심 ${sum.favoriteCount}`)
+    : failed ? tr('Couldn’t reach your account — tastings are kept on this device and will sync later', '계정에 연결하지 못했어요 — 시음 기록은 이 기기에 두었다가 나중에 동기화해요') : tr('Checking your account…', '계정 확인 중…');
   return <T style={{ fontSize: 10.5, color: failed ? C.accent2_700 : ink(50), marginTop: 8, textAlign: 'center' }}>{text}</T>;
 }
 
 function SavedRow({ it, onPress }: { it: CollectionItem; onPress: () => void }) {
   const local = BU.resolve(it.product.id);
   const cat = local?.cat || serverToDogam(it.product).cat;
-  const meta = [BU.cats[cat].ko, it.product.country, it.product.abv ? it.product.abv + '%' : ''].filter(Boolean).join(' · ');
+  const country = it.product.country && (getLang() === 'ko' || !/[가-힣]/.test(it.product.country)) ? it.product.country : '';
+  const meta = [BU.cats[cat].ko, country, it.product.abv ? it.product.abv + '%' : ''].filter(Boolean).join(' · ');
   return (
     <Pressable
       onPress={onPress}
@@ -59,7 +61,7 @@ function SavedRow({ it, onPress }: { it: CollectionItem; onPress: () => void }) 
         <T sb style={{ fontSize: 13 }} numberOfLines={1}>{local?.ko || it.product.name}</T>
         <T style={{ fontSize: 10.5, color: ink(55) }} numberOfLines={1}>{meta}</T>
       </View>
-      <T style={{ fontSize: 11, color: C.accent700 }}>View →</T>
+      <T style={{ fontSize: 11, color: C.accent700 }}>{tr('View →', '보기 →')}</T>
     </Pressable>
   );
 }
@@ -96,21 +98,21 @@ export function SavedBottles() {
   return (
     <>
       <View style={{ marginTop: 30 }}>
-        <NewsRule left="Saved bottles" right={loaded && items.length ? String(items.length) + (cursor ? '+' : '') : undefined} />
+        <NewsRule left={tr('Saved bottles', '관심 바틀')} right={loaded && items.length ? String(items.length) + (cursor ? '+' : '') : undefined} />
       </View>
       {items.map((it) => <SavedRow key={it.product.id} it={it} onPress={() => openProduct(it.product)} />)}
       {loaded && !items.length && !error && (
-        <T style={{ fontSize: 11.5, color: ink(55), marginTop: 8 }}>Nothing saved yet — tap ☆ Save on a bottle to keep it here</T>
+        <T style={{ fontSize: 11.5, color: ink(55), marginTop: 8 }}>{tr('Nothing saved yet — tap ☆ Save on a bottle to keep it here', '아직 저장한 바틀이 없어요 — 바틀에서 ☆ 저장을 누르면 여기에 모여요')}</T>
       )}
-      {!loaded && loading && <T style={{ fontSize: 11.5, color: ink(55), marginTop: 8 }}>Loading…</T>}
+      {!loaded && loading && <T style={{ fontSize: 11.5, color: ink(55), marginTop: 8 }}>{tr('Loading…', '불러오는 중…')}</T>}
       {!!error && (
         <View style={{ marginTop: 8 }}>
           <FormNotice tone="error">{collectionErrorMessage(error)}</FormNotice>
-          <Btn kind="ghost" label="Try again" onPress={() => load(loaded ? cursor : null)} style={{ alignSelf: 'flex-start', marginLeft: -5, marginTop: 4 }} textStyle={{ fontSize: 12 }} />
+          <Btn kind="ghost" label={tr('Try again', '다시 시도')} onPress={() => load(loaded ? cursor : null)} style={{ alignSelf: 'flex-start', marginLeft: -5, marginTop: 4 }} textStyle={{ fontSize: 12 }} />
         </View>
       )}
       {!!cursor && !loading && !error && (
-        <Btn kind="ghost" label="Load more" onPress={() => load(cursor)} style={{ alignSelf: 'flex-start', marginLeft: -5, marginTop: 8 }} textStyle={{ fontSize: 12 }} />
+        <Btn kind="ghost" label={tr('Load more', '더 보기')} onPress={() => load(cursor)} style={{ alignSelf: 'flex-start', marginLeft: -5, marginTop: 8 }} textStyle={{ fontSize: 12 }} />
       )}
     </>
   );

@@ -14,6 +14,7 @@ import { useBU } from '../state/store';
 import { Btn, Field, FormNotice, OrDivider, T } from '../components/ui';
 import { isValidNickname } from '../auth/nickname';
 import { isValidEmail } from '../auth/email';
+import { tr } from '../i18n';
 
 const MIN_PASSWORD = 10;
 const MAX_PASSWORD = 128;
@@ -29,20 +30,20 @@ export default function SignUpScreen() {
 
   return (
     <View>
-      <T style={{ fontSize: 11, color: ink(55) }}>Create an account to keep your tastings, badges, and taste profile across devices</T>
+      <T style={{ fontSize: 11, color: ink(55) }}>{tr('Create an account to keep your tastings, badges, and taste profile across devices', '계정을 만들면 시음 기록·배지·취향 프로필을 여러 기기에서 이어 볼 수 있어요')}</T>
 
       <View style={{ marginTop: 24, gap: 16 }}>
         <Field
-          label="Nickname"
+          label={tr('Nickname', '닉네임')}
           value={st.authName}
           onChangeText={(v) => set({ authName: v, authError: null, authErrorCode: null })}
-          placeholder="2–20 chars · letters, numbers, _"
+          placeholder={tr('2–20 chars · letters, numbers, _', '2~20자 · 한글, 영문, 숫자, _')}
           autoCapitalize="none"
           autoCorrect={false}
           maxLength={20}
         />
         <Field
-          label="Email"
+          label={tr('Email', '이메일')}
           value={st.authEmail}
           onChangeText={(v) => set({ authEmail: v, authError: null, authErrorCode: null })}
           placeholder="you@example.com"
@@ -51,22 +52,22 @@ export default function SignUpScreen() {
           autoCorrect={false}
         />
         {st.authEmail.trim().length > 0 && !emailValid ? (
-          <T style={{ fontSize: 10.5, color: ink(55), marginTop: -10 }}>Enter a valid email address (e.g. you@example.com)</T>
+          <T style={{ fontSize: 10.5, color: ink(55), marginTop: -10 }}>{tr('Enter a valid email address (e.g. you@example.com)', '올바른 이메일 주소를 입력해 주세요 (예: you@example.com)')}</T>
         ) : null}
         <Field
-          label="Password"
+          label={tr('Password', '비밀번호')}
           value={st.authPassword}
           onChangeText={(v) => set({ authPassword: v, authError: null, authErrorCode: null })}
-          placeholder={`At least ${MIN_PASSWORD} characters`}
+          placeholder={tr(`At least ${MIN_PASSWORD} characters`, `${MIN_PASSWORD}자 이상`)}
           secureTextEntry
           autoCapitalize="none"
           autoCorrect={false}
         />
         <Field
-          label="Confirm password"
+          label={tr('Confirm password', '비밀번호 확인')}
           value={st.authPasswordConfirm}
           onChangeText={(v) => set({ authPasswordConfirm: v, authError: null, authErrorCode: null })}
-          placeholder="Re-enter password"
+          placeholder={tr('Re-enter password', '비밀번호를 다시 입력')}
           secureTextEntry
           autoCapitalize="none"
           autoCorrect={false}
@@ -77,19 +78,19 @@ export default function SignUpScreen() {
         <Btn
           kind="primary"
           block
-          label={busy === 'email' ? 'Creating account…' : 'Sign up'}
+          label={busy === 'email' ? tr('Creating account…', '계정 만드는 중…') : tr('Sign up', '가입하기')}
           disabled={!canSubmit || !!busy}
           onPress={emailSignup}
         />
         <T style={{ fontSize: 10.5, lineHeight: 16.3, color: ink(55) }}>
-          We'll email a verification link — opening it signs you in.
+          {tr('We\'ll email a verification link — opening it signs you in.', '인증 링크를 메일로 보내 드려요. 링크를 열면 바로 로그인됩니다.')}
         </T>
 
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 }}>
-          <T style={{ fontSize: 11, color: ink(55) }}>Already have an account?</T>
+          <T style={{ fontSize: 11, color: ink(55) }}>{tr('Already have an account?', '이미 계정이 있나요?')}</T>
           <Btn
             kind="ghost"
-            label="Log in"
+            label={tr('Log in', '로그인')}
             onPress={() => set({ authView: 'login', authError: null, authErrorCode: null, authNotice: null })}
             textStyle={{ fontSize: 11 }}
           />
@@ -98,19 +99,19 @@ export default function SignUpScreen() {
         <OrDivider />
 
         <T style={{ fontSize: 10.5, lineHeight: 16.3, color: ink(55) }}>
-          Or sign up with Google or Kakao — only the nickname above is needed.
+          {tr('Or sign up with Google or Kakao — only the nickname above is needed.', '또는 Google·카카오로 가입하세요. 위의 닉네임만 있으면 됩니다.')}
         </T>
         <Btn
           kind="secondary"
           block
-          label={busy === 'google' ? 'Connecting…' : 'Sign up with Google'}
+          label={busy === 'google' ? tr('Connecting…', '연결 중…') : tr('Sign up with Google', 'Google로 가입하기')}
           disabled={!nicknameValid || !!busy}
           onPress={() => socialLogin('google', nickname)}
         />
         <Btn
           kind="secondary"
           block
-          label={busy === 'kakao' ? 'Connecting…' : 'Sign up with Kakao'}
+          label={busy === 'kakao' ? tr('Connecting…', '연결 중…') : tr('Sign up with Kakao', '카카오로 가입하기')}
           disabled={!nicknameValid || !!busy}
           onPress={() => socialLogin('kakao', nickname)}
         />

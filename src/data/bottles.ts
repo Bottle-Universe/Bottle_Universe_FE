@@ -1,4 +1,5 @@
 // bottles.ts — Bottle Universe 시드(데모) 데이터. price/delta/hero.delta 등은 비활성 필드로 UI에 표시하지 않음(가짜 시세·감정 제거).
+import { getLang, tr } from '../i18n';
 export type Cat = 'sake' | 'wine' | 'beer' | 'whisky';
 
 export interface Hero { delta: number; radar: number[]; body: string }
@@ -21,34 +22,37 @@ export interface Bottle {
   radar?: number[]; // 향미 육각 [과일,꽃,오크,스파이스,스모크,단맛] 0~5 (데이터셋 바틀; 시드는 hero.radar)
 }
 
-const CATS: Record<Cat, { ko: string; plate: string; color: string }> = {
-  sake: { ko: 'Sake', plate: 'C', color: '#7dd8e8' },
-  wine: { ko: 'Wine', plate: 'M', color: '#e57fae' },
-  beer: { ko: 'Beer', plate: 'Y', color: '#f0c96a' },
-  whisky: { ko: 'Whisky', plate: 'K', color: '#eef0fa' },
+// ko = 현재 언어의 표시명(필드 이름은 예전 그대로). 언어를 바꾸면 바로 바뀌도록 getter.
+const cat = (en: string, kr: string, plate: string, color: string) => ({ get ko() { return tr(en, kr); }, plate, color });
+const CATS: Record<Cat, { readonly ko: string; plate: string; color: string }> = {
+  sake: cat('Sake', '사케', 'C', '#7dd8e8'),
+  wine: cat('Wine', '와인', 'M', '#e57fae'),
+  beer: cat('Beer', '맥주', 'Y', '#f0c96a'),
+  whisky: cat('Whisky', '위스키', 'K', '#eef0fa'),
 };
 
-const CL: Record<string, { c: number[]; s: number; ko: string }> = {
-  sherry: { c: [2.3, 0.5, 0.3], s: 1.0, ko: 'Sherry cask' },
-  peat: { c: [4.3, -1.1, -1.4], s: 0.9, ko: 'Peat · Smoky' },
-  light: { c: [1.6, -0.3, -1.7], s: 1.0, ko: 'Light · Fruity' },
-  bourbon: { c: [2.6, -1.7, 1.7], s: 0.8, ko: 'Bourbon · American oak' },
-  belgian: { c: [0.9, 1.7, 1.1], s: 0.8, ko: 'Belgian ale' },
-  hoppy: { c: [-0.9, 2.6, 2.2], s: 0.7, ko: 'Hoppy · IPA' },
-  stout: { c: [2.2, -0.4, 2.9], s: 0.7, ko: 'Stout · Barrel-aged' },
-  ginjo: { c: [-3.7, 0.9, -0.9], s: 0.8, ko: 'Daiginjo · Ginjo' },
-  junmai: { c: [-2.9, -0.7, 0.2], s: 0.6, ko: 'Junmai' },
-  white: { c: [-2.4, 1.9, -1.9], s: 0.7, ko: 'White · Mineral' },
-  red: { c: [0.6, -2.4, -0.5], s: 0.8, ko: 'Red · Full-bodied' },
-  spark: { c: [-1.9, 2.7, -1.6], s: 0.6, ko: 'Sparkling · Aromatic' },
+const CL_KR: Record<string, string> = {'sherry':'셰리 캐스크', 'peat':'피트 · 스모키', 'light':'라이트 · 프루티', 'bourbon':'버번 · 아메리칸 오크', 'belgian':'벨지안 에일', 'hoppy':'홉 · IPA', 'stout':'스타우트 · 배럴 숙성', 'ginjo':'다이긴조 · 긴조', 'junmai':'준마이', 'white':'화이트 · 미네랄', 'red':'레드 · 풀바디', 'spark':'스파클링 · 아로마틱', 'lager':'라거 · 필스너', 'rum':'럼 · 당밀', 'gin':'진 · 보태니컬', 'agave':'아가베 · 데킬라', 'vodka':'보드카 · 뉴트럴', 'liqueur':'리큐어 · 스위트', 'brandy':'브랜디 · 코냑'};
+const CL: Record<string, { c: number[]; s: number; readonly ko: string }> = {
+  sherry: { c: [2.3, 0.5, 0.3], s: 1.0, get ko() { return tr('Sherry cask', CL_KR.sherry); } },
+  peat: { c: [4.3, -1.1, -1.4], s: 0.9, get ko() { return tr('Peat · Smoky', CL_KR.peat); } },
+  light: { c: [1.6, -0.3, -1.7], s: 1.0, get ko() { return tr('Light · Fruity', CL_KR.light); } },
+  bourbon: { c: [2.6, -1.7, 1.7], s: 0.8, get ko() { return tr('Bourbon · American oak', CL_KR.bourbon); } },
+  belgian: { c: [0.9, 1.7, 1.1], s: 0.8, get ko() { return tr('Belgian ale', CL_KR.belgian); } },
+  hoppy: { c: [-0.9, 2.6, 2.2], s: 0.7, get ko() { return tr('Hoppy · IPA', CL_KR.hoppy); } },
+  stout: { c: [2.2, -0.4, 2.9], s: 0.7, get ko() { return tr('Stout · Barrel-aged', CL_KR.stout); } },
+  ginjo: { c: [-3.7, 0.9, -0.9], s: 0.8, get ko() { return tr('Daiginjo · Ginjo', CL_KR.ginjo); } },
+  junmai: { c: [-2.9, -0.7, 0.2], s: 0.6, get ko() { return tr('Junmai', CL_KR.junmai); } },
+  white: { c: [-2.4, 1.9, -1.9], s: 0.7, get ko() { return tr('White · Mineral', CL_KR.white); } },
+  red: { c: [0.6, -2.4, -0.5], s: 0.8, get ko() { return tr('Red · Full-bodied', CL_KR.red); } },
+  spark: { c: [-1.9, 2.7, -1.6], s: 0.6, get ko() { return tr('Sparkling · Aromatic', CL_KR.spark); } },
   // 데이터셋 확장 계열 (data-adapter clusterFor)
-  lager: { c: [0.2, 1.0, 0.4], s: 0.7, ko: 'Lager · Pilsner' },
-  rum: { c: [3.2, 0.2, 2.0], s: 0.8, ko: 'Rum · Molasses' },
-  gin: { c: [-1.5, 2.2, -0.5], s: 0.7, ko: 'Gin · Botanical' },
-  agave: { c: [3.6, -0.8, 0.6], s: 0.8, ko: 'Agave · Tequila' },
-  vodka: { c: [0, 0, 0], s: 0.5, ko: 'Vodka · Neutral' },
-  liqueur: { c: [1.0, 1.5, 2.4], s: 0.8, ko: 'Liqueur · Sweet' },
-  brandy: { c: [2.8, -0.4, -0.6], s: 0.8, ko: 'Brandy · Cognac' },
+  lager: { c: [0.2, 1.0, 0.4], s: 0.7, get ko() { return tr('Lager · Pilsner', CL_KR.lager); } },
+  rum: { c: [3.2, 0.2, 2.0], s: 0.8, get ko() { return tr('Rum · Molasses', CL_KR.rum); } },
+  gin: { c: [-1.5, 2.2, -0.5], s: 0.7, get ko() { return tr('Gin · Botanical', CL_KR.gin); } },
+  agave: { c: [3.6, -0.8, 0.6], s: 0.8, get ko() { return tr('Agave · Tequila', CL_KR.agave); } },
+  vodka: { c: [0, 0, 0], s: 0.5, get ko() { return tr('Vodka · Neutral', CL_KR.vodka); } },
+  liqueur: { c: [1.0, 1.5, 2.4], s: 0.8, get ko() { return tr('Liqueur · Sweet', CL_KR.liqueur); } },
+  brandy: { c: [2.8, -0.4, -0.6], s: 0.8, get ko() { return tr('Brandy · Cognac', CL_KR.brandy); } },
 };
 
 // [id, ko, en, cat, cluster, abv, price(KRW), notes, label3D?]
@@ -110,6 +114,17 @@ const ROWS: Row[] = [
   ['wine_095065', 'Moët & Chandon 2005 Dom Pérignon Brut (Champagne)', 'Moët & Chandon 2005 Dom Pérignon Brut (Champagne)', 'wine', 'spark', 12, 320000, 'Brioche·citrus·mineral'],
   ['wine_124788', "Gancia NV Moscato d'Asti", "Gancia NV Moscato d'Asti", 'wine', 'spark', 8, 25000, 'Peach·honey·crisp bubbles'],
 ];
+
+// 시드 노트 한국어 — 한국어 화면에서 노트 태그·검색에 쓴다
+const NOTE_KO: Record<string, string> = {'sherry': '셰리', 'dried plum': '말린 자두', 'dark chocolate': '다크 초콜릿', 'raisin': '건포도', 'walnut': '호두', 'vanilla': '바닐라', 'ginger': '생강', 'orange peel': '오렌지 껍질', 'cinnamon': '시나몬', 'plum': '자두', 'cocoa': '코코아', 'spice': '스파이스', 'caramel': '캐러멜', 'cherry': '체리', 'honey': '꿀', 'sherry finish': '셰리 피니시', 'butterscotch': '버터스카치', 'prune': '프룬', 'peat': '피트', 'tar': '타르', 'lemon': '레몬', 'iodine': '요오드', 'seaweed': '해초', 'pepper': '후추', 'sea salt': '바다 소금', 'fruit': '과일', 'olive': '올리브', 'mizunara': '미즈나라', 'citrus': '시트러스', 'orange': '오렌지', 'sandalwood': '백단향', 'herbs': '허브', 'mint': '민트', 'light peat': '은은한 피트', 'pear': '배', 'apple': '사과', 'oak': '오크', 'floral': '꽃향', 'smoke': '스모크', 'dried fruit': '말린 과일', 'cream': '크림', 'wheat': '밀', 'toffee': '토피', 'nuts': '견과', 'esters': '에스테르', 'spicy yeast': '스파이시한 효모', 'dry': '드라이', 'yeast': '효모', 'dark fruit': '검은 과일', 'coriander': '고수 씨', 'peach': '복숭아', 'citrus hops': '시트러스 홉', 'caramel malt': '캐러멜 몰트', 'grapefruit': '자몽', 'mango': '망고', 'piney hops': '솔향 홉', 'tropical fruit': '열대 과일', 'hazy': '헤이지', 'juicy': '쥬시', 'roasted malt': '로스팅 몰트', 'coffee': '커피', 'bourbon barrel': '버번 배럴', 'fudge': '퍼지', 'chocolate': '초콜릿', 'barrel': '배럴', 'melon': '멜론', 'clean finish': '깔끔한 피니시', 'white peach': '백도', 'umami': '감칠맛', 'silky': '실키', 'subtle melon': '은은한 멜론', 'smooth': '부드러움', 'green apple': '청사과', 'mineral': '미네랄', 'clean': '깔끔함', 'grain': '곡물', 'acidity': '산미', 'rice': '쌀', 'quiet sweetness': '잔잔한 단맛', 'creamy': '크리미', 'light': '가벼움', 'gooseberry': '구스베리', 'lime': '라임', 'oyster shell': '굴 껍데기', 'apricot': '살구', 'flint': '부싯돌', 'cassis': '카시스', 'cedar': '삼나무', 'velvet tannin': '벨벳 같은 타닌', 'dark berry': '검은 베리', 'rose': '장미', 'blackberry': '블랙베리', 'mocha': '모카', 'brioche': '브리오슈', 'crisp bubbles': '산뜻한 기포'};
+const noteText = (n: string): string => tr(n, NOTE_KO[n.toLowerCase()] || n);
+
+const HERO_KO: Record<string, string> = {
+  'whisky_wp_0281': '다시 토스팅한 와인 바리크에서 숙성한 캐스크 스트렝스 원액. 검붉은 과일과 다크 초콜릿, 캐스크 스트렝스 특유의 밀도 있는 질감.',
+  'beer_2818': '복합적인 에스테르가 셰리 캐스크 위스키 계열에 닿을 듯 가까워요 — 주종의 경계가 흐려지는 곳.',
+  'whisky_wp_0441': '미즈나라 오크에서 오는 백단향과 스파이스. 일본 싱글 몰트의 기준이 되는 한 병.',
+  'sake_0474': '쌀을 아주 많이 깎아 극도로 깔끔한 맛 — 향미 우주의 "깔끔함" 쪽 끝.',
+};
 
 const HERO: Record<string, Hero> = {
   'whisky_wp_0281': { delta: 4.2, radar: [4.5, 2, 4.5, 3.5, 1, 4.2], body: 'Cask-strength spirit matured in re-toasted wine barriques. Dark red fruit, dark chocolate, and dense cask-strength texture.' },
@@ -190,11 +205,13 @@ const list: Bottle[] = ROWS.map((r) => {
     const v = cl.c[ax] * 1.25 + hash(r[0], 3 + ax) * 2.3 * cl.s;
     return +Math.max(-4.4, Math.min(4.4, v)).toFixed(3);
   });
-  const hero = HERO[r[0]] || null;
+  const h = HERO[r[0]];
+  const hero: Hero | null = h ? { delta: h.delta, radar: h.radar, get body() { return tr(h.body, HERO_KO[r[0]] || h.body); } } : null;
+  const notes = r[7].split('·');
   return {
     id: r[0], ko: r[1], en: r[2], cat: r[3], cl: r[4], abv: r[5], price: r[6],
-    notes: r[7].split('·'), lbl: !!r[8], pos, fpos: fp, country: CBY[r[0]] || null,
-    subKo: CATS[r[3]].ko + ' · ' + cl.ko, hero,
+    get notes() { return notes.map(noteText); }, lbl: !!r[8], pos, fpos: fp, country: CBY[r[0]] || null,
+    get subKo() { return CATS[r[3]].ko + ' · ' + cl.ko; }, hero,
     delta: hero ? hero.delta : +(hash(r[0], 9) * 7).toFixed(1),
   };
 });
@@ -207,10 +224,10 @@ list.forEach((b) => { byId[b.id] = b; });
 function recordToBottle(r: TastedRecord): Bottle {
   const cl = CL[r.cl];
   return {
-    // sub(서버 주종 원문)는 한국어일 때가 있다("테네시 위스키") — 앱은 영어 표기라 카드·상세 부제에는 쓰지 않는다
-    id: r.id, ko: r.n, en: r.sub && !/[가-힣]/.test(r.sub) ? r.sub : '', cat: r.cat, cl: r.cl, abv: r.abv ?? 0,
+    // sub(서버 주종 원문)는 한국어일 때가 있다("테네시 위스키") — 영어 화면에서는 카드·상세 부제에 쓰지 않는다
+    id: r.id, ko: r.n, en: r.sub && (getLang() === 'ko' || !/[가-힣]/.test(r.sub)) ? r.sub : '', cat: r.cat, cl: r.cl, abv: r.abv ?? 0,
     price: 0, notes: [], lbl: true, pos: [0, 0, 0], fpos: [0, 0, 0],
-    country: r.iso, subKo: CATS[r.cat].ko + (cl ? ' · ' + cl.ko : ''), hero: null, delta: 0, src: 'dataset',
+    country: r.iso, get subKo() { return CATS[r.cat].ko + (cl ? ' · ' + cl.ko : ''); }, hero: null, delta: 0, src: 'dataset',
     desc: r.desc || undefined, region: r.rg || undefined, source: r.src || undefined,
     radar: r.radar && r.radar.length === 6 ? r.radar : undefined,
   };
@@ -243,7 +260,7 @@ export const BU = {
   clusters: CL,
   list,
   near,
-  countries: C_KO,
+  countries: C_KO, // 영어 이름(시드 국가) — 화면에는 countryName(iso)
   drunk: drunkSet,
   stats(hidden?: Set<string>): Record<string, { total: number; drunk: number }> {
     const m: Record<string, { total: number; drunk: number }> = {};

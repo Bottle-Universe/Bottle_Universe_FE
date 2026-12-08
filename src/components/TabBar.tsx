@@ -5,12 +5,13 @@ import { C, ink } from '../theme/tokens';
 import { T } from './ui';
 import { AcctTabIcon, QuestsTabIcon, ScanTabIcon, UniverseTabIcon } from './Icons';
 import { Tab, useBU } from '../state/store';
+import { tr } from '../i18n';
 
-const TABS: { key: Tab; label: string; Icon: typeof ScanTabIcon }[] = [
-  { key: 'scan', label: 'Scan', Icon: ScanTabIcon },
-  { key: 'universe', label: 'Universe', Icon: UniverseTabIcon },
-  { key: 'quests', label: 'Quests', Icon: QuestsTabIcon },
-  { key: 'acct', label: 'Account', Icon: AcctTabIcon },
+const TABS: { key: Tab; label: () => string; Icon: typeof ScanTabIcon }[] = [
+  { key: 'scan', label: () => tr('Scan', '스캔'), Icon: ScanTabIcon },
+  { key: 'universe', label: () => tr('Universe', '우주'), Icon: UniverseTabIcon },
+  { key: 'quests', label: () => tr('Quests', '도전과제'), Icon: QuestsTabIcon },
+  { key: 'acct', label: () => tr('Account', '계정'), Icon: AcctTabIcon },
 ];
 
 export default function TabBar() {
@@ -35,7 +36,7 @@ export default function TabBar() {
             style={{ flex: 1, alignItems: 'center', gap: 3, paddingVertical: 4 }}
           >
             <Icon size={22} color={color} />
-            <T style={{ fontSize: 10.5, color }}>{label}</T>
+            <T style={{ fontSize: 10.5, color }}>{label()}</T>
           </Pressable>
         );
       })}

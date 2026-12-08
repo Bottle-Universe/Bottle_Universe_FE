@@ -9,8 +9,12 @@ import { T, Tag } from '../components/ui';
 import { AXIS_INFO } from '../reviews/axes';
 import { ProductDetail, ProductFlavor, ProductRef, Recommendations } from '../catalog/api';
 import type { Remote } from '../lib/useRemote';
+import { getLang, tr } from '../i18n';
+import { countryName } from '../data/dogam';
 
 const HANGUL = /[가-힣]/;
+// 서버 문구 — 한국어 화면에서는 그대로, 영어 화면에서는 한국어 원문을 숨긴다
+const shown = (v: string | null | undefined): string => (v && (getLang() === 'ko' || !HANGUL.test(v)) ? v : '');
 const CAT_KEY: Record<string, Cat> = { 위스키: 'whisky', 증류주: 'whisky', 와인: 'wine', 맥주: 'beer', 사케: 'sake' };
 export const catOf = (category: string): Cat | null => CAT_KEY[category.trim()] ?? null;
 
@@ -38,11 +42,12 @@ export function ProductInfo({ remote, hasOrigin, hasAbout }: { remote: Remote<Pr
   useEffect(() => { setImgFailed(false); }, [p?.imageUrl]);
   if (!p) return null;
   const photo = p.imageUrl && !imgFailed ? p.imageUrl : null;
-  const style = p.style && !HANGUL.test(p.style) ? p.style : '';
-  const region = p.origin.region && !HANGUL.test(p.origin.region) ? p.origin.region : '';
-  const origin = [p.origin.nameEn, region].filter(Boolean).join(' · ');
-  const about = p.description && !HANGUL.test(p.description) ? p.description : '';
-  const facts = [style, p.vintage ? `Vintage ${p.vintage}` : '', p.abv != null && p.abvEstimated ? `~${p.abv}% vol (estimated)` : ''].filter(Boolean).join(' · ');
+  const style = shown(p.style);
+  const region = shown(p.origin.region);
+  const ctry = getLang() === 'ko' ? (p.origin.iso ? countryName(p.origin.iso) : '') || p.origin.country || p.origin.nameEn : p.origin.nameEn;
+  const origin = [ctry, region].filter(Boolean).join(' · ');
+  const about = shown(p.description);
+  const facts = [style, p.vintage ? tr(`Vintage ${p.vintage}`, `빈티지 ${p.vintage}`) : '', p.abv != null && p.abvEstimated ? tr(`~${p.abv}% vol (estimated)`, `약 ${p.abv}% vol (추정)`) : ''].filter(Boolean).join(' · ');
   if (!photo && !facts && (hasOrigin || !origin) && (hasAbout || !about)) return null;
   return (
     <View>
@@ -54,15 +59,15 @@ export function ProductInfo({ remote, hasOrigin, hasAbout }: { remote: Remote<Pr
       )}
       {!hasOrigin && !!origin && (
         <>
-          <Label top={14}>Origin</Label>
+          <Label top={14}>{tr('Origin', '원산지')}</Label>
           <T style={{ fontSize: 13, marginTop: 5, color: ink(82) }}>{origin}</T>
         </>
       )}
       {!hasAbout && !!about && (
         <>
-          <Label top={22}>About</Label>
+          <Label top={22}>{tr('About', '소개')}</Label>
           <T style={{ fontSize: 13, lineHeight: 13 * 1.65, marginTop: 8, color: ink(82) }}>{about}</T>
-          {!!p.source && <T style={{ fontSize: 10, letterSpacing: 0.4, color: ink(45), marginTop: 14 }}>{'Source · ' + p.source}</T>}
+          {!!p.source && <T style={{ fontSize: 10, letterSpacing: 0.4, color: ink(45), marginTop: 14 }}>{tr('Source · ', '출처 · ') + p.source}</T>}
         </>
       )}
     </View>
@@ -76,18 +81,18 @@ export function CommunityFlavor({ remote }: { remote: Remote<ProductFlavor> }) {
   const axes = f.axes.filter((a) => a.average != null).sort((a, b) => (b.average as number) - (a.average as number));
   if (!axes.length) return null;
   const basis = [
-    f.userReviewCount ? `${f.userReviewCount} review${f.userReviewCount === 1 ? '' : 's'}` : '',
-    f.includesAi && f.aiCount ? 'AI tasting notes' : '',
+    f.userReviewCount ? tr(`${f.userReviewCount} review${f.userReviewCount === 1 ? '' : 's'}`, `리뷰 ${f.userReviewCount}개`) : '',
+    f.includesAi && f.aiCount ? tr('AI tasting notes', 'AI 테이스팅 노트') : '',
   ].filter(Boolean).join(' + ');
   return (
     <View>
-      <Label>Flavor from reviews</Label>
+      <Label>{tr('Flavor from reviews', '리뷰로 본 향미')}</Label>
       <T style={{ fontSize: 11, color: ink(55), marginTop: 4 }}>
-        {(basis ? `Average of ${basis}` : 'Average flavor') + ' · 0–10'}
+        {(basis ? tr(`Average of ${basis}`, `${basis} 평균`) : tr('Average flavor', '평균 향미')) + ' · 0–10'}
       </T>
       {f.insufficient && (
         <T style={{ fontSize: 11, color: C.accent2_700, marginTop: 4, lineHeight: 16 }}>
-          {`Few reviews so far (needs ${f.minUserReviews || 3}) — these averages may still change.`}
+          {tr(`Few reviews so far (needs ${f.minUserReviews || 3}) — these averages may still change.`, `아직 리뷰가 적어요 (${f.minUserReviews || 3}개 필요) — 평균이 바뀔 수 있어요.`)}
         </T>
       )}
       <View style={{ marginTop: 8, gap: 7 }}>
@@ -108,7 +113,7 @@ export function CommunityFlavor({ remote }: { remote: Remote<ProductFlavor> }) {
 // 추천 이유 — 공통으로 강한 축 이름(영어)
 function reasonText(r: Recommendations['items'][number]): string {
   const names = r.reasons.slice(0, 3).map((x) => AXIS_INFO[x.axis].label.toLowerCase());
-  return names.length ? `Similar ${names.join(', ')}` : `${r.commonAxes} flavor notes in common`;
+  return names.length ? tr(`Similar ${names.join(', ')}`, `비슷한 ${names.join(', ')}`) : tr(`${r.commonAxes} flavor notes in common`, `공통 향미 ${r.commonAxes}개`);
 }
 
 // ── 비슷한 바틀: 서버 추천(개인화 아님). 항목이 없으면 null → 상세는 앱 계산 이웃으로 폴백 ──
@@ -117,7 +122,7 @@ export function SimilarBottles({ remote, onOpen }: { remote: Remote<Recommendati
   if (!rec || !rec.items.length) return null;
   return (
     <View>
-      <Label>Similar bottles — by flavor reviews</Label>
+      <Label>{tr('Similar bottles — by flavor reviews', '비슷한 바틀 — 향미 리뷰 기준')}</Label>
       <View style={{ marginTop: 4 }}>
         {rec.items.map((it) => {
           const local = BU.resolve(it.product.id);
@@ -137,7 +142,7 @@ export function SimilarBottles({ remote, onOpen }: { remote: Remote<Recommendati
               </View>
               {it.crossCategory && (
                 <Tag kind="accent2" style={{ flexShrink: 0 }}>
-                  <T sb style={{ fontSize: 10, letterSpacing: 0.3, color: C.accent2_800 }}>Cross-category</T>
+                  <T sb style={{ fontSize: 10, letterSpacing: 0.3, color: C.accent2_800 }}>{tr('Cross-category', '주종 경계')}</T>
                 </Tag>
               )}
               <T style={{ fontSize: 11, color: ink(55), flexShrink: 0 }}>{Math.round(it.similarity * 100) + '%'}</T>

@@ -2,6 +2,7 @@
 import React from 'react';
 import { Pressable, StyleProp, StyleSheet, Text, TextInput, TextInputProps, TextProps, TextStyle, View, ViewStyle } from 'react-native';
 import { C, font, ink, radius } from '../theme/tokens';
+import { tr } from '../i18n';
 
 // 세리프 텍스트 — sb: 600, it: 이탤릭. 모든 텍스트는 T로 렌더 (sans-serif 금지)
 export function T({ sb, it, style, ...rest }: TextProps & { sb?: boolean; it?: boolean }) {
@@ -58,7 +59,7 @@ export function OrDivider() {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
       <View style={{ flex: 1, height: 1, backgroundColor: C.neutral200 }} />
-      <T style={{ fontSize: 9.5, letterSpacing: 1.5, color: ink(40) }}>OR</T>
+      <T style={{ fontSize: 9.5, letterSpacing: 1.5, color: ink(40) }}>{tr('OR', '또는')}</T>
       <View style={{ flex: 1, height: 1, backgroundColor: C.neutral200 }} />
     </View>
   );
@@ -125,7 +126,7 @@ export function Btn({
 export function CloseBar({ onPress }: { onPress: () => void }) {
   return (
     <View style={{ paddingTop: 58, paddingHorizontal: 22, paddingBottom: 4, backgroundColor: C.bg, zIndex: 2 }}>
-      <Btn kind="ghost" label="← Close" onPress={onPress} style={{ alignSelf: 'flex-start', marginLeft: -5 }} />
+      <Btn kind="ghost" label={tr('← Close', '← 닫기')} onPress={onPress} style={{ alignSelf: 'flex-start', marginLeft: -5 }} />
     </View>
   );
 }

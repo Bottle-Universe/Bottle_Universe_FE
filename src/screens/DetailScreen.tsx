@@ -3,7 +3,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, ScrollView, View } from 'react-native';
 import Svg, { Polygon, Text as SvgText } from 'react-native-svg';
 import { BU, Bottle } from '../data/bottles';
-import { countryEn, regionEn } from '../data/dogam';
+import { countryName, regionName } from '../data/dogam';
+import { getLang, locale, tr } from '../i18n';
 import { useBU, isDrunk } from '../state/store';
 import { C, font, ink } from '../theme/tokens';
 import { T, Tag, Btn, CloseBar, FormNotice } from '../components/ui';
@@ -149,7 +150,7 @@ export default function DetailScreen() {
           <Swatch color={BU.cats[d.cat].color} />
           <T style={{ fontSize: 11, color: ink(55) }}>{masked ? BU.cats[d.cat].ko : d.subKo}</T>
           {d.src === 'dataset' && (
-            <Tag kind={masked ? 'neutral' : 'accent'} style={{ paddingVertical: 2 }}>{masked ? 'Untasted' : 'Tasted'}</Tag>
+            <Tag kind={masked ? 'neutral' : 'accent'} style={{ paddingVertical: 2 }}>{masked ? tr('Untasted', '미시음') : tr('Tasted', '시음함')}</Tag>
           )}
         </View>
 
@@ -163,7 +164,7 @@ export default function DetailScreen() {
             {col.available && col.state && (
               <Btn
                 kind="secondary"
-                label={col.state.isFavorite ? '★ Saved' : '☆ Save'}
+                label={col.state.isFavorite ? tr('★ Saved', '★ 저장됨') : tr('☆ Save', '☆ 저장')}
                 onPress={col.toggleFavorite}
                 disabled={col.busy}
                 style={{ paddingVertical: 5, paddingHorizontal: 12 }}
@@ -172,7 +173,7 @@ export default function DetailScreen() {
             )}
             {!!tastedAt && (
               <T style={{ fontSize: 11, color: ink(55) }}>
-                {'Tasted ' + new Date(tastedAt).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })}
+                {tr('Tasted ', '시음일 ') + new Date(tastedAt).toLocaleDateString(locale(), { year: 'numeric', month: 'short', day: 'numeric' })}
               </T>
             )}
           </View>
@@ -185,15 +186,15 @@ export default function DetailScreen() {
         <ProductInfo
           remote={prod}
           hasOrigin={d.src === 'dataset' && !!d.country}
-          hasAbout={d.src === 'dataset' && !!d.desc && !/[가-힣]/.test(d.desc)}
+          hasAbout={d.src === 'dataset' && !!d.desc && (getLang() === 'ko' || !/[가-힣]/.test(d.desc))}
         />
 
         {/* 원산지 (데이터셋 바틀 — CSV 원산지_국가·지역, 영어 표준 표기) */}
         {d.src === 'dataset' && d.country && (
           <View style={{ marginTop: 14 }}>
-            <SectionLabel top={0}>Origin</SectionLabel>
+            <SectionLabel top={0}>{tr('Origin', '원산지')}</SectionLabel>
             <T style={{ fontSize: 13, marginTop: 5, color: ink(82) }}>
-              {[countryEn(d.country), regionEn(d.region)].filter(Boolean).join(' · ')}
+              {[countryName(d.country), regionName(d.region)].filter(Boolean).join(' · ')}
             </T>
           </View>
         )}
@@ -201,7 +202,7 @@ export default function DetailScreen() {
         {/* 미시음 안내 — 스캔 등록으로 잠금 해제 */}
         {masked && (
           <T style={{ fontSize: 12, color: ink(55), marginTop: 16, lineHeight: 18 }}>
-            Untasted — scan the label to register and reveal its name and story.
+            {tr('Untasted — scan the label to register and reveal its name and story.', '미시음 — 라벨을 스캔해 등록하면 이름과 이야기가 공개돼요.')}
           </T>
         )}
 
@@ -212,20 +213,20 @@ export default function DetailScreen() {
 
         {/* 소개 · 출처 (데이터셋 바틀 — CSV 설명/출처) · 미시음은 마스킹.
             영어 표준 — 한국어 설명(데이터셋 일부 소스)은 표시하지 않음 */}
-        {d.src === 'dataset' && !masked && !!d.desc && !/[가-힣]/.test(d.desc) && (
+        {d.src === 'dataset' && !masked && !!d.desc && (getLang() === 'ko' || !/[가-힣]/.test(d.desc)) && (
           <>
-            <SectionLabel top={22}>About</SectionLabel>
+            <SectionLabel top={22}>{tr('About', '소개')}</SectionLabel>
             <T style={{ fontSize: 13, lineHeight: 13 * 1.65, marginTop: 8, color: ink(82) }}>{d.desc}</T>
           </>
         )}
         {d.src === 'dataset' && !masked && !!d.source && (
-          <T style={{ fontSize: 10, letterSpacing: 10 * 0.04, color: ink(45), marginTop: 14 }}>{'Source · ' + d.source}</T>
+          <T style={{ fontSize: 10, letterSpacing: 10 * 0.04, color: ink(45), marginTop: 14 }}>{tr('Source · ', '출처 · ') + d.source}</T>
         )}
 
         {/* 향미 프로필 (육각 레이더) — 시드(hero) 또는 데이터셋(정량 데이터) */}
         {radar && (
         <>
-        <SectionLabel top={26}>Flavor profile</SectionLabel>
+        <SectionLabel top={26}>{tr('Flavor profile', '향미 프로필')}</SectionLabel>
           <View style={{ marginTop: 6 }}>
             <Svg width={220} height={198} viewBox="0 0 220 198">
               {/* 3단 육각 그리드 */}
@@ -244,12 +245,12 @@ export default function DetailScreen() {
               {/* 데이터 폴리곤 — 시안 18% 채움 + 1.5 스트로크 */}
               <Polygon points={radarPts(radar)} fill="rgba(0,136,176,0.18)" stroke={C.accent} strokeWidth={1.5} />
               {/* 축 라벨 */}
-              <SvgText x={110} y={9} textAnchor="middle" fontSize={10} fill={C.neutral600} fontFamily={font.regular}>Fruit</SvgText>
-              <SvgText x={186} y={53} textAnchor="start" fontSize={10} fill={C.neutral600} fontFamily={font.regular}>Floral</SvgText>
-              <SvgText x={186} y={143} textAnchor="start" fontSize={10} fill={C.neutral600} fontFamily={font.regular}>Oak</SvgText>
-              <SvgText x={110} y={192} textAnchor="middle" fontSize={10} fill={C.neutral600} fontFamily={font.regular}>Spice</SvgText>
-              <SvgText x={34} y={143} textAnchor="end" fontSize={10} fill={C.neutral600} fontFamily={font.regular}>Smoke</SvgText>
-              <SvgText x={34} y={53} textAnchor="end" fontSize={10} fill={C.neutral600} fontFamily={font.regular}>Sweet</SvgText>
+              <SvgText x={110} y={9} textAnchor="middle" fontSize={10} fill={C.neutral600} fontFamily={font.regular}>{tr('Fruit', '과일')}</SvgText>
+              <SvgText x={186} y={53} textAnchor="start" fontSize={10} fill={C.neutral600} fontFamily={font.regular}>{tr('Floral', '꽃')}</SvgText>
+              <SvgText x={186} y={143} textAnchor="start" fontSize={10} fill={C.neutral600} fontFamily={font.regular}>{tr('Oak', '오크')}</SvgText>
+              <SvgText x={110} y={192} textAnchor="middle" fontSize={10} fill={C.neutral600} fontFamily={font.regular}>{tr('Spice', '스파이스')}</SvgText>
+              <SvgText x={34} y={143} textAnchor="end" fontSize={10} fill={C.neutral600} fontFamily={font.regular}>{tr('Smoke', '스모크')}</SvgText>
+              <SvgText x={34} y={53} textAnchor="end" fontSize={10} fill={C.neutral600} fontFamily={font.regular}>{tr('Sweet', '단맛')}</SvgText>
             </Svg>
           </View>
         </>
@@ -273,7 +274,7 @@ export default function DetailScreen() {
         {/* 향미 이웃 — 시드 바틀만 관계 계산(데이터셋 바틀은 이웃 없음) */}
         {neighbors.length > 0 && !recs.data?.items.length && (
         <>
-        <SectionLabel top={28}>Flavor neighbors — nearest in the universe</SectionLabel>
+        <SectionLabel top={28}>{tr('Flavor neighbors — nearest in the universe', '향미 이웃 — 우주에서 가장 가까운 바틀')}</SectionLabel>
         <View style={{ marginTop: 4 }}>
           {neighbors.map(({ b, dist, cross }) => (
             <Pressable
@@ -294,7 +295,7 @@ export default function DetailScreen() {
               </View>
               {cross && (
                 <Tag kind="accent2" style={{ flexShrink: 0 }}>
-                  <T sb style={{ fontSize: 10, letterSpacing: 0.3, color: C.accent2_800 }}>Cross-category</T>
+                  <T sb style={{ fontSize: 10, letterSpacing: 0.3, color: C.accent2_800 }}>{tr('Cross-category', '주종 경계')}</T>
                 </Tag>
               )}
               <T style={{ fontSize: 11, color: ink(55), flexShrink: 0 }}>{'d ' + dist.toFixed(2)}</T>
@@ -328,11 +329,11 @@ export default function DetailScreen() {
         {/* 하단 액션 — 시음: 지구본에서 원산지 위치 보기 / 미시음: 스캐너로 등록 유도 */}
         <View style={{ marginTop: 24 }}>
           {masked ? (
-            <Btn kind="primary" label="Register with scanner" block onPress={() => set({ page: null, tab: 'scan' })} />
+            <Btn kind="primary" label={tr('Register with scanner', '스캐너로 등록하기')} block onPress={() => set({ page: null, tab: 'scan' })} />
           ) : (
             <Btn
               kind="primary"
-              label="View on the globe"
+              label={tr('View on the globe', '지구본에서 보기')}
               block
               // 지구본은 원산지 국가 도감시트가 하단에 뜨므로 선택 카드(sel)를 비워 겹침 방지.
               // 바틀 강조는 focus(지도 마커) + 도감시트 내 '시음' 표기로 충분.
@@ -347,15 +348,15 @@ export default function DetailScreen() {
             {confirmRm ? (
               <>
                 <T style={{ fontSize: 11.5, color: ink(70), lineHeight: 17 }}>
-                  {signedIn ? 'Remove this bottle from your tastings on all your devices?' : 'Remove this bottle from your tastings?'}
+                  {signedIn ? tr('Remove this bottle from your tastings on all your devices?', '모든 기기의 시음 기록에서 이 바틀을 지울까요?') : tr('Remove this bottle from your tastings?', '시음 기록에서 이 바틀을 지울까요?')}
                 </T>
                 <View style={{ flexDirection: 'row', gap: 4, marginTop: 4, marginLeft: -5 }}>
-                  <Btn kind="ghost" label="Remove" onPress={removeTasted} textStyle={{ fontSize: 12, color: C.accent2_700 }} />
-                  <Btn kind="ghost" label="Cancel" onPress={() => setConfirmRm(false)} textStyle={{ fontSize: 12, color: ink(60) }} />
+                  <Btn kind="ghost" label={tr('Remove', '지우기')} onPress={removeTasted} textStyle={{ fontSize: 12, color: C.accent2_700 }} />
+                  <Btn kind="ghost" label={tr('Cancel', '취소')} onPress={() => setConfirmRm(false)} textStyle={{ fontSize: 12, color: ink(60) }} />
                 </View>
               </>
             ) : (
-              <Btn kind="ghost" label="Remove from my tastings" onPress={() => setConfirmRm(true)} style={{ marginLeft: -5 }} textStyle={{ fontSize: 12, color: ink(55) }} />
+              <Btn kind="ghost" label={tr('Remove from my tastings', '시음 기록에서 지우기')} onPress={() => setConfirmRm(true)} style={{ marginLeft: -5 }} textStyle={{ fontSize: 12, color: ink(55) }} />
             )}
           </View>
         )}
@@ -406,13 +407,13 @@ function MyReviewSection({
     content = (
       <>
         <T style={{ fontSize: 12, lineHeight: 18, color: ink(60), marginTop: 6 }}>
-          Sign in to rate this bottle's flavor and help refine its profile.
+          {tr('Sign in to rate this bottle\'s flavor and help refine its profile.', '로그인하고 이 바틀의 향미를 평가해 프로필을 다듬는 데 힘을 보태 주세요.')}
         </T>
-        <Btn kind="secondary" label="Sign in to review" onPress={onSignIn} style={{ alignSelf: 'flex-start', marginTop: 10 }} textStyle={{ fontSize: 12.5 }} />
+        <Btn kind="secondary" label={tr('Sign in to review', '로그인하고 리뷰 쓰기')} onPress={onSignIn} style={{ alignSelf: 'flex-start', marginTop: 10 }} textStyle={{ fontSize: 12.5 }} />
       </>
     );
   } else if (loading && !review) {
-    content = <T style={{ fontSize: 12, color: ink(50), marginTop: 6 }}>Loading your review…</T>;
+    content = <T style={{ fontSize: 12, color: ink(50), marginTop: 6 }}>{tr('Loading your review…', '내 리뷰 불러오는 중…')}</T>;
   } else if (error && !review && error instanceof ReviewError && error.code === 'product_unavailable') {
     // 백엔드에 없거나 비활성인 상품(예: 데모 시드 바틀) — 작성 불가, 재시도도 의미 없음
     content = (
@@ -424,23 +425,23 @@ function MyReviewSection({
     content = (
       <>
         <View style={{ marginTop: 6 }}><FormNotice tone="error">{reviewErrorMessage(error)}</FormNotice></View>
-        <Btn kind="ghost" label="Try again" onPress={reload} style={{ alignSelf: 'flex-start', marginLeft: -8, marginTop: 4 }} textStyle={{ fontSize: 12 }} />
+        <Btn kind="ghost" label={tr('Try again', '다시 시도')} onPress={reload} style={{ alignSelf: 'flex-start', marginLeft: -8, marginTop: 4 }} textStyle={{ fontSize: 12 }} />
       </>
     );
   } else if (!review) {
     content = (
       <>
         <T style={{ fontSize: 12, lineHeight: 18, color: ink(60), marginTop: 6 }}>
-          Tasted it? Share how strong each flavor note was — quick sliders or a written note.
+          {tr('Tasted it? Share how strong each flavor note was — quick sliders or a written note.', '마셔 보셨나요? 향미가 얼마나 강했는지 남겨 주세요 — 간단한 슬라이더나 글로.')}
         </T>
-        <Btn kind="secondary" label="+ Add a review" onPress={onOpen} style={{ alignSelf: 'flex-start', marginTop: 10 }} textStyle={{ fontSize: 12.5 }} />
+        <Btn kind="secondary" label={tr('+ Add a review', '+ 리뷰 쓰기')} onPress={onOpen} style={{ alignSelf: 'flex-start', marginTop: 10 }} textStyle={{ fontSize: 12.5 }} />
       </>
     );
   } else {
     content = (
       <>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 }}>
-          <Tag kind="accent">{review.type === 'short' ? 'Quick review' : 'Written review'}</Tag>
+          <Tag kind="accent">{review.type === 'short' ? tr('Quick review', '간단 리뷰') : tr('Written review', '글 리뷰')}</Tag>
           {review.type === 'long' && <AnalysisTag review={review} />}
         </View>
         {review.type === 'long' && !!review.body && (
@@ -449,18 +450,18 @@ function MyReviewSection({
         <MyScores review={review} />
         {!!actErr && <View style={{ marginTop: 8 }}><FormNotice tone="error">{actErr}</FormNotice></View>}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 8, marginLeft: -8 }}>
-          <Btn kind="ghost" label="Edit" onPress={busy ? undefined : onOpen} textStyle={{ fontSize: 12 }} />
+          <Btn kind="ghost" label={tr('Edit', '수정')} onPress={busy ? undefined : onOpen} textStyle={{ fontSize: 12 }} />
           {review.type === 'long' && review.analysis.status === 'failed' && (
-            <Btn kind="ghost" label={busy === 'retry' ? 'Retrying…' : 'Retry analysis'} disabled={!!busy} onPress={retry} textStyle={{ fontSize: 12 }} />
+            <Btn kind="ghost" label={busy === 'retry' ? tr('Retrying…', '다시 분석 중…') : tr('Retry analysis', '다시 분석')} disabled={!!busy} onPress={retry} textStyle={{ fontSize: 12 }} />
           )}
           <Btn
             kind="ghost"
-            label={busy === 'delete' ? 'Deleting…' : confirmDel ? 'Tap again to delete' : 'Delete'}
+            label={busy === 'delete' ? tr('Deleting…', '지우는 중…') : confirmDel ? tr('Tap again to delete', '한 번 더 누르면 지워져요') : tr('Delete', '삭제')}
             disabled={!!busy}
             onPress={del}
             textStyle={{ fontSize: 12, color: confirmDel ? C.accent2_700 : ink(55) }}
           />
-          {confirmDel && !busy && <Btn kind="ghost" label="Cancel" onPress={() => setConfirmDel(false)} textStyle={{ fontSize: 12, color: ink(55) }} />}
+          {confirmDel && !busy && <Btn kind="ghost" label={tr('Cancel', '취소')} onPress={() => setConfirmDel(false)} textStyle={{ fontSize: 12, color: ink(55) }} />}
         </View>
       </>
     );
@@ -468,7 +469,7 @@ function MyReviewSection({
 
   return (
     <View style={{ marginTop: 28 }}>
-      <SectionLabel top={0}>My review</SectionLabel>
+      <SectionLabel top={0}>{tr('My review', '내 리뷰')}</SectionLabel>
       {content}
     </View>
   );
@@ -477,11 +478,11 @@ function MyReviewSection({
 // 긴 리뷰 분석 상태 — 백엔드 analysis.status: pending·processing → succeeded | no_flavor | failed
 function AnalysisTag({ review }: { review: Review }) {
   const s = review.analysis.status;
-  if (s === 'succeeded') return <Tag kind="neutral">{`Analyzed · ${ratedCount(review.scores)} notes`}</Tag>;
+  if (s === 'succeeded') return <Tag kind="neutral">{tr(`Analyzed · ${ratedCount(review.scores)} notes`, `분석 완료 · 향미 ${ratedCount(review.scores)}개`)}</Tag>;
   // 분석은 끝났지만 본문에서 근거 있는 향미를 찾지 못함 — 본문은 유지(명세 §5)
-  if (s === 'no_flavor') return <Tag kind="neutral">Analyzed · no flavor notes found</Tag>;
-  if (s === 'failed') return <Tag kind="accent2">Analysis failed</Tag>;
-  return <Tag kind="neutral">Analyzing flavor…</Tag>;
+  if (s === 'no_flavor') return <Tag kind="neutral">{tr('Analyzed · no flavor notes found', '분석 완료 · 향미 표현 없음')}</Tag>;
+  if (s === 'failed') return <Tag kind="accent2">{tr('Analysis failed', '분석 실패')}</Tag>;
+  return <Tag kind="neutral">{tr('Analyzing flavor…', '향미 분석 중…')}</Tag>;
 }
 
 // 내가 매긴(또는 분석된) 축만 막대로 — null 축은 생략

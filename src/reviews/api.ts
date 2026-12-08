@@ -10,6 +10,7 @@
 //   POST   /v1/products/{product_id}/reviews/me/analysis/retry  → 202 Review | 409 analysis_not_retryable
 //   오류 본문: { error: { code, message } }. 인증·토큰 갱신·user_unavailable 은 auth.authorizedFetch 가 처리.
 import { AUTH_API_URL } from '../auth/config';
+import { tr } from '../i18n';
 import { AuthError, authorizedFetch, getSession } from '../auth';
 import { normalizeScores } from './axes';
 import type { FlavorScores } from './axes';
@@ -64,14 +65,14 @@ export class ReviewError extends Error {
 export const reviewErrorMessage = (e: unknown): string => {
   const code = e instanceof ReviewError ? e.code : null;
   switch (code) {
-    case 'login_required': return 'Please sign in to write a review.';
-    case 'product_unavailable': return 'Reviews are not available for this bottle yet.';
+    case 'login_required': return tr('Please sign in to write a review.', '리뷰를 쓰려면 로그인해 주세요.');
+    case 'product_unavailable': return tr('Reviews are not available for this bottle yet.', '이 바틀은 아직 리뷰를 쓸 수 없어요.');
     // 서버 message 는 화면에 노출하지 않는다 — 프론트 상수만 사용(OAuth 명세 v1.0 §7·§10)
-    case 'validation_error': return 'Please check your review and try again.';
-    case 'not_retryable': return 'This review can’t be re-analyzed right now.';
-    case 'rate_limited': return 'Too many requests — please try again in a moment.';
-    case 'network_error': return 'Could not reach the server. Check your connection.';
-    default: return 'Something went wrong. Please try again.';
+    case 'validation_error': return tr('Please check your review and try again.', '리뷰 내용을 확인하고 다시 시도해 주세요.');
+    case 'not_retryable': return tr('This review can’t be re-analyzed right now.', '지금은 이 리뷰를 다시 분석할 수 없어요.');
+    case 'rate_limited': return tr('Too many requests — please try again in a moment.', '요청이 너무 많아요 — 잠시 후 다시 시도해 주세요.');
+    case 'network_error': return tr('Could not reach the server. Check your connection.', '서버에 연결하지 못했어요. 네트워크를 확인해 주세요.');
+    default: return tr('Something went wrong. Please try again.', '문제가 생겼어요. 다시 시도해 주세요.');
   }
 };
 

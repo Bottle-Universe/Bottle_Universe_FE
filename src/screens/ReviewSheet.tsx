@@ -7,6 +7,7 @@ import { C, font, ink, paper, radius, shadow } from '../theme/tokens';
 import { Btn, FormNotice, T } from '../components/ui';
 import { AXIS_INFO, FLAVOR_AXES, FlavorAxis, FlavorScores, SCORE_MAX, SCORE_MIN, emptyScores, ratedCount } from '../reviews/axes';
 import { LONG_MAX, LONG_MIN, Review, ReviewType, reviewApi, reviewErrorMessage } from '../reviews/api';
+import { tr } from '../i18n';
 
 const SLIDER_REST = 5; // 미평가 축의 썸 표시 위치 — 값으로 제출되지 않음
 
@@ -72,7 +73,7 @@ export default function ReviewSheet({
     <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 10 }}>
       {/* 배경 — 탭하면 닫힘(저장 중엔 잠금) */}
       <Animated.View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: paper(72), opacity: anim }}>
-        <Pressable style={{ flex: 1 }} onPress={busy ? undefined : onClose} accessibilityLabel="Close review" />
+        <Pressable style={{ flex: 1 }} onPress={busy ? undefined : onClose} accessibilityLabel={tr('Close review', '리뷰 닫기')} />
       </Animated.View>
 
       <KeyboardAvoidingView
@@ -98,11 +99,11 @@ export default function ReviewSheet({
           <View style={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 10, flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
             <View style={{ flex: 1, minWidth: 0 }}>
               <T style={{ fontSize: 10, letterSpacing: 10 * 0.11, textTransform: 'uppercase', color: ink(55) }}>
-                {existing ? 'Edit your review' : 'Add a review'}
+                {existing ? tr('Edit your review', '리뷰 수정') : tr('Add a review', '리뷰 쓰기')}
               </T>
               <T sb numberOfLines={1} style={{ fontSize: 16.5, marginTop: 4 }}>{name}</T>
             </View>
-            <Btn kind="ghost" label="Close" onPress={busy ? undefined : onClose} textStyle={{ fontSize: 12 }} />
+            <Btn kind="ghost" label={tr('Close', '닫기')} onPress={busy ? undefined : onClose} textStyle={{ fontSize: 12 }} />
           </View>
 
           {/* 방식 전환 — 작성 단계에서만 */}
@@ -111,7 +112,9 @@ export default function ReviewSheet({
               <Segmented value={step} onChange={(v) => { setErr(null); setStep(v); }} disabled={busy} />
               {switching && (
                 <T style={{ fontSize: 10.5, lineHeight: 15, color: ink(55), marginTop: 6 }}>
-                  Saving replaces your previous {existing!.type === 'short' ? 'quick' : 'written'} review and its scores.
+                  {existing!.type === 'short'
+                    ? tr('Saving replaces your previous quick review and its scores.', '저장하면 이전 간단 리뷰와 점수를 대신해요.')
+                    : tr('Saving replaces your previous written review and its scores.', '저장하면 이전 글 리뷰와 점수를 대신해요.')}
                 </T>
               )}
             </View>
@@ -135,13 +138,13 @@ export default function ReviewSheet({
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                 <T style={{ flex: 1, fontSize: 10.5, color: ink(55) }}>
                   {step === 'short'
-                    ? `${rated} of ${FLAVOR_AXES.length} rated` + (rated === 0 ? ' · rate at least one' : '')
-                    : bodyLen < LONG_MIN ? `${LONG_MIN - bodyLen} more characters needed` : `${bodyLen} / ${LONG_MAX}`}
+                    ? tr(`${rated} of ${FLAVOR_AXES.length} rated`, `${FLAVOR_AXES.length}개 중 ${rated}개 평가`) + (rated === 0 ? tr(' · rate at least one', ' · 하나 이상 평가해 주세요') : '')
+                    : bodyLen < LONG_MIN ? tr(`${LONG_MIN - bodyLen} more characters needed`, `${LONG_MIN - bodyLen}자 더 필요해요`) : `${bodyLen} / ${LONG_MAX}`}
                 </T>
                 {step === 'short' && rated > 0 && !busy && (
-                  <Btn kind="ghost" label="Clear" textStyle={{ fontSize: 12 }} onPress={() => setScores(emptyScores())} />
+                  <Btn kind="ghost" label={tr('Clear', '지우기')} textStyle={{ fontSize: 12 }} onPress={() => setScores(emptyScores())} />
                 )}
-                <Btn kind="primary" label={busy ? 'Saving…' : existing ? 'Save changes' : 'Submit'} disabled={!canSubmit} onPress={submit} />
+                <Btn kind="primary" label={busy ? tr('Saving…', '저장 중…') : existing ? tr('Save changes', '변경 저장') : tr('Submit', '등록')} disabled={!canSubmit} onPress={submit} />
               </View>
             </View>
           )}
@@ -169,10 +172,10 @@ function PickStep({ onPick }: { onPick: (s: ReviewType) => void }) {
   return (
     <View style={{ gap: 10, paddingBottom: 20 }}>
       <T style={{ fontSize: 11.5, lineHeight: 17, color: ink(65) }}>
-        Choose one way to review. You can switch later — your scores will be replaced, not added twice.
+        {tr('Choose one way to review. You can switch later — your scores will be replaced, not added twice.', '리뷰 방식을 하나 고르세요. 나중에 바꿀 수 있어요 — 점수는 두 번 더해지지 않고 바뀌어요.')}
       </T>
-      {card('short', 'Quick review', 'Rate the flavor notes you noticed on 0–10 sliders.')}
-      {card('long', 'Written review', 'Describe the taste in your own words — our AI turns it into flavor scores.')}
+      {card('short', tr('Quick review', '간단 리뷰'), tr('Rate the flavor notes you noticed on 0–10 sliders.', '느낀 향미를 0–10 슬라이더로 평가해요.'))}
+      {card('long', tr('Written review', '글 리뷰'), tr('Describe the taste in your own words — our AI turns it into flavor scores.', '맛을 내 말로 적어 주세요 — AI가 향미 점수로 바꿔요.'))}
     </View>
   );
 }
@@ -194,8 +197,8 @@ function Segmented({ value, onChange, disabled }: { value: ReviewType; onChange:
   };
   return (
     <View style={{ flexDirection: 'row', padding: 3, borderRadius: radius, borderWidth: 1, borderColor: C.neutral200, backgroundColor: C.card }}>
-      {opt('short', 'Quick')}
-      {opt('long', 'Written')}
+      {opt('short', tr('Quick', '간단'))}
+      {opt('long', tr('Written', '글'))}
     </View>
   );
 }
@@ -205,7 +208,7 @@ function ShortStep({ scores, setAxis, disabled }: { scores: FlavorScores; setAxi
   return (
     <View>
       <T style={{ fontSize: 11, lineHeight: 16, color: ink(60), marginBottom: 6 }}>
-        Rate how strong each note is — not how much you like it. 0 means you didn't notice it; leave a note untouched if you're not sure.
+        {tr('Rate how strong each note is — not how much you like it. 0 means you didn’t notice it; leave a note untouched if you’re not sure.', '좋고 싫음이 아니라 각 향미가 얼마나 강했는지 평가해요. 0은 느끼지 못했다는 뜻이고, 잘 모르겠으면 건드리지 않고 두세요.')}
       </T>
       {FLAVOR_AXES.map((ax) => {
         const v = scores[ax];
@@ -220,10 +223,10 @@ function ShortStep({ scores, setAxis, disabled }: { scores: FlavorScores; setAxi
                 onPress={on && !disabled ? () => setAxis(ax, null) : undefined}
                 hitSlop={8}
                 style={{ width: 44, alignItems: 'flex-end', opacity: on ? 1 : 0 }}
-                accessibilityLabel={`Clear ${info.label}`}
+                accessibilityLabel={tr(`Clear ${info.label}`, `${info.label} 지우기`)}
                 disabled={!on || disabled}
               >
-                <T style={{ fontSize: 10.5, color: ink(55) }}>Clear</T>
+                <T style={{ fontSize: 10.5, color: ink(55) }}>{tr('Clear', '지우기')}</T>
               </Pressable>
             </View>
             <View style={{ opacity: on ? 1 : 0.4 }}>
@@ -240,7 +243,7 @@ function ShortStep({ scores, setAxis, disabled }: { scores: FlavorScores; setAxi
                 minimumTrackTintColor={on ? C.accent : C.neutral300}
                 maximumTrackTintColor={C.neutral300}
                 thumbTintColor={on ? C.accent : C.neutral600}
-                accessibilityLabel={`${info.label} intensity`}
+                accessibilityLabel={tr(`${info.label} intensity`, `${info.label} 강도`)}
               />
             </View>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: -4 }}>
@@ -259,7 +262,7 @@ function LongStep({ body, setBody, disabled }: { body: string; setBody: (s: stri
   return (
     <View style={{ paddingBottom: 6 }}>
       <T style={{ fontSize: 11, lineHeight: 16, color: ink(60), marginBottom: 8 }}>
-        Describe the aroma, palate and finish. After you submit, our AI scores the flavor notes you mention — notes you don't mention stay unrated.
+        {tr('Describe the aroma, palate and finish. After you submit, our AI scores the flavor notes you mention — notes you don’t mention stay unrated.', '향, 맛, 여운을 적어 주세요. 등록하면 AI가 언급한 향미에 점수를 매겨요 — 언급하지 않은 향미는 평가하지 않아요.')}
       </T>
       <TextInput
         value={body}
@@ -267,7 +270,7 @@ function LongStep({ body, setBody, disabled }: { body: string; setBody: (s: stri
         editable={!disabled}
         multiline
         textAlignVertical="top"
-        placeholder="e.g. Rich dried fruit and toffee on the nose, a warming oaky palate with a hint of smoke and a long, spicy finish."
+        placeholder={tr('e.g. Rich dried fruit and toffee on the nose, a warming oaky palate with a hint of smoke and a long, spicy finish.', '예: 진한 말린 과일과 토피 향, 은은한 스모크가 감도는 따뜻한 오크 풍미, 길고 스파이시한 여운.')}
         placeholderTextColor={ink(40)}
         maxLength={LONG_MAX}
         style={{

@@ -10,12 +10,13 @@ import { T } from '../components/ui';
 import { CheckIcon } from '../components/Icons';
 import StarField from '../components/StarField';
 import { useBU } from '../state/store';
+import { tr } from '../i18n';
 
 // 스캔 진행 3단계 — 실제 파이프라인(촬영 → AI 판독 → 데이터셋 대조)
-const DEFS: Array<[string, string]> = [
-  ['Capture label', 'Framing the shot'],
-  ['AI reading', 'Vision model · brand & product name'],
-  ['Dataset match', 'Searching candidates by origin'],
+const DEFS = (): Array<[string, string]> => [
+  [tr('Capture label', '라벨 촬영'), tr('Framing the shot', '구도 맞추는 중')],
+  [tr('AI reading', 'AI 판독'), tr('Vision model · brand & product name', '비전 모델 · 브랜드와 제품명')],
+  [tr('Dataset match', '데이터셋 대조'), tr('Searching candidates by origin', '원산지 기준으로 후보 찾는 중')],
 ];
 
 // bu-rise 등장 — translateY 16→0 + opacity 0→1
@@ -199,23 +200,23 @@ export default function ScannerScreen() {
 
   // 표시 우선순위: 사진이 있으면 카메라 대신 사진 (RN 단순화 — 레퍼런스 photo 표시 조건의 photo-우선 해석)
   const showCam = st.camOn && !st.photo;
-  const camBadge = showCam ? 'Live camera · AI recognition v0.9' : st.photo ? 'Uploaded photo · AI recognition v0.9' : 'AI recognition v0.9 demo';
+  const camBadge = showCam ? tr('Live camera · AI recognition v0.9', '실시간 카메라 · AI 인식 v0.9') : st.photo ? tr('Uploaded photo · AI recognition v0.9', '업로드한 사진 · AI 인식 v0.9') : tr('AI recognition v0.9 demo', 'AI 인식 v0.9 데모');
   const captionText = showCam
-    ? 'Line the label up inside the frame'
+    ? tr('Line the label up inside the frame', '라벨을 프레임 안에 맞춰 주세요')
     : st.photo
-      ? 'Scanning this photo'
+      ? tr('Scanning this photo', '이 사진을 스캔합니다')
       : st.camErr === 'denied'
-        ? 'Camera access is denied — allow camera permission in Settings'
+        ? tr('Camera access is denied — allow camera permission in Settings', '카메라 접근이 거부되었어요 — 설정에서 카메라 권한을 허용해 주세요')
         : st.camErr === 'nocam'
-          ? 'No camera device found'
+          ? tr('No camera device found', '카메라를 찾을 수 없어요')
           : st.camErr === 'busy'
-            ? 'Another app is using the camera'
+            ? tr('Another app is using the camera', '다른 앱이 카메라를 사용 중이에요')
             : st.camErr === 'unsupported'
-              ? 'This device does not support the camera'
-              : 'Connecting to camera…';
+              ? tr('This device does not support the camera', '이 기기는 카메라를 지원하지 않아요')
+              : tr('Connecting to camera…', '카메라 연결 중…');
   const showCamActions = !st.camOn && !!st.camErr;
   const showRetry = !!st.camErr && st.camErr !== 'unsupported';
-  const pickPhotoLabel = st.photo ? 'Choose another photo' : 'Scan from photo';
+  const pickPhotoLabel = st.photo ? tr('Choose another photo', '다른 사진 고르기') : tr('Scan from photo', '사진으로 스캔');
 
   return (
     <View style={{ flex: 1 }}>
@@ -226,8 +227,8 @@ export default function ScannerScreen() {
           <T style={{ fontSize: 10, letterSpacing: 10 * 0.13, textTransform: 'uppercase' }}>Bottle Universe</T>
           <T style={{ fontSize: 10, letterSpacing: 10 * 0.06, color: ink(55) }}>{camBadge}</T>
         </View>
-        <T sb style={{ fontSize: 24, letterSpacing: -0.4, marginTop: 9, marginBottom: 2 }}>Label Scanner</T>
-        <T style={{ fontSize: 11.5, color: ink(55) }}>Point at a label and identification runs instantly</T>
+        <T sb style={{ fontSize: 24, letterSpacing: -0.4, marginTop: 9, marginBottom: 2 }}>{tr('Label Scanner', '라벨 스캐너')}</T>
+        <T style={{ fontSize: 11.5, color: ink(55) }}>{tr('Point at a label and identification runs instantly', '라벨을 비추면 바로 인식해요')}</T>
       </View>
 
       {/* 뷰파인더 */}
@@ -247,7 +248,7 @@ export default function ScannerScreen() {
           />
         )}
         {!showCam && st.photo != null && (
-          <Image source={{ uri: st.photo }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityLabel="Uploaded label photo" />
+          <Image source={{ uri: st.photo }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityLabel={tr('Uploaded label photo', '업로드한 라벨 사진')} />
         )}
         {!showCam && !st.photo && <MockBottle />}
 
@@ -257,7 +258,7 @@ export default function ScannerScreen() {
         {st.scanning && (
           <Rise duration={300} style={{ position: 'absolute', left: 12, right: 12, bottom: 12 }}>
             <View style={[{ backgroundColor: paper(97), borderRadius: radius, paddingVertical: 10, paddingHorizontal: 14 }, shadow.md]}>
-              {DEFS.map((d, i) => {
+              {DEFS().map((d, i) => {
                 const done = st.step > i;
                 const run = st.scanning && st.step === i;
                 return (
@@ -297,7 +298,7 @@ export default function ScannerScreen() {
               <View style={{ flexDirection: 'row', gap: 8 }}>
                 {showRetry && (
                   <CamBtn
-                    label="Reconnect camera"
+                    label={tr('Reconnect camera', '카메라 다시 연결')}
                     onPress={() => {
                       set({ camErr: null });
                       void startCam();
@@ -324,7 +325,7 @@ export default function ScannerScreen() {
         >
           <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: C.text }} />
         </Pressable>
-        <T style={{ fontSize: 10.5, color: ink(55) }}>{st.scanning ? 'Recognizing…' : 'Tap to identify label'}</T>
+        <T style={{ fontSize: 10.5, color: ink(55) }}>{st.scanning ? tr('Recognizing…', '인식 중…') : tr('Tap to identify label', '눌러서 라벨 인식')}</T>
       </View>
     </View>
   );

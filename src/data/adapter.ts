@@ -181,7 +181,7 @@ function finalize(m: Mapped, kind: AdapterKind): NewBottle | null {
   if (!BU.clusters[m.cl]) BU.clusters[m.cl] = { c: [0, 0, 0], s: 0, ko: EXTRA_CL[m.cl] || m.cl };
   return { id, ko: m.name, en: (m.country || '') + (m.provs && m.provs[1] ? ' · ' + m.provs[1] : ''), cat: m.cat, cl: m.cl,
     abv: m.abv || ABV_DEF[m.cat] || 40, price: m.price, notes: m.notes && m.notes.length ? m.notes : ['—'],
-    lbl: false, pos, country: null, subKo: BU.cats[m.cat].ko + ' · ' + BU.clusters[m.cl].ko, hero: null,
+    lbl: false, pos, country: null, get subKo() { return BU.cats[m.cat].ko + ' · ' + BU.clusters[m.cl].ko; }, hero: null,
     delta: +(BU.hash(id, 9) * 7).toFixed(1), src: kind };
 }
 

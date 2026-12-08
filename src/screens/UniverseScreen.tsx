@@ -26,6 +26,8 @@ import { useMyReview } from '../reviews/useMyReview';
 import type { MyReviewState } from '../reviews/useMyReview';
 import { ReviewError } from '../reviews/api';
 import { ratedCount } from '../reviews/axes';
+import { getLang, locale, tr } from '../i18n';
+import { countryName } from '../data/dogam';
 
 // ── 로컬 헬퍼 ──────────────────────────────────────────────
 
@@ -178,12 +180,12 @@ function ClChip({ label, on, onPress }: { label: string; on: boolean; onPress: (
 const selReviewUnavailable = (r: MyReviewState) => r.error instanceof ReviewError && r.error.code === 'product_unavailable';
 function SelReviewButton({ review, onIntent, onSignIn }: { review: MyReviewState; onIntent: (i: 'add' | 'view') => void; onSignIn: () => void }) {
   const style = { paddingVertical: 7, paddingHorizontal: 14 };
-  if (!review.signedIn) return <Btn kind="ghost" label="Sign in to review" textStyle={{ fontSize: 12 }} onPress={onSignIn} />;
+  if (!review.signedIn) return <Btn kind="ghost" label={tr('Sign in to review', '로그인하고 리뷰 쓰기')} textStyle={{ fontSize: 12 }} onPress={onSignIn} />;
   if (review.loading && !review.review) return null;
   if (selReviewUnavailable(review)) return null;
-  if (review.review) return <Btn kind="secondary" label="My review" textStyle={{ fontSize: 12.5 }} style={style} onPress={() => onIntent('view')} />;
+  if (review.review) return <Btn kind="secondary" label={tr('My review', '내 리뷰')} textStyle={{ fontSize: 12.5 }} style={style} onPress={() => onIntent('view')} />;
   // 작성 전이거나 조회 오류(서버 미배포 등) — 상세에서 다시 불러오고 상태를 보여 준다
-  return <Btn kind="secondary" label={review.error ? 'Review' : '+ Add a review'} textStyle={{ fontSize: 12.5 }} style={style} onPress={() => onIntent(review.error ? 'view' : 'add')} />;
+  return <Btn kind="secondary" label={review.error ? tr('Review', '리뷰') : tr('+ Add a review', '+ 리뷰 쓰기')} textStyle={{ fontSize: 12.5 }} style={style} onPress={() => onIntent(review.error ? 'view' : 'add')} />;
 }
 
 // 버튼 아래 한 줄 상태 — 내 리뷰가 있을 때만(종류·분석 상태)
@@ -192,11 +194,11 @@ function SelReviewStatus({ review }: { review: MyReviewState }) {
   if (!r) return null;
   const s = r.analysis.status;
   const detail = r.type === 'short'
-    ? `Quick review · ${ratedCount(r.scores)} notes rated`
-    : s === 'succeeded' ? `Written review · analyzed (${ratedCount(r.scores)} notes)`
-      : s === 'no_flavor' ? 'Written review · no flavor notes found'
-        : s === 'failed' ? 'Written review · analysis failed'
-          : 'Written review · analyzing flavor…';
+    ? tr(`Quick review · ${ratedCount(r.scores)} notes rated`, `간단 리뷰 · 향미 ${ratedCount(r.scores)}개 평가`)
+    : s === 'succeeded' ? tr(`Written review · analyzed (${ratedCount(r.scores)} notes)`, `글 리뷰 · 분석 완료 (향미 ${ratedCount(r.scores)}개)`)
+      : s === 'no_flavor' ? tr('Written review · no flavor notes found', '글 리뷰 · 향미 표현을 찾지 못함')
+        : s === 'failed' ? tr('Written review · analysis failed', '글 리뷰 · 분석 실패')
+          : tr('Written review · analyzing flavor…', '글 리뷰 · 향미 분석 중…');
   return <T style={{ fontSize: 10.5, color: ink(55), marginTop: 8 }}>{detail}</T>;
 }
 
@@ -252,12 +254,12 @@ export default function UniverseScreen() {
   const inkC = dark ? C.text : '#1c2136';
   const mutedC = dark ? ink(60) : 'rgba(28,33,54,0.6)';
 
-  const uniTitle = dark ? 'Flavor Universe' : 'Origin Globe';
+  const uniTitle = dark ? tr('Flavor Universe', '향미 우주') : tr('Origin Globe', '원산지 지구본');
   // 별자리 = 시음한 바틀 수, 지구본 = 도감 전체 데이터셋 수 (st.dataVersion으로 재계산)
   const tastedCount = tastedList.length;
   const uniSub = dark
-    ? `${tastedCount} tastings · flavor vectors in 3D (UMAP)`
-    : `${atlasIndex().total.toLocaleString('en-US')} bottles · projected on true origin`;
+    ? tr(`${tastedCount} tastings · flavor vectors in 3D (UMAP)`, `시음 ${tastedCount}개 · 향미 벡터 3D 배치 (UMAP)`)
+    : tr(`${atlasIndex().total.toLocaleString('en-US')} bottles · projected on true origin`, `바틀 ${atlasIndex().total.toLocaleString(locale())}개 · 실제 원산지에 표시`);
 
   // 검색 결과 — 기본 바틀(BU.list)과 시음한 바틀(스캔·도감 등록 포함)을 함께, 시음한 것 먼저. 상위 6
   const qt = st.q.trim().toLowerCase();
@@ -287,10 +289,10 @@ export default function UniverseScreen() {
   const selMasked = !!(sb && !dark && !isDrunk(sb.id));
   const selCard = sb
     ? selMasked
-      ? { ko: '???', en: 'Unknown bottle — infer from the description', sub: sb.subKo, notes: sb.notes.join(' · '), sw: '#201e1d' }
+      ? { ko: '???', en: tr('Unknown bottle — infer from the description', '정체불명 바틀 — 설명으로 추리해 보세요'), sub: sb.subKo, notes: sb.notes.join(' · '), sw: '#201e1d' }
       // 가격/시세 표시 안 함(실제 데이터 아님) — 데이터셋은 CSV 설명 스니펫을 노트 자리에.
       // 영어 표준 — 한국어 설명(일부 소스)은 스니펫으로 쓰지 않음
-      : { ko: sb.ko, en: sb.en, sub: sb.subKo, notes: isData ? snippet(sb.desc && !/[가-힣]/.test(sb.desc) ? sb.desc : '') : sb.notes.join(' · '), sw: pinSw(sb) }
+      : { ko: sb.ko, en: sb.en, sub: sb.subKo, notes: isData ? snippet(sb.desc && (getLang() === 'ko' || !/[가-힣]/.test(sb.desc)) ? sb.desc : '') : sb.notes.join(' · '), sw: pinSw(sb) }
     : null;
 
   // 선택 카드(스캔 등록 직후 포함)의 내 리뷰 — 상세 화면과 같은 조건: 시음한 바틀 + 로그인(데모 계정 제외)
@@ -306,10 +308,10 @@ export default function UniverseScreen() {
   const showFab = !sb && !st.filterOn && !ctry;
   const showHint = !sb && !st.searchOn && !st.filterOn && !ctry;
   const hintText = dark
-    ? 'Drag to rotate · two fingers to pan/zoom · tap a star to select'
+    ? tr('Drag to rotate · two fingers to pan/zoom · tap a star to select', '드래그해 회전 · 두 손가락으로 이동/확대 · 별을 눌러 선택')
     : st.country
-      ? 'Tap a pin to view · zoom out to return to the map'
-      : 'Tap a country to zoom into its collection';
+      ? tr('Tap a pin to view · zoom out to return to the map', '핀을 눌러 보기 · 축소하면 지도로 돌아가요')
+      : tr('Tap a country to zoom into its collection', '나라를 누르면 그 나라 컬렉션으로 확대돼요');
 
   return (
     <View style={{ flex: 1 }}>
@@ -393,10 +395,10 @@ export default function UniverseScreen() {
           pointerEvents="none"
         >
           <T style={{ fontSize: 13, color: ink(72), textAlign: 'center', lineHeight: 20 }}>
-            No bottles tasted yet
+            {tr('No bottles tasted yet', '아직 시음한 바틀이 없어요')}
           </T>
           <T style={{ fontSize: 11, color: ink(45), textAlign: 'center', lineHeight: 17, marginTop: 8 }}>
-            Scan a label with the scanner,{'\n'}or open a country on the globe to record a tasting —{'\n'}each one is carved into this constellation
+            {tr('Scan a label with the scanner,\nor open a country on the globe to record a tasting —\neach one is carved into this constellation', '스캐너로 라벨을 스캔하거나\n지구본에서 나라를 열어 시음을 기록하세요 —\n하나하나가 이 별자리에 새겨져요')}
           </T>
         </View>
       )}
@@ -420,7 +422,7 @@ export default function UniverseScreen() {
             ...shadow.md,
           }}
         >
-          <T sb style={{ fontSize: 13 }}>{ctry.ko || ctry.name}</T>
+          <T sb style={{ fontSize: 13 }}>{countryName(ctry.id) || ctry.ko || ctry.name}</T>
           {ctry.total > 0 && (
             <ProgressBar
               pct={Math.round((ctry.drunk / ctry.total) * 100)}
@@ -430,7 +432,7 @@ export default function UniverseScreen() {
             />
           )}
           <T style={{ fontSize: 10.5, color: ink(55) }}>
-            {ctry.total ? ctry.drunk + '/' + ctry.total + ' tasted' : 'Coming soon'}
+            {ctry.total ? ctry.drunk + '/' + ctry.total + tr(' tasted', ' 시음') : tr('Coming soon', '준비 중')}
           </T>
           <XBtn size={14} onPress={() => bus.emit('bu-country-clear')} />
         </Rise>
@@ -491,27 +493,27 @@ export default function UniverseScreen() {
             contentContainerStyle={{ paddingTop: 14, paddingHorizontal: 16, paddingBottom: 12 }}
           >
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <T sb style={{ fontSize: 14 }}>Filter</T>
-              <T style={{ fontSize: 10.5, color: ink(55), flex: 1 }}>{visCount + ' / ' + tastedCount + ' shown'}</T>
+              <T sb style={{ fontSize: 14 }}>{tr('Filter', '필터')}</T>
+              <T style={{ fontSize: 10.5, color: ink(55), flex: 1 }}>{visCount + ' / ' + tastedCount + tr(' shown', ' 표시')}</T>
               <XBtn onPress={() => set({ filterOn: false })} />
             </View>
 
             <T style={{ marginTop: 12, fontSize: 9.5, letterSpacing: 9.5 * 0.11, textTransform: 'uppercase', color: ink(55) }}>
-              Flavor family
+              {tr('Flavor family', '향미 계열')}
             </T>
             <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
-              <ClChip label="All" on={!flt.cl} onPress={() => set((s) => ({ flt: { ...s.flt, cl: null } }))} />
+              <ClChip label={tr('All', '전체')} on={!flt.cl} onPress={() => set((s) => ({ flt: { ...s.flt, cl: null } }))} />
               {Object.keys(BU.clusters).map((k) => (
                 <ClChip key={k} label={BU.clusters[k].ko} on={!!(flt.cl && flt.cl[k])} onPress={() => toggleCl(k)} />
               ))}
             </View>
 
             <T style={{ marginTop: 14, fontSize: 9.5, letterSpacing: 9.5 * 0.11, textTransform: 'uppercase', color: ink(55) }}>
-              ABV
+              {tr('ABV', '도수')}
             </T>
             <View style={{ gap: 2, marginTop: 8 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                <T style={{ fontSize: 10.5, color: ink(55), width: 26 }}>Min</T>
+                <T style={{ fontSize: 10.5, color: ink(55), width: 26 }}>{tr('Min', '최소')}</T>
                 <Slider
                   style={{ flex: 1, height: 32 }}
                   minimumValue={0}
@@ -528,7 +530,7 @@ export default function UniverseScreen() {
                 <T sb style={{ fontSize: 11.5, width: 36, textAlign: 'right' }}>{flt.abvMin + '%'}</T>
               </View>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                <T style={{ fontSize: 10.5, color: ink(55), width: 26 }}>Max</T>
+                <T style={{ fontSize: 10.5, color: ink(55), width: 26 }}>{tr('Max', '최대')}</T>
                 <Slider
                   style={{ flex: 1, height: 32 }}
                   minimumValue={0}
@@ -549,13 +551,13 @@ export default function UniverseScreen() {
             <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
               <Btn
                 kind="ghost"
-                label="Reset"
+                label={tr('Reset', '초기화')}
                 textStyle={{ fontSize: 12 }}
                 onPress={() => set({ flt: { cl: null, abvMin: 0, abvMax: 70 } })}
               />
               <Btn
                 kind="primary"
-                label="Done"
+                label={tr('Done', '완료')}
                 textStyle={{ fontSize: 12 }}
                 style={{ marginLeft: 'auto' }}
                 onPress={() => set({ filterOn: false })}
@@ -594,7 +596,7 @@ export default function UniverseScreen() {
             {selMasked ? (
               <Btn
                 kind="secondary"
-                label={st.hintOn ? 'Hide hint' : 'Show hint'}
+                label={st.hintOn ? tr('Hide hint', '힌트 숨기기') : tr('Show hint', '힌트 보기')}
                 textStyle={{ fontSize: 12.5 }}
                 style={{ paddingVertical: 7, paddingHorizontal: 16 }}
                 onPress={() => set((s) => ({ hintOn: !s.hintOn }))}
@@ -603,7 +605,7 @@ export default function UniverseScreen() {
               <>
                 <Btn
                   kind="primary"
-                  label="Details"
+                  label={tr('Details', '자세히')}
                   textStyle={{ fontSize: 12.5 }}
                   style={{ paddingVertical: 7, paddingHorizontal: 16 }}
                   onPress={() => set({ detailId: sb.id, page: 'detail', backTo: null })}
@@ -630,14 +632,14 @@ export default function UniverseScreen() {
               }}
             >
               <T style={{ fontSize: 8.5, letterSpacing: 8.5 * 0.16, textTransform: 'uppercase', color: ink(55) }}>
-                LABEL HINT
+                {tr('LABEL HINT', '라벨 힌트')}
               </T>
               <T sb style={{ fontSize: 15, marginTop: 5, lineHeight: 15 * 1.25, textAlign: 'center' }}>{sb.en}</T>
               <View
                 style={{ height: 1, backgroundColor: '#201e1d', opacity: 0.35, alignSelf: 'stretch', marginVertical: 8, marginHorizontal: 30 }}
               />
               <T style={{ fontSize: 10, letterSpacing: 10 * 0.08 }}>
-                {[(sb.country && BU.countries[sb.country]) || '', sb.abv + '% vol'].filter(Boolean).join(' · ')}
+                {[(sb.country && countryName(sb.country)) || '', sb.abv + '% vol'].filter(Boolean).join(' · ')}
               </T>
             </Rise>
           )}
@@ -665,7 +667,7 @@ export default function UniverseScreen() {
             <TextInput
               value={st.q}
               onChangeText={(q) => set({ q })}
-              placeholder="Search name · notes"
+              placeholder={tr('Search name · notes', '이름 · 노트 검색')}
               placeholderTextColor={C.neutral400}
               autoFocus
               autoCorrect={false}
@@ -705,15 +707,15 @@ export default function UniverseScreen() {
             >
               <View style={{ width: 9, height: 9, borderRadius: 4.5, backgroundColor: pinSw(b) }} />
               <View style={{ flex: 1, minWidth: 0 }}>
-                <T sb style={{ fontSize: 13 }}>{!dark && !isDrunk(b.id) ? '??? — untasted' : b.ko}</T>
+                <T sb style={{ fontSize: 13 }}>{!dark && !isDrunk(b.id) ? tr('??? — untasted', '??? — 미시음') : b.ko}</T>
                 <T style={{ fontSize: 10.5, color: ink(55) }}>{b.subKo}</T>
               </View>
-              <T style={{ fontSize: 10, color: ink(55) }}>Go →</T>
+              <T style={{ fontSize: 10, color: ink(55) }}>{tr('Go →', '이동 →')}</T>
             </Pressable>
           ))}
           {!!qt && !results.length && (
             <T style={{ fontSize: 11.5, color: ink(55), paddingTop: 10, paddingBottom: 4, paddingHorizontal: 2 }}>
-              No matching bottles
+              {tr('No matching bottles', '맞는 바틀이 없어요')}
             </T>
           )}
         </Rise>

@@ -2,7 +2,8 @@
 // 개인 식별 없이 집계만 산출(콘솔은 이 결과만 소비). 백엔드 승격 시 이 계산을 일별 배치+k-익명으로 이관.
 import { AnalyticsEvent } from './events';
 import { BU, Cat } from '../data/bottles';
-import { countryEn } from '../data/dogam';
+import { countryName } from '../data/dogam';
+import { tr } from '../i18n';
 import { atlasIndex } from '../data/atlas';
 
 export interface FunnelStep { key: string; label: string; count: number; pct: number } // pct = 직전 단계 대비
@@ -21,7 +22,6 @@ export interface Insights {
 }
 
 const CAT_COLOR: Record<string, string> = { sake: '#0088b0', wine: '#d6006c', beer: '#cf9e00', whisky: '#8a4517' };
-const CAT_KO: Record<string, string> = { sake: 'Sake', wine: 'Wine', beer: 'Beer', whisky: 'Whisky' };
 const NEUTRAL = '#6f6b69';
 
 function dayKey(ms: number): string { const d = new Date(ms); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; }
@@ -38,7 +38,7 @@ export function computeInsights(events: AnalyticsEvent[]): Insights {
 
   // A4 퍼널 — 스캔 → 인식 → 등록 (각 단계 직전 대비 전환율)
   const fCounts = [scans, recognized.length, registers.length];
-  const funnel: FunnelStep[] = ['Scan', 'Recognize', 'Register'].map((label, i) => ({
+  const funnel: FunnelStep[] = [tr('Scan', '스캔'), tr('Recognize', '인식'), tr('Register', '등록')].map((label, i) => ({
     key: ['scan', 'recognize', 'register'][i], label,
     count: fCounts[i], pct: i === 0 ? 1 : (fCounts[i - 1] ? fCounts[i] / fCounts[i - 1] : 0),
   }));
@@ -51,13 +51,13 @@ export function computeInsights(events: AnalyticsEvent[]): Insights {
   };
   const catCnt = byKey(registers, 'cat');
   const catMix: MixItem[] = (['whisky', 'wine', 'beer', 'sake'] as Cat[])
-    .map((c) => ({ key: c, label: CAT_KO[c], count: catCnt[c] || 0, color: CAT_COLOR[c] }))
+    .map((c) => ({ key: c, label: BU.cats[c as Cat].ko, count: catCnt[c] || 0, color: CAT_COLOR[c] }))
     .filter((m) => m.count > 0);
 
   const isoCnt = byKey(registers, 'iso');
   const countryTop: MixItem[] = Object.entries(isoCnt)
     .sort((a, b) => b[1] - a[1]).slice(0, 6)
-    .map(([iso, count]) => ({ key: iso, label: countryEn(iso) || iso, count, color: '#0088b0' }));
+    .map(([iso, count]) => ({ key: iso, label: countryName(iso) || iso, count, color: '#0088b0' }));
 
   const clCnt = byKey(registers, 'cl');
   const clusterMix: MixItem[] = Object.entries(clCnt)

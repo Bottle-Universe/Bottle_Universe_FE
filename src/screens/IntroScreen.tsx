@@ -6,6 +6,7 @@ import { Pressable, Text, View } from 'react-native';
 import Svg, { Circle, Line } from 'react-native-svg';
 import { useBU } from '../state/store';
 import { font } from '../theme/tokens';
+import { tr } from '../i18n';
 
 const NIGHT = '#0b0e1a';
 const LINE = 'rgba(139,157,255,0.4)';
@@ -63,7 +64,7 @@ export default function IntroScreen() {
       {/* 하단 콘텐츠 — 시스템 산세리프(굵게) */}
       <View style={{ flex: 1, justifyContent: 'flex-end', paddingHorizontal: 30, paddingBottom: 46 }}>
         <Text style={{ fontFamily: font.semibold, fontSize: 11, letterSpacing: 2.4, color: CYAN, marginBottom: 14 }}>
-          SCAN · TASTE · MAP
+          {tr('SCAN · TASTE · MAP', '스캔 · 시음 · 지도')}
         </Text>
         <Text style={{ fontFamily: font.semibold, fontSize: 38, lineHeight: 42, color: WHITE, letterSpacing: -0.6 }}>
           Bottle
@@ -72,7 +73,7 @@ export default function IntroScreen() {
           Universe
         </Text>
         <Text style={{ fontFamily: font.regular, fontSize: 13.5, lineHeight: 20, color: MUTED, maxWidth: 250, marginBottom: 30 }}>
-          Every bottle you taste becomes a star. Scan a label to chart your flavor cosmos and world map.
+          {tr('Every bottle you taste becomes a star. Scan a label to chart your flavor cosmos and world map.', '마신 술 한 병 한 병이 별이 됩니다. 라벨을 스캔해 나만의 향미 우주와 세계 지도를 그려 보세요.')}
         </Text>
 
         <Pressable
@@ -82,11 +83,11 @@ export default function IntroScreen() {
             pressed && { opacity: 0.75 },
           ]}
         >
-          <Text style={{ fontFamily: font.semibold, fontSize: 15, color: WHITE }}>Start exploring</Text>
+          <Text style={{ fontFamily: font.semibold, fontSize: 15, color: WHITE }}>{tr('Start exploring', '탐험 시작')}</Text>
         </Pressable>
 
         <Pressable onPress={() => enter('scan')} style={({ pressed }) => [{ alignItems: 'center', paddingVertical: 12 }, pressed && { opacity: 0.6 }]}>
-          <Text style={{ fontFamily: font.medium, fontSize: 13, color: CYAN }}>Scan a bottle now</Text>
+          <Text style={{ fontFamily: font.medium, fontSize: 13, color: CYAN }}>{tr('Scan a bottle now', '지금 바틀 스캔하기')}</Text>
         </Pressable>
       </View>
     </View>

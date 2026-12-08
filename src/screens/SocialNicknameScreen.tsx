@@ -7,8 +7,9 @@ import { ink } from '../theme/tokens';
 import { useBU } from '../state/store';
 import { Btn, Field, FormNotice, T } from '../components/ui';
 import { isValidNickname } from '../auth/nickname';
+import { tr } from '../i18n';
 
-const PROVIDER_LABEL: Record<string, string> = { google: 'Google', kakao: 'Kakao' };
+const PROVIDER_LABEL: Record<string, () => string> = { google: () => 'Google', kakao: () => tr('Kakao', '카카오') };
 
 export default function SocialNicknameScreen() {
   const { st, set, submitSocialNickname, cancelSocialNickname } = useBU();
@@ -21,18 +22,17 @@ export default function SocialNicknameScreen() {
 
   return (
     <View>
-      <T sb style={{ fontSize: 17, marginTop: 20 }}>{PROVIDER_LABEL[provider] || provider} 계정이 처음이시네요</T>
+      <T sb style={{ fontSize: 17, marginTop: 20 }}>{tr(`First time with ${PROVIDER_LABEL[provider]?.() || provider}`, `${PROVIDER_LABEL[provider]?.() || provider} 계정이 처음이시네요`)}</T>
       <T style={{ fontSize: 11, color: ink(55), marginTop: 6, lineHeight: 16.5 }}>
-        Bottle Universe 에서 사용할 닉네임을 설정하면 연동이 완료됩니다.
-        {'\n'}Continue 를 누르면 확인을 위해 로그인 창이 잠깐 다시 열렸다 닫혀요.
+        {tr('Set the nickname you’ll use in Bottle Universe to finish connecting.\nWhen you tap Continue, the sign-in window opens again briefly to confirm.', 'Bottle Universe 에서 사용할 닉네임을 설정하면 연동이 완료됩니다.\n계속하기를 누르면 확인을 위해 로그인 창이 잠깐 다시 열렸다 닫혀요.')}
       </T>
 
       <View style={{ marginTop: 24, gap: 16 }}>
         <Field
-          label="Nickname"
+          label={tr('Nickname', '닉네임')}
           value={st.authName}
           onChangeText={(v) => set({ authName: v, authError: null, authErrorCode: null })}
-          placeholder="2–20 chars · letters, numbers, _"
+          placeholder={tr('2–20 chars · letters, numbers, _', '2~20자 · 한글, 영문, 숫자, _')}
           autoCapitalize="none"
           autoCorrect={false}
           maxLength={20}
@@ -43,13 +43,13 @@ export default function SocialNicknameScreen() {
         <Btn
           kind="primary"
           block
-          label={busy ? 'Connecting…' : 'Continue'}
+          label={busy ? tr('Connecting…', '연결 중…') : tr('Continue', '계속하기')}
           disabled={!nicknameValid || busy}
           onPress={submitSocialNickname}
         />
         <Btn
           kind="ghost"
-          label="Cancel"
+          label={tr('Cancel', '취소')}
           onPress={cancelSocialNickname}
           disabled={busy}
           style={{ alignSelf: 'center' }}

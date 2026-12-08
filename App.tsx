@@ -1,5 +1,5 @@
 // Bottle Universe — 앱 셸: 폰트 로드 + 레이어 구조 (우주 3D 최하층 상시 마운트)
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Platform, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import {
@@ -25,9 +25,11 @@ import { useHardwareBack } from './src/state/useHardwareBack';
 import MyReviewsScreen from './src/screens/MyReviewsScreen';
 import IntroScreen from './src/screens/IntroScreen';
 import EmailVerifyScreen from './src/screens/EmailVerifyScreen';
+import { loadLang, useLang } from './src/i18n';
 
 function Shell() {
   const { st, set, dark } = useBU();
+  useLang(); // 언어를 바꾸면 화면 전체를 다시 그린다
   useHardwareBack(st, set); // Android 뒤로가기 — 열린 것부터 닫고, 마지막엔 두 번 눌러 종료
   const uniVisible = st.tab === 'universe' && !st.page && !st.scanResultOn;
 
@@ -146,7 +148,9 @@ export default function App() {
     SpaceGrotesk_500Medium,
     SpaceGrotesk_700Bold,
   });
-  if (!loaded) return <View style={{ flex: 1, backgroundColor: C.bg }} />;
+  const [langReady, setLangReady] = useState(false);
+  useEffect(() => { loadLang().finally(() => setLangReady(true)); }, []);
+  if (!loaded || !langReady) return <View style={{ flex: 1, backgroundColor: C.bg }} />;
   return (
     <BUProvider>
       <Shell />

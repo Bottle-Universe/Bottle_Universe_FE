@@ -11,6 +11,7 @@ import { db, accountId } from '../data/db';
 import type { RecoFeedback } from '../data/db';
 import { C, ink, radius } from '../theme/tokens';
 import { Btn, CloseBar, NewsRule, Overline, T, Tag } from '../components/ui';
+import { tr, useLang } from '../i18n';
 
 function Vote({ label, on, onColor, onPress }: { label: string; on: boolean; onColor: string; onPress: () => void }) {
   return (
@@ -34,17 +35,17 @@ function RecoCard({ item, fb, onOpen, onVote }: { item: RecoItem; fb?: 'like' | 
         <T style={{ fontSize: 10.5, color: ink(55), flex: 1 }} numberOfLines={1}>{item.subKo}</T>
         {/* starter = 시음 0개일 때의 대표 시드라 "내 취향" 근거가 없다 */}
         <Tag kind={item.kind === 'explore' ? 'accent2' : item.kind === 'starter' ? 'neutral' : 'accent'}>
-          {item.kind === 'explore' ? 'Explore' : item.kind === 'starter' ? 'Starter' : 'Your taste'}
+          {item.kind === 'explore' ? tr('Explore', '탐험') : item.kind === 'starter' ? tr('Starter', '입문') : tr('Your taste', '내 취향')}
         </Tag>
       </View>
       <T sb style={{ fontSize: 16, marginTop: 6 }}>{item.ko}</T>
       <T style={{ fontSize: 11, color: ink(70), marginTop: 3 }}>{item.notes}</T>
       <T style={{ fontSize: 11, color: item.cross ? C.accent2_700 : C.accent700, marginTop: 8 }}>{item.reason}</T>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12 }}>
-        <Btn kind="primary" label="Details" onPress={onOpen} textStyle={{ fontSize: 12 }} style={{ paddingVertical: 6, paddingHorizontal: 14 }} />
+        <Btn kind="primary" label={tr('Details', '자세히')} onPress={onOpen} textStyle={{ fontSize: 12 }} style={{ paddingVertical: 6, paddingHorizontal: 14 }} />
         <View style={{ flex: 1 }} />
-        <Vote label="Like" on={fb === 'like'} onColor={C.accent} onPress={() => onVote('like')} />
-        <Vote label="Not for me" on={fb === 'dislike'} onColor={C.accent2} onPress={() => onVote('dislike')} />
+        <Vote label={tr('Like', '좋아요')} on={fb === 'like'} onColor={C.accent} onPress={() => onVote('like')} />
+        <Vote label={tr('Not for me', '내 취향 아님')} on={fb === 'dislike'} onColor={C.accent2} onPress={() => onVote('dislike')} />
       </View>
     </View>
   );
@@ -65,9 +66,10 @@ export default function RecoScreen() {
     });
     return () => { alive = false; };
   }, [acct]);
+  const lang = useLang(); // 추천 이유·노트가 언어에 따라 달라 다시 계산
   const { today, explore } = useMemo(
     () => (hidden ? recommend(BU.tastedList(), { hidden }) : { today: [], explore: [] }),
-    [st.dataVersion, hidden], // eslint-disable-line react-hooks/exhaustive-deps
+    [st.dataVersion, hidden, lang], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   // 노출 계측 — 저장된 피드백을 불러와 목록이 확정된 뒤 1회
@@ -94,20 +96,20 @@ export default function RecoScreen() {
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <CloseBar onPress={() => set({ page: null })} />
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingTop: 0, paddingHorizontal: 22, paddingBottom: 48 }} showsVerticalScrollIndicator={false}>
-        <Overline>Bottle Universe · My taste</Overline>
-        <T sb style={{ fontSize: 24, letterSpacing: -0.4, marginTop: 4, marginBottom: 3 }}>Recommendations</T>
+        <Overline>{tr('Bottle Universe · My taste', 'Bottle Universe · 내 취향')}</Overline>
+        <T sb style={{ fontSize: 24, letterSpacing: -0.4, marginTop: 4, marginBottom: 3 }}>{tr('Recommendations', '추천')}</T>
         <T style={{ fontSize: 11, color: ink(55), lineHeight: 16 }}>
-          {tasted ? 'Picked from the flavor taste of what you’ve tasted' : 'No tastings yet — here are popular starters'}
+          {tasted ? tr('Picked from the flavor taste of what you’ve tasted', '내가 시음한 바틀의 향미 취향으로 골랐어요') : tr('No tastings yet — here are popular starters', '아직 시음 기록이 없어요 — 인기 입문 바틀을 보여 드려요')}
         </T>
 
-        <View style={{ marginTop: 22 }}><NewsRule left="Today’s picks" /></View>
+        <View style={{ marginTop: 22 }}><NewsRule left={tr('Today’s picks', '오늘의 추천')} /></View>
         {today.map((it) => (
           <RecoCard key={it.id} item={it} fb={fb[it.id]} onOpen={() => open(it)} onVote={(v) => vote(it, v)} />
         ))}
 
         {explore.length > 0 && (
           <>
-            <View style={{ marginTop: 28 }}><NewsRule left="Explore — new territory" /></View>
+            <View style={{ marginTop: 28 }}><NewsRule left={tr('Explore — new territory', '탐험 — 새로운 영역')} /></View>
             {explore.map((it) => (
               <RecoCard key={it.id} item={it} fb={fb[it.id]} onOpen={() => open(it)} onVote={(v) => vote(it, v)} />
             ))}
@@ -115,7 +117,7 @@ export default function RecoScreen() {
         )}
 
         <T style={{ fontSize: 9.5, color: ink(40), marginTop: 22, lineHeight: 15 }}>
-          Recommendations by flavor family · “Not for me” removes a bottle from your future picks · feedback is saved on this device only.
+          {tr('Recommendations by flavor family · “Not for me” removes a bottle from your future picks · feedback is saved on this device only.', '향미 계열 기반 추천 · “내 취향 아님”을 누르면 다음 추천부터 빠져요 · 피드백은 이 기기에만 저장돼요.')}
         </T>
       </ScrollView>
     </View>

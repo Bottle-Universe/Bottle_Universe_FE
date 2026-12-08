@@ -2,6 +2,7 @@
 // 처리하지 않으면 뒤로가기 한 번에 앱이 닫힌다. 위에 떠 있는 것부터 하나씩 닫고, 더 닫을 게 없으면
 // "한 번 더 누르면 종료" 안내 후 2초 안에 다시 누를 때만 종료한다.
 // 리뷰 작성 창처럼 화면 안쪽 상태는 그 컴포넌트가 직접 BackHandler 를 등록한다(나중에 등록한 것이 먼저 받음).
+import { tr } from '../i18n';
 import { useEffect, useRef } from 'react';
 import { BackHandler, Platform, ToastAndroid } from 'react-native';
 import { bus } from '../lib/events';
@@ -44,7 +45,7 @@ export function useHardwareBack(st: BUState, set: Setter): void {
       const now = Date.now();
       if (now - lastExitTry.current < EXIT_WINDOW_MS) return false; // 두 번째 — 기본 동작(종료)
       lastExitTry.current = now;
-      ToastAndroid.show('Press back again to exit', ToastAndroid.SHORT);
+      ToastAndroid.show(tr('Press back again to exit', '한 번 더 누르면 종료돼요'), ToastAndroid.SHORT);
       return true;
     });
     return () => sub.remove();
