@@ -259,13 +259,9 @@ export default function UniverseScreen() {
     ? `${tastedCount} tastings · flavor vectors in 3D (UMAP)`
     : `${atlasIndex().total.toLocaleString('en-US')} bottles · projected on true origin`;
 
-  // 검색 결과 — ko+en+notes, hiddenId 제외, 상위 6
+  // 검색 결과 — 기본 바틀(BU.list)과 시음한 바틀(스캔·도감 등록 포함)을 함께, 시음한 것 먼저. 상위 6
   const qt = st.q.trim().toLowerCase();
-  const results = qt
-    ? BU.list
-        .filter((b) => b.id !== hiddenId && (b.ko + ' ' + b.en + ' ' + b.notes.join(' ')).toLowerCase().includes(qt))
-        .slice(0, 6)
-    : [];
+  const results = qt ? BU.search(qt, 6, hiddenId) : [];
 
   const goResult = (b: Bottle) => {
     set({ searchOn: false, q: '', sel: b.id, focus: b.id, page: null });
@@ -592,7 +588,7 @@ export default function UniverseScreen() {
             <XBtn size={15} onPress={() => set({ sel: null, focus: null, hintOn: false })} />
           </View>
           <T sb style={{ fontSize: 16.5, marginTop: 6 }}>{!!sb && isFavorite(sb.id) && <T style={{ color: C.accent700 }}>★ </T>}{selCard.ko}</T>
-          {selCard.en !== selCard.ko && <T style={{ fontSize: 11, color: ink(55) }}>{selCard.en}</T>}
+          {!!selCard.en && selCard.en !== selCard.ko && <T style={{ fontSize: 11, color: ink(55) }}>{selCard.en}</T>}
           {!!selCard.notes && <T style={{ fontSize: 11.5, marginTop: 7, color: ink(75) }}>{selCard.notes}</T>}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12 }}>
             {selMasked ? (

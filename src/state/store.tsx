@@ -140,6 +140,15 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   const stRef = useRef(st);
   stRef.current = st;
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  // 서버 보관함 쓰기 추적 — 진행 중인 것이 모두 끝나면 'bu-collection-saved'(데모처럼 여러 건을 한꺼번에 올릴 때
+  // 계정 화면의 "Saved to your account" 수가 올리는 도중 값에 머무르지 않게)
+  const pendingWrites = useRef(0);
+  const trackWrite = useCallback(<T,>(p: Promise<T>): Promise<T> => {
+    pendingWrites.current++;
+    const done = () => { if (--pendingWrites.current === 0) bus.emit('bu-collection-saved'); };
+    p.then(done, done);
+    return p;
+  }, []);
 
   const set: Setter = useCallback((patch) => {
     setSt((s) => ({ ...s, ...(typeof patch === 'function' ? patch(s) : patch) }));
@@ -211,7 +220,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       if (!syncsFor(acct)) return;
       try {
         const [localOnly, removed] = await Promise.all([db.getLocalOnly(acct), db.getRemoved(acct)]);
-        const out = await collection.syncTasted(BU.tastedList(), localOnly, serverToRecord, removed);
+        const out = await trackWrite(collection.syncTasted(BU.tastedList(), localOnly, serverToRecord, removed));
         if (!alive) return;
         await db.addLocalOnly(acct, out.unavailable);
         await db.dropRemoved(acct, out.removed);
@@ -223,7 +232,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       } catch { /* 서버 목록 조회 실패 — 로컬만 사용 */ }
     })();
     return () => { alive = false; };
-  }, [acct, set]);
+  }, [acct, set, trackWrite]);
 
   useEffect(() => () => { timers.current.forEach(clearTimeout); }, []);
 
@@ -256,13 +265,13 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     db.dropRemoved(acctId, [withTime.id]); // 취소했다가 다시 등록한 경우 — 삭제 대기 해제
     // 로그인 계정이면 서버 보관함에도 기록. 서버 상품이 아니면 로컬 전용으로 기억, 실패는 다음 동기화 때 재시도.
     if (syncsFor(acctId)) {
-      collection.pushTasted(withTime).then((r) => { if (r === 'unavailable') db.addLocalOnly(acctId, [withTime.id]); });
+      trackWrite(collection.pushTasted(withTime)).then((r) => { if (r === 'unavailable') db.addLocalOnly(acctId, [withTime.id]); });
     }
     track('register', { id: rec.id, cat: rec.cat, iso: rec.iso, cl: rec.cl });
     bus.emit('bu-data-updated');
     setTimeout(() => bus.emit('bu-pulse', { id: withTime.id }), 200);
     set((s) => ({ dataVersion: s.dataVersion + 1 }));
-  }, [set]);
+  }, [set, trackWrite]);
 
   // 시음 취소 — 로컬에서 빼고, 로그인 계정이면 서버에서도 지운다. 서버 삭제가 실패하면 삭제 대기로 남겨
   // 다음 동기화 때 재시도(그 사이 서버 목록에서 다시 받아오지 않음).
@@ -272,7 +281,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     const acctId = accountId(stRef.current.profile);
     db.removeTasted(acctId, id);
     if (syncsFor(acctId) && collection.isSyncableId(id)) {
-      db.addRemoved(acctId, [id]).then(() => collection.removeTasted(id)).then((r) => {
+      trackWrite(db.addRemoved(acctId, [id]).then(() => collection.removeTasted(id))).then((r) => {
         if (r === 'ok') db.dropRemoved(acctId, [id]);
       });
     }
@@ -284,7 +293,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       sel: s.sel === id ? null : s.sel,
       focus: s.focus === id ? null : s.focus,
     }));
-  }, [set]);
+  }, [set, trackWrite]);
 
   // 서버 상품(보관함·스캔 기록)을 상세로 — 시드/시음 기록에 있으면 그대로, 없으면 도감 바틀 형태로 넘긴다
   const openProduct = useCallback((p: collection.ServerProduct) => {
@@ -354,8 +363,8 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   // "직접 추가" — 데이터셋/웹에 없을 때 읽은 라벨 그대로 등록. 향미 좌표는 없으니 계열 중심 폴백.
   const registerManual = useCallback(() => {
     const ex = stRef.current.scanResult?.extract;
-    if (!ex) return;
-    const name = [ex.brand, ex.name].filter(Boolean).join(' ').trim() || ex.category || 'Manually added bottle';
+    const name = ex ? [ex.brand, ex.name].filter(Boolean).join(' ').trim() : '';
+    if (!ex || !name) return; // 이름을 못 읽었으면 등록하지 않는다(빈 바틀 방지)
     const cat: Cat = (ex.category && CAT_KEY[ex.category.trim()]) || 'whisky';
     const cl = clusterFor(cat, [ex.name, ex.brand, ex.category].filter(Boolean).join(' '));
     const iso = countryToIso(ex.country);

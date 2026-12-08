@@ -9,6 +9,7 @@ export type BusEvents = {
   'bu-data-updated': void;
   'bu-atlas-updated': void;
   'bu-favorites-updated': void; // 관심(★) 집합이 바뀜(collection/favorites.ts) // 도감 국가 요약이 서버 값으로 바뀜(data/atlas.ts)
+  'bu-collection-saved': void; // 진행 중이던 서버 보관함 쓰기(시음 등록·취소·동기화)가 모두 끝남 — 계정 요약 다시 불러오기용
 };
 
 type Handler<T> = (payload: T) => void;

@@ -7,12 +7,13 @@
 //   POST {API_BASE}/lookup       { producer,expression } → result
 //   result.status ∈ HIT | AMBIGUOUS | LOW_CONFIDENCE | ENRICHED | MISS
 //   result.product / result.candidates[].product = {id,name,category(한글),variety,country,region,abv,attributes,description}
-import { Cat } from '../data/bottles';
 import { Candidate, countryToIso } from './match';
+import { catKey, cleanField } from './label';
 import { clusterFor } from '../data/adapter';
 import { AuthError, authorizedFetch, getSession } from '../auth';
 
 export type { Candidate } from './match';
+export { categoryLabel, cleanField } from './label';
 
 // VLM(백엔드 비전)이 라벨에서 읽은 구조화 정보 — 후보 확인 UI 표시·디버그용.
 export interface VlmExtract {
@@ -58,12 +59,6 @@ interface BackResult {
   candidates?: { score: number; product: BackProduct }[];
 }
 
-// VLM 카테고리(한글) → 데이터셋 주종 키
-const CAT_MAP: Record<string, Cat> = { 위스키: 'whisky', 증류주: 'whisky', 와인: 'wine', 맥주: 'beer', 사케: 'sake' };
-function catKey(category: string | null | undefined): Cat | null {
-  return category ? CAT_MAP[category.trim()] ?? null : null;
-}
-
 // 백엔드 product → 프론트 Candidate. 백엔드엔 향미 클러스터(cl)가 없으므로
 // category + variety/description/속성으로 프론트와 동일한 clusterFor로 파생한다.
 export function productToCandidate(p: BackProduct, score: number, isoHint: string): Candidate {
@@ -94,14 +89,15 @@ export function productToCandidate(p: BackProduct, score: number, isoHint: strin
 }
 
 // 백엔드 extraction → 프론트 VlmExtract(표시용). box는 백엔드가 안 주므로 null.
+// category 는 서버 값(한글) 그대로 둔다 — "웹에서 찾기"가 /lookup 에 다시 보낸다. 화면에는 categoryLabel 로.
 function extractionToVlm(e: BackExtraction): VlmExtract {
   return {
-    brand: e.producer ?? e.brand ?? null,
-    name: e.expression ?? null,
-    category: e.category ?? null,
-    country: e.country ?? null,
+    brand: cleanField(e.producer) ?? cleanField(e.brand),
+    name: cleanField(e.expression),
+    category: cleanField(e.category),
+    country: cleanField(e.country),
     abv: typeof e.abv === 'number' ? e.abv : null,
-    confidence: typeof e.confidence === 'number' ? e.confidence : 0.5,
+    confidence: typeof e.confidence === 'number' ? e.confidence : 0,
     box: null,
   };
 }

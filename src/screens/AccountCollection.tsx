@@ -8,6 +8,7 @@ import { C, ink } from '../theme/tokens';
 import { Btn, FormNotice, NewsRule, T } from '../components/ui';
 import { CollectionItem, CollectionSummary, canSync, collectionErrorMessage, getSummary, listProducts } from '../collection/api';
 import { serverToDogam } from '../collection/records';
+import { bus } from '../lib/events';
 
 const RELOAD_DELAY_MS = 800; // 데모 일괄 등록처럼 연속 변경은 한 번만 다시 불러온다
 
@@ -23,6 +24,9 @@ export function ServerSummaryLine() {
   const { signedIn, key } = useReloadKey();
   const [sum, setSum] = useState<CollectionSummary | null>(null);
   const [failed, setFailed] = useState(false);
+  // 서버 쓰기가 모두 끝나면 한 번 더 — 데모 일괄 등록처럼 올리는 도중에 불러온 값이 남지 않게
+  const [saved, setSaved] = useState(0);
+  useEffect(() => bus.on('bu-collection-saved', () => setSaved((n) => n + 1)), []);
   useEffect(() => {
     if (!key) return;
     let alive = true;
@@ -30,7 +34,7 @@ export function ServerSummaryLine() {
       getSummary().then((s) => { if (alive) { setSum(s); setFailed(false); } }).catch(() => { if (alive) setFailed(true); });
     }, RELOAD_DELAY_MS);
     return () => { alive = false; clearTimeout(t); };
-  }, [key]);
+  }, [key, saved]);
   if (!signedIn) return null;
   const text = sum
     ? `Saved to your account · ${sum.tastedCount} tasted · ${sum.favoriteCount} saved`

@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { BU, Cat } from '../data/bottles';
 import { useBU, isDrunk } from '../state/store';
-import { canAutoRecognize, Candidate } from '../scan/recognizer';
+import { canAutoRecognize, Candidate, categoryLabel } from '../scan/recognizer';
 import { countryEn, regionEn } from '../data/dogam';
 import { C, font, ink, shadow } from '../theme/tokens';
 import { Btn, T, Tag } from '../components/ui';
@@ -117,6 +117,10 @@ export default function ScanResult() {
 
   const ex = r.extract;
   const readLabel = ex ? [ex.brand, ex.name].filter(Boolean).join(' ') : '';
+  const exCat = ex ? categoryLabel(ex.category) : null;
+  const exCountry = ex ? (r.iso ? countryEn(r.iso) : ex.country && !/[가-힣]/.test(ex.country) ? ex.country : null) : null;
+  // 라벨에서 아무것도 못 읽었으면(전부 빈 값) 읽은 라벨·신뢰도를 보여 주지 않는다
+  const exRead = !!ex && !!(readLabel || exCat || exCountry || ex.abv != null);
   const has = r.candidates.length > 0;
   const isoKo = r.iso ? countryEn(r.iso) : null;
 
@@ -129,8 +133,8 @@ export default function ScanResult() {
         : !canAutoRecognize()
           ? 'Auto recognition isn’t set up yet. Search by name to register.'
           : 'There was a problem with the recognition server. Search by name or try scanning again.';
-    } else if (ex) {
-      hint = `Read as "${readLabel || ex.category || 'label'}"${isoKo ? ` · ${isoKo}` : ''}, but no direct match in the dataset. Try narrowing by name.`;
+    } else if (exRead && (readLabel || exCat)) {
+      hint = `Read as "${readLabel || exCat}"${isoKo ? ` · ${isoKo}` : ''}, but no direct match in the dataset. Try narrowing by name.`;
     } else {
       hint = 'Couldn’t read the label. Search by name or scan again.';
     }
@@ -142,7 +146,7 @@ export default function ScanResult() {
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 20 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <Tag kind={has ? 'accent' : 'neutral'}>{has ? 'Identified' : 'Check needed'}</Tag>
-            {ex && <T style={{ fontSize: 10.5, color: ink(55) }}>{'AI recognition v0.9 · ' + Math.round((ex.confidence || 0) * 100) + '% confidence'}</T>}
+            {exRead && ex!.confidence > 0 && <T style={{ fontSize: 10.5, color: ink(55) }}>{'AI recognition v0.9 · ' + Math.round(ex!.confidence * 100) + '% confidence'}</T>}
             <View style={{ flex: 1 }} />
             <Pressable onPress={closeScanResult} hitSlop={10}><T style={{ fontSize: 16, color: C.text }}>×</T></Pressable>
           </View>
@@ -151,12 +155,12 @@ export default function ScanResult() {
           {st.capture ? <BottleConfirm uri={st.capture} box={ex?.box ?? null} /> : null}
 
           {/* AI가 읽은 라벨 */}
-          {ex && (readLabel || ex.category || ex.country) ? (
+          {exRead ? (
             <View style={{ marginTop: 12, backgroundColor: C.card, borderWidth: 1, borderColor: C.neutral200, borderRadius: 2, padding: 12 }}>
               <T style={{ fontSize: 8.5, letterSpacing: 8.5 * 0.16, textTransform: 'uppercase', color: ink(55) }}>Label read by AI</T>
               {!!readLabel && <T sb style={{ fontSize: 15, marginTop: 4 }}>{readLabel}</T>}
               <T style={{ fontSize: 11, color: ink(55), marginTop: 3 }}>
-                {[ex.category, isoKo || ex.country, ex.abv != null ? ex.abv + '% vol' : null].filter(Boolean).join(' · ')}
+                {[exCat, exCountry, ex!.abv != null ? ex!.abv + '% vol' : null].filter(Boolean).join(' · ')}
               </T>
             </View>
           ) : null}
@@ -193,8 +197,8 @@ export default function ScanResult() {
             />
           </View>
 
-          {/* 목록에 없을 때 폴백 — 웹 검색 / 직접 등록 */}
-          {ex ? (
+          {/* 목록에 없을 때 폴백 — 웹 검색 / 직접 등록. 이름을 하나도 못 읽었으면 빈 바틀이 생기므로 숨긴다 */}
+          {readLabel ? (
             <View style={{ marginTop: 14 }}>
               <T style={{ fontSize: 9.5, letterSpacing: 9.5 * 0.11, textTransform: 'uppercase', color: ink(55), marginBottom: 8 }}>
                 Not in the list?

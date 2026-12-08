@@ -207,7 +207,8 @@ list.forEach((b) => { byId[b.id] = b; });
 function recordToBottle(r: TastedRecord): Bottle {
   const cl = CL[r.cl];
   return {
-    id: r.id, ko: r.n, en: r.sub || '', cat: r.cat, cl: r.cl, abv: r.abv ?? 0,
+    // sub(서버 주종 원문)는 한국어일 때가 있다("테네시 위스키") — 앱은 영어 표기라 카드·상세 부제에는 쓰지 않는다
+    id: r.id, ko: r.n, en: r.sub && !/[가-힣]/.test(r.sub) ? r.sub : '', cat: r.cat, cl: r.cl, abv: r.abv ?? 0,
     price: 0, notes: [], lbl: true, pos: [0, 0, 0], fpos: [0, 0, 0],
     country: r.iso, subKo: CATS[r.cat].ko + (cl ? ' · ' + cl.ko : ''), hero: null, delta: 0, src: 'dataset',
     desc: r.desc || undefined, region: r.rg || undefined, source: r.src || undefined,
@@ -291,6 +292,22 @@ export const BU = {
   addTastedRec(r: TastedRecord) { drunkSet.add(r.id); tastedRecs.set(r.id, r); },
   removeTastedRec(id: string) { drunkSet.delete(id); tastedRecs.delete(id); },
   tastedList(): TastedRecord[] { return Array.from(tastedRecs.values()); },
+  // 우주 화면 검색 — 시음한 바틀(스캔·도감 등록 포함) 먼저, 그다음 기본 바틀. 이름·부제·노트·주종 원문·지역에서 찾는다.
+  search(q: string, limit = 6, exclude?: string | null): Bottle[] {
+    const qt = q.trim().toLowerCase();
+    if (!qt) return [];
+    const seen = new Set<string>();
+    const out: Bottle[] = [];
+    const hit = (b: Bottle, r?: TastedRecord) =>
+      [b.ko, b.en, b.notes.join(' '), r?.sub, r?.rg].filter(Boolean).join(' ').toLowerCase().includes(qt);
+    const push = (b: Bottle | undefined, r?: TastedRecord) => {
+      if (!b || out.length >= limit || seen.has(b.id) || b.id === exclude || !hit(b, r)) return;
+      seen.add(b.id); out.push(b);
+    };
+    tastedRecs.forEach((r) => push(byId[r.id] || recordToBottle(r), r));
+    list.forEach((b) => push(b));
+    return out;
+  },
   // 국가(iso) → 시음 개수 — 지구본 진행률 색칠에 사용
   drunkByCountry(): Record<string, number> {
     const m: Record<string, number> = {};
