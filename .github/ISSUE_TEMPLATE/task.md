@@ -2,7 +2,6 @@
 name: 작업
 about: 문서, 설정, 의존성, 정리 같은 작업
 title: ''
-labels: ''
 assignees: ''
 ---
 
