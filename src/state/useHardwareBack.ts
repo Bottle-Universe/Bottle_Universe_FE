@@ -7,6 +7,7 @@ import { useEffect, useRef } from 'react';
 import { BackHandler, Platform, ToastAndroid } from 'react-native';
 import { bus } from '../lib/events';
 import type { BUState } from './store';
+import { closeAuthPatch } from './authNav';
 
 type Setter = (patch: Partial<BUState> | ((s: BUState) => Partial<BUState>)) => void;
 
@@ -16,6 +17,12 @@ const EXIT_WINDOW_MS = 2000;
 export function backStep(s: BUState, set: Setter, emitCountryClear: () => void): boolean {
   if (s.emailVerify) { set({ emailVerify: null }); return true; }
   if (s.scanResultOn) { set({ scanResultOn: false }); return true; }
+  if (s.page === 'auth') {
+    // 로그인 화면 안쪽부터: 닉네임 입력 → 가입 화면 → 로그인 화면 닫기(열기 전 화면으로)
+    if (s.socialNicknamePrompt) { set({ socialNicknamePrompt: null }); return true; }
+    if (s.authView === 'signup') { set({ authView: 'login', authError: null, authErrorCode: null }); return true; }
+    set(closeAuthPatch(s)); return true;
+  }
   if (s.page) { set({ page: s.page === 'detail' ? s.backTo ?? null : null, backTo: null }); return true; }
   if (s.tab === 'universe') {
     if (s.searchOn) { set({ searchOn: false, q: '' }); return true; }
@@ -25,11 +32,7 @@ export function backStep(s: BUState, set: Setter, emitCountryClear: () => void):
     if (s.country) { emitCountryClear(); return true; }
     if (s.uniMode === 'globe') { set({ uniMode: 'space' }); return true; }
   }
-  if (s.tab === 'acct' && !s.profile) {
-    if (s.socialNicknamePrompt) { set({ socialNicknamePrompt: null }); return true; }
-    if (s.authView === 'signup') { set({ authView: 'login', authError: null, authErrorCode: null }); return true; }
-  }
-  if (s.tab !== 'scan') { set({ tab: 'scan' }); return true; }
+  if (s.tab !== 'universe') { set({ tab: 'universe' }); return true; }
   return false;
 }
 

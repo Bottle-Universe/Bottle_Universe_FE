@@ -1,10 +1,14 @@
-// 로그인 화면 — 이메일/비밀번호 + Google/Kakao 소셜 로그인 + 게스트(오프라인 데모).
-// AccountScreen 이 비로그인 상태(st.authView==='login')일 때 렌더한다.
+// 로그인 화면 — Google/카카오 소셜 로그인이 메인. 이메일 로그인은 EMAIL_AUTH_ENABLED 로 켜고 끈다(지금은 꺼 둠).
+// 신규 소셜 계정은 서버가 nickname_required 로 답하면 닉네임 화면(SocialNicknameScreen)으로 이어진다.
+// 로그인 전용 화면(AuthScreen)이 st.authView==='login' 일 때 렌더한다.
 import React from 'react';
-import { View } from 'react-native';
-import { ink } from '../theme/tokens';
+import { Platform, Pressable, View } from 'react-native';
+import { C, ink } from '../theme/tokens';
 import { useBU } from '../state/store';
 import { Btn, Field, FormNotice, OrDivider, T } from '../components/ui';
+import { SocialButton } from '../components/SocialButton';
+import { EMAIL_AUTH_ENABLED } from '../auth/features';
+import { Reveal } from '../components/Motion';
 import { tr } from '../i18n';
 
 // 인증 메일 재발송 버튼을 보여줄 오류 — 미인증 로그인, 발송 실패(503), 이미 가입된 이메일(409),
@@ -16,94 +20,100 @@ export default function LoginScreen() {
   const busy = st.authBusy;
   const canSubmit = st.authEmail.trim().length > 0 && st.authPassword.length > 0;
 
-  return (
-    <View>
-      <T style={{ fontSize: 11, color: ink(55) }}>{tr('Log in to personalize your tastings, badges, and taste profile', '로그인하면 시음 기록·배지·취향 프로필을 내 계정에 맞춰 볼 수 있어요')}</T>
+  // 카카오를 위에 — 국내 사용자가 가장 많이 쓰는 수단부터
+  const social = (
+    <View style={{ gap: 12 }}>
+      <SocialButton kind="kakao" busy={busy === 'kakao'} disabled={!!busy}
+        label={busy === 'kakao' ? tr('Connecting…', '연결 중…') : tr('Continue with Kakao', '카카오로 계속하기')}
+        onPress={() => socialLogin('kakao')} />
+      <SocialButton kind="google" busy={busy === 'google'} disabled={!!busy}
+        label={busy === 'google' ? tr('Connecting…', '연결 중…') : tr('Continue with Google', 'Google로 계속하기')}
+        onPress={() => socialLogin('google')} />
+    </View>
+  );
 
-      <View style={{ marginTop: 24, gap: 16 }}>
-        <Field
-          label={tr('Email', '이메일')}
-          value={st.authEmail}
-          // 재발송으로 복구하는 오류면 이메일을 고치는 동안에도 재발송 버튼을 남긴다
-          // (인증 링크 실패로 넘어오면 이메일 칸이 비어 있어 여기서 입력해야 한다)
-          onChangeText={(v) => set((s) => ({
-            authEmail: v, authError: null,
-            authErrorCode: RESEND_CODES.includes(s.authErrorCode ?? '') ? s.authErrorCode : null,
-          }))}
-          placeholder="you@example.com"
-          keyboardType="email-address"
-          autoCapitalize="none"
-          autoCorrect={false}
-        />
-        <Field
-          label={tr('Password', '비밀번호')}
-          value={st.authPassword}
-          onChangeText={(v) => set({ authPassword: v, authError: null, authErrorCode: null })}
-          placeholder="••••••••"
-          secureTextEntry
-          autoCapitalize="none"
-          autoCorrect={false}
-        />
+  // 인트로와 같은 리듬: 브랜드는 위쪽 가운데, 로그인 수단은 아래에 모은다.
+  return (
+    <View style={{ flex: 1 }}>
+      <View style={{ flex: 0.16, minHeight: 12 }} />
+      <Reveal index={0} dy={18} style={{ alignItems: 'center' }}>
+        <T accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit
+          style={{ fontFamily: Platform.OS === 'ios' ? 'Baskerville' : 'serif', fontSize: 44, letterSpacing: -1.4, textAlign: 'center' }}>Bottle Universe</T>
+        <T style={{ fontSize: 14, lineHeight: 22, color: ink(88), marginTop: 12, textAlign: 'center' }}>
+          {tr('Keep your tastings, badges, and taste profile.\nYour account is created on first login.',
+            '시음 기록·배지·취향 프로필을 이어가세요.\n처음이라면 첫 로그인 때 계정이 만들어져요.')}
+        </T>
+      </Reveal>
+      <View style={{ flex: 1, minHeight: 40 }} />
+
+      <Reveal index={1} style={{ gap: 14, paddingHorizontal: 10 }}>
+        {social}
 
         {st.authNotice ? <FormNotice tone="info">{st.authNotice}</FormNotice> : null}
         {st.authError ? <FormNotice tone="error">{st.authError}</FormNotice> : null}
-        {RESEND_CODES.includes(st.authErrorCode ?? '') ? (
-          <Btn
-            kind="ghost"
-            label={busy === 'email' ? tr('Sending…', '보내는 중…') : tr('Resend verification email', '인증 메일 다시 보내기')}
-            disabled={!!busy}
-            onPress={resendVerification}
-            style={{ alignSelf: 'flex-start', paddingHorizontal: 0 }}
-          />
-        ) : null}
 
-        <Btn
-          kind="primary"
-          block
-          label={busy === 'email' ? tr('Logging in…', '로그인 중…') : tr('Log in', '로그인')}
-          disabled={!canSubmit || !!busy}
-          onPress={emailLogin}
-        />
+        {EMAIL_AUTH_ENABLED && (
+          <>
+            <OrDivider />
+            <Field
+              label={tr('Email', '이메일')}
+              value={st.authEmail}
+              // 재발송으로 복구하는 오류면 이메일을 고치는 동안에도 재발송 버튼을 남긴다
+              // (인증 링크 실패로 넘어오면 이메일 칸이 비어 있어 여기서 입력해야 한다)
+              onChangeText={(v) => set((s) => ({
+                authEmail: v, authError: null,
+                authErrorCode: RESEND_CODES.includes(s.authErrorCode ?? '') ? s.authErrorCode : null,
+              }))}
+              placeholder="you@example.com"
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+            <Field
+              label={tr('Password', '비밀번호')}
+              value={st.authPassword}
+              onChangeText={(v) => set({ authPassword: v, authError: null, authErrorCode: null })}
+              placeholder="••••••••"
+              secureTextEntry
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+            {RESEND_CODES.includes(st.authErrorCode ?? '') ? (
+              <Btn
+                kind="ghost"
+                label={busy === 'email' ? tr('Sending…', '보내는 중…') : tr('Resend verification email', '인증 메일 다시 보내기')}
+                disabled={!!busy}
+                onPress={resendVerification}
+                style={{ alignSelf: 'flex-start', paddingHorizontal: 0 }}
+              />
+            ) : null}
+            <Btn
+              kind="secondary"
+              block
+              label={busy === 'email' ? tr('Logging in…', '로그인 중…') : tr('Log in with email', '이메일로 로그인')}
+              disabled={!canSubmit || !!busy}
+              onPress={emailLogin}
+            />
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 }}>
+              <T style={{ fontSize: 11, color: ink(55) }}>{tr('New here?', '처음이신가요?')}</T>
+              <Btn
+                kind="ghost"
+                label={tr('Create an account', '계정 만들기')}
+                onPress={() => set({ authView: 'signup', authError: null, authErrorCode: null, authNotice: null })}
+                textStyle={{ fontSize: 11 }}
+              />
+            </View>
+          </>
+        )}
 
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 }}>
-          <T style={{ fontSize: 11, color: ink(55) }}>{tr('New here?', '처음이신가요?')}</T>
-          <Btn
-            kind="ghost"
-            label={tr('Create an account', '계정 만들기')}
-            onPress={() => set({ authView: 'signup', authError: null, authErrorCode: null, authNotice: null })}
-            textStyle={{ fontSize: 11 }}
-          />
-        </View>
-
-        <OrDivider />
-
-        <Btn
-          kind="secondary"
-          block
-          label={busy === 'google' ? tr('Connecting…', '연결 중…') : tr('Continue with Google', 'Google로 계속하기')}
-          disabled={!!busy}
-          onPress={() => socialLogin('google')}
-        />
-        <Btn
-          kind="secondary"
-          block
-          label={busy === 'kakao' ? tr('Connecting…', '연결 중…') : tr('Continue with Kakao', '카카오로 계속하기')}
-          disabled={!!busy}
-          onPress={() => socialLogin('kakao')}
-        />
-
-        <Btn
-          kind="ghost"
-          label={tr('Continue as guest (offline demo)', '게스트로 계속하기 (오프라인 데모)')}
-          onPress={login}
-          disabled={!!busy}
-          style={{ alignSelf: 'center', marginTop: 4 }}
-          textStyle={{ fontSize: 11 }}
-        />
-        <T style={{ fontSize: 10.5, lineHeight: 16.3, color: ink(45), textAlign: 'center' }}>
-          {tr('Guest mode stays on this device only — nothing is sent to a server.', '게스트 모드는 이 기기에만 저장되며 서버로 보내지 않아요.')}
-        </T>
-      </View>
+        <Pressable accessibilityRole="button" onPress={login} disabled={!!busy} hitSlop={6}
+          style={({ pressed }) => [{ minHeight: 50, marginTop: -6, alignItems: 'center', justifyContent: 'center' },
+            busy && { opacity: 0.45 }, pressed && { opacity: 0.6 }]}>
+          <T sb style={{ fontSize: 15, color: C.muted, textAlign: 'center' }}>
+            {tr('Continue as guest', '게스트로 둘러보기')}
+          </T>
+        </Pressable>
+      </Reveal>
     </View>
   );
 }
