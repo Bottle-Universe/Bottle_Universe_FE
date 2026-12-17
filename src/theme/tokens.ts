@@ -48,6 +48,9 @@ export const font = {
   italic: 'SpaceGrotesk_400Regular',
 } as const;
 
+// 인트로·로그인의 부제 — 한글 명조(나눔명조 서브셋, scripts/subset-serif-kr.py)
+export const brand = { serif: 'BUSerifKR' } as const;
+
 // 타입 스케일 — 크기·자간·행간의 단일 기준 (Space Grotesk 최적화)
 // title: 화면 제목 / sub: 제목 아래 보조 / body: 본문 / caption: 메타·힌트 / overline: 상단 라벨
 export const type = {

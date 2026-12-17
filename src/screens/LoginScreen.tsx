@@ -3,7 +3,7 @@
 // 로그인 전용 화면(AuthScreen)이 st.authView==='login' 일 때 렌더한다.
 import React from 'react';
 import { Platform, Pressable, View } from 'react-native';
-import { C, ink } from '../theme/tokens';
+import { C, brand, ink } from '../theme/tokens';
 import { useBU } from '../state/store';
 import { Btn, Field, FormNotice, OrDivider, T } from '../components/ui';
 import { SocialButton } from '../components/SocialButton';
@@ -39,7 +39,7 @@ export default function LoginScreen() {
       <Reveal index={0} dy={18} style={{ alignItems: 'center' }}>
         <T accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit
           style={{ fontFamily: Platform.OS === 'ios' ? 'Baskerville' : 'serif', fontSize: 44, letterSpacing: -1.4, textAlign: 'center' }}>Bottle Universe</T>
-        <T style={{ fontSize: 14, lineHeight: 22, color: ink(88), marginTop: 12, textAlign: 'center' }}>
+        <T style={{ fontFamily: brand.serif, fontSize: 14, lineHeight: 23, letterSpacing: .4, color: ink(88), marginTop: 14, textAlign: 'center' }}>
           {tr('Keep your tastings, badges, and taste profile.\nYour account is created on first login.',
             '시음 기록·배지·취향 프로필을 이어가세요.\n처음이라면 첫 로그인 때 계정이 만들어져요.')}
         </T>

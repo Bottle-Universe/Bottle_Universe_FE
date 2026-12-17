@@ -3,7 +3,7 @@ import { Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions 
 import { useAtlasInsets } from '../theme/useAtlasInsets';
 import { useBU } from '../state/store';
 import { isSignedIn, openAuthPatch } from '../state/authNav';
-import { C } from '../theme/tokens';
+import { C, brand } from '../theme/tokens';
 import { FormNotice, T } from '../components/ui';
 import { SocialButton } from '../components/SocialButton';
 import { LoginBackground } from '../components/LoginBackground';
@@ -35,7 +35,7 @@ export default function IntroScreen() {
         <Reveal index={0} delay={120} dy={18} style={{ alignItems: 'center' }}>
           <T accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit style={{
             fontFamily: Platform.OS === 'ios' ? 'Baskerville' : 'serif', fontSize: Math.min(52, width * 0.135), letterSpacing: -1.7, textAlign: 'center' }}>Bottle Universe</T>
-          <T style={{ marginTop: 12, fontSize: 15, letterSpacing: 0.3, color: '#f7eee9', opacity: 0.86, textAlign: 'center' }}>
+          <T style={{ marginTop: 14, fontFamily: brand.serif, fontSize: 15, lineHeight: 22, letterSpacing: 1.2, color: '#f7eee9', opacity: 0.86, textAlign: 'center' }}>
             {tr('Every tasting leaves a star.', '한 잔의 기억이 별이 되는 곳')}
           </T>
         </Reveal>

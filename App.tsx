@@ -201,6 +201,7 @@ export default function App() {
     SpaceGrotesk_400Regular,
     SpaceGrotesk_500Medium,
     SpaceGrotesk_700Bold,
+    BUSerifKR: require('./assets/fonts/BUSerifKR-Regular.ttf'),
   });
   const [langReady, setLangReady] = useState(false);
   useEffect(() => { loadLang().finally(() => setLangReady(true)); }, []);

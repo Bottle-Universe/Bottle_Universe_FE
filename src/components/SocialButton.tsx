@@ -1,5 +1,6 @@
 // 소셜 로그인 버튼 — 각 서비스의 브랜드 색·로고를 따른다.
 // Google: 흰 바탕 + 컬러 G 로고 / 카카오: #FEE500 바탕 + 검은 말풍선, 글자는 85% 검정.
+// 바탕만 살짝 비쳐 영상 배경과 어울리게 하고, 로고와 글자는 불투명하게 둔다.
 import React from 'react';
 import { ActivityIndicator, Pressable, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
@@ -27,8 +28,8 @@ function KakaoLogo({ size = 20 }: { size?: number }) {
 }
 
 const STYLE: Record<SocialKind, { bg: string; fg: string; Logo: (p: { size?: number }) => React.ReactElement }> = {
-  google: { bg: '#FFFFFF', fg: '#1F1F1F', Logo: GoogleLogo },
-  kakao: { bg: '#FEE500', fg: 'rgba(0,0,0,0.85)', Logo: KakaoLogo },
+  google: { bg: 'rgba(255,255,255,0.88)', fg: '#1F1F1F', Logo: GoogleLogo },
+  kakao: { bg: 'rgba(254,229,0,0.88)', fg: 'rgba(0,0,0,0.85)', Logo: KakaoLogo },
 };
 
 export function SocialButton({ kind, label, onPress, disabled, busy }: {
