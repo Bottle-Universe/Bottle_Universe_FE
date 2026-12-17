@@ -370,11 +370,15 @@ export class UniverseEngine {
 
   // 성운 안개 — 뷰 공간 빌보드 사각형을 한 번에 그린다. 큰 점 스프라이트와 달리 화면 가장자리에서 뚝 끊기지 않고,
   // 셰이더는 가우시안 하나뿐이라 가볍다. 겹침 면적을 줄이려 띠 위에 적당한 크기로만 둔다.
+  // iOS EXGL은 화면 가장자리에 걸친 큰 삼각형을 통째로 빠뜨려, 회전 중 구름이 대각선으로 갈라지며 번쩍였다.
+  // 그래서 사각형은 화면 축에 맞춰 두고 정점 셰이더에서 화면 안으로 잘라, 어떤 삼각형도 가장자리에 걸치지 않게 한다.
+  // 구름의 기울기·늘림은 사각형 대신 uv(타원 좌표) 쪽에서 표현한다.
   private addNebula(scene: THREE.Scene, rnd: () => number, gauss: () => number, onBand: (s: number) => THREE.Vector3, onSphere: () => THREE.Vector3) {
     const T = THREE;
     const palette = [[0.42, 0.3, 0.95], [0.2, 0.36, 0.95], [0.75, 0.28, 0.66], [0.16, 0.62, 0.74], [0.85, 0.5, 0.3]];
     const N = 24;
-    const center = new Float32Array(N * 4 * 3), corner = new Float32Array(N * 4 * 2), tint = new Float32Array(N * 4 * 4);
+    const center = new Float32Array(N * 4 * 3), extent = new Float32Array(N * 4 * 2), toEllipse = new Float32Array(N * 4 * 4);
+    const tint = new Float32Array(N * 4 * 4), uv = new Float32Array(N * 4 * 2);
     const index: number[] = [];
     for (let i = 0; i < N; i++) {
       const banded = i < 20;
@@ -384,41 +388,49 @@ export class UniverseEngine {
       const pick = Math.floor(banded ? (i / 20) * 3 + gauss() * 0.6 + 1 : rnd() * 5);
       const pc = palette[((pick % 5) + 5) % 5];
       const alpha = (banded ? 0.34 : 0.15) * (0.6 + rnd() * 0.6);
+      // 타원을 회전·늘려 둥근 얼룩 대신 길쭉한 구름 결을 만든다(장축 rad·stretch, 단축 rad).
       const ang = rnd() * Math.PI, stretch = 1 + rnd() * 0.9;
-      const ca = Math.cos(ang), sa = Math.sin(ang);
-      const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
-      corners.forEach(([x, y], k) => {
+      const ca = Math.cos(ang), sa = Math.sin(ang), a = rad * stretch;
+      // 회전한 타원을 감싸는 화면 축 정렬 사각형의 반폭·반높이
+      const ex = Math.hypot(a * ca, rad * sa), ey = Math.hypot(a * sa, rad * ca);
+      // 뷰 공간 오프셋 → 타원 좌표(단위원) 변환의 두 행
+      const inv = [ca / a, sa / a, -sa / rad, ca / rad];
+      for (let k = 0; k < 4; k++) {
         const o = i * 4 + k;
         c.toArray(center, o * 3);
-        // 사각형을 회전·늘려 둥근 얼룩 대신 길쭉한 구름 결을 만든다.
-        corner.set([(x * stretch * ca - y * sa) * rad, (x * stretch * sa + y * ca) * rad], o * 2);
+        extent.set([ex, ey], o * 2);
+        toEllipse.set(inv, o * 4);
         tint.set([pc[0], pc[1], pc[2], alpha], o * 4);
-      });
+      }
+      uv.set([-1, -1, 1, -1, 1, 1, -1, 1], i * 8);
       const b = i * 4;
       index.push(b, b + 1, b + 2, b, b + 2, b + 3);
     }
-    // 모서리 좌표만으로는 가우시안 중심을 알 수 없어 정규화된 uv를 따로 둔다.
-    const uv = new Float32Array(N * 4 * 2);
-    for (let i = 0; i < N; i++) uv.set([-1, -1, 1, -1, 1, 1, -1, 1], i * 8);
     const g = new T.BufferGeometry();
     g.setAttribute('position', new T.BufferAttribute(center, 3));
-    g.setAttribute('corner', new T.BufferAttribute(corner, 2));
-    g.setAttribute('uv', new T.BufferAttribute(uv, 2));
+    g.setAttribute('uv', new T.BufferAttribute(uv, 2)); // 모서리 방향(±1, ±1)
+    g.setAttribute('extent', new T.BufferAttribute(extent, 2));
+    g.setAttribute('toEllipse', new T.BufferAttribute(toEllipse, 4));
     g.setAttribute('tint', new T.BufferAttribute(tint, 4));
     g.setIndex(index);
     const m = new T.ShaderMaterial({
       uniforms: { uTime: this._time },
       vertexShader: `
-        attribute vec2 corner; attribute vec4 tint;
+        attribute vec2 extent; attribute vec4 toEllipse; attribute vec4 tint;
         varying vec2 vUv; varying vec4 vTint;
         uniform float uTime;
         void main() {
-          vec4 mv = modelViewMatrix * vec4(position, 1.0);
-          mv.xy += corner;
-          vUv = uv;
+          vec4 c = projectionMatrix * (modelViewMatrix * vec4(position, 1.0));
+          // 카메라 뒤(또는 근평면 앞)의 구름은 넓이 0으로 접어 그리지 않는다. 네 정점이 같은 깊이라 전부 아니면 전무다.
+          if (c.w < 0.2) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vUv = vec2(1.0); vTint = vec4(0.0); return; }
+          vec2 k = vec2(projectionMatrix[0][0], projectionMatrix[1][1]);
+          // 모서리를 화면 경계(±w)로 당긴다. 네 정점의 w가 같아 잘린 사각형도 정확히 화면 안의 부분과 같다.
+          vec2 clip = clamp(c.xy + uv * extent * k, -c.ww, c.ww);
+          vec2 off = (clip - c.xy) / k;
+          vUv = vec2(dot(toEllipse.xy, off), dot(toEllipse.zw, off));
           float breathe = 0.85 + 0.15 * sin(uTime * 0.25 + position.x * 0.3 + position.y * 0.2);
           vTint = vec4(tint.rgb, tint.a * breathe);
-          gl_Position = projectionMatrix * mv;
+          gl_Position = vec4(clip, c.z, c.w);
         }`,
       fragmentShader: `
         varying vec2 vUv; varying vec4 vTint;
