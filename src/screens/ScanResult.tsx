@@ -49,10 +49,10 @@ function BottleConfirm({ uri, box }: { uri: string; box: [number, number, number
   const bottom = box ? 100 - box[2] / 10 : 0, right = box ? 100 - box[3] / 10 : 0;
   return (
     <View style={{ marginTop: 12 }}>
-      <T style={{ fontSize: 8.5, letterSpacing: 8.5 * 0.16, textTransform: 'uppercase', color: ink(55), marginBottom: 6 }}>
+      <T style={{ fontSize: 11, letterSpacing: 1.2, textTransform: 'uppercase', color: ink(55), marginBottom: 6 }}>
         {box ? tr('Captured bottle · detected area', '촬영한 바틀 · 인식 영역') : tr('Captured bottle', '촬영한 바틀')}
       </T>
-      <View style={{ width: '100%', aspectRatio: ar, borderRadius: 2, overflow: 'hidden', backgroundColor: '#000', maxHeight: 260, alignSelf: 'center' }}>
+      <View style={{ width: '100%', aspectRatio: ar, borderRadius: 14, overflow: 'hidden', backgroundColor: '#000', maxHeight: 260, alignSelf: 'center' }}>
         <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityLabel={tr('Captured bottle', '촬영한 바틀')} />
         {box ? (
           <>
@@ -64,7 +64,7 @@ function BottleConfirm({ uri, box }: { uri: string; box: [number, number, number
           </>
         ) : null}
       </View>
-      <T style={{ fontSize: 10.5, color: ink(55), marginTop: 6, lineHeight: 15 }}>
+      <T style={{ fontSize: 12, color: C.muted, marginTop: 6, lineHeight: 15 }}>
         {box ? tr('Confirm the highlighted bottle, then pick a candidate below to register', '표시된 바틀을 확인한 뒤 아래 후보 중 하나를 골라 등록하세요') : tr('Your captured photo', '촬영한 사진')}
       </T>
     </View>
@@ -78,7 +78,7 @@ function CandRow({ c, onPick }: { c: Candidate; onPick: () => void }) {
   return (
     <View style={{ borderTopWidth: 1, borderTopColor: ink(7) }}>
       <Pressable
-        onPress={onPick}
+        accessibilityRole="button" onPress={onPick}
         style={({ pressed }) => [
           { flexDirection: 'row', alignItems: 'center', gap: 10, paddingTop: 10, paddingBottom: 4 },
           pressed && { opacity: 0.6 },
@@ -86,15 +86,15 @@ function CandRow({ c, onPick }: { c: Candidate; onPick: () => void }) {
       >
         <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: BU.cats[c.cat].color }} />
         <View style={{ flex: 1, minWidth: 0 }}>
-          <T sb style={{ fontSize: 13.5 }} numberOfLines={1}>{c.n}</T>
-          <T style={{ fontSize: 10.5, color: ink(55) }} numberOfLines={1}>{clKo + ' · ' + meta}</T>
+          <T sb style={{ fontSize: 16 }} numberOfLines={1}>{c.n}</T>
+          <T style={{ fontSize: 12, color: C.muted }} numberOfLines={1}>{clKo + ' · ' + meta}</T>
         </View>
         {tasted
           ? (<View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               <Tag kind="accent" style={{ paddingVertical: 2 }}>{tr('Tasted', '시음함')}</Tag>
               <T style={{ fontSize: 11, color: C.accent700 }}>{tr('View →', '보기 →')}</T>
             </View>)
-          : <T style={{ fontSize: 11, color: C.accent700 }}>{tr('This one →', '이거예요 →')}</T>}
+          : <T style={{ fontSize: 11, color: C.accent700 }}>{tr('Log →', '기록하기 →')}</T>}
       </Pressable>
       {/* 등록 전 향미 미리보기 (백엔드 좌표계 fit + 좌표 부착 시에만 flavor가 옴) */}
       {c.flavor ? <View style={{ paddingBottom: 10 }}><FlavorBars flavor={c.flavor} color={BU.cats[c.cat].color} /></View> : null}
@@ -123,6 +123,7 @@ export default function ScanResult() {
   // 라벨에서 아무것도 못 읽었으면(전부 빈 값) 읽은 라벨·신뢰도를 보여 주지 않는다
   const exRead = !!ex && !!(readLabel || exCat || exCountry || ex.abv != null);
   const has = r.candidates.length > 0;
+  const single = r.candidates.length === 1 ? r.candidates[0] : null;
   const isoKo = r.iso ? countryName(r.iso) : null;
 
   // 안내 문구 (후보 없음)
@@ -145,12 +146,13 @@ export default function ScanResult() {
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: 'rgba(4,6,12,0.78)', alignItems: 'center', justifyContent: 'center', padding: 22 }}>
-      <View style={{ width: '100%', maxWidth: 380, maxHeight: '82%', backgroundColor: C.bg, borderRadius: 2, ...shadow.lg }}>
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 20 }}>
+    <View style={{ flex: 1, backgroundColor: 'rgba(4,6,12,0.78)', alignItems: 'center', justifyContent: 'flex-end' }}>
+      <View style={{ width: '100%', maxWidth: 580, maxHeight: '88%', backgroundColor: C.sheet, borderTopLeftRadius: 26, borderTopRightRadius: 26, paddingBottom: 24, ...shadow.lg }}>
+        <View style={{ width: 38, height: 4, backgroundColor: C.neutral400, borderRadius: 4, alignSelf: 'center', marginTop: 12 }} />
+        <ScrollView automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 20 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <Tag kind={has ? 'accent' : 'neutral'}>{has ? tr('Identified', '인식됨') : tr('Check needed', '확인 필요')}</Tag>
-            {exRead && ex!.confidence > 0 && <T style={{ fontSize: 10.5, color: ink(55) }}>{tr('AI recognition v0.9 · ', 'AI 인식 v0.9 · ') + tr(Math.round(ex!.confidence * 100) + '% confidence', '신뢰도 ' + Math.round(ex!.confidence * 100) + '%')}</T>}
+            {exRead && ex!.confidence > 0 && <T style={{ fontSize: 12, color: C.muted }}>{tr('Label match · ', '라벨 인식 · ') + tr(Math.round(ex!.confidence * 100) + '% confidence', '신뢰도 ' + Math.round(ex!.confidence * 100) + '%')}</T>}
             <View style={{ flex: 1 }} />
             <Pressable onPress={closeScanResult} hitSlop={10}><T style={{ fontSize: 16, color: C.text }}>×</T></Pressable>
           </View>
@@ -160,8 +162,8 @@ export default function ScanResult() {
 
           {/* AI가 읽은 라벨 */}
           {exRead ? (
-            <View style={{ marginTop: 12, backgroundColor: C.card, borderWidth: 1, borderColor: C.neutral200, borderRadius: 2, padding: 12 }}>
-              <T style={{ fontSize: 8.5, letterSpacing: 8.5 * 0.16, textTransform: 'uppercase', color: ink(55) }}>{tr('Label read by AI', 'AI가 읽은 라벨')}</T>
+            <View style={{ marginTop: 12, backgroundColor: C.card, borderRadius: 14, padding: 12 }}>
+              <T style={{ fontSize: 11, letterSpacing: 1.2, textTransform: 'uppercase', color: ink(55) }}>{tr('Label read by AI', 'AI가 읽은 라벨')}</T>
               {!!readLabel && <T sb style={{ fontSize: 15, marginTop: 4 }}>{readLabel}</T>}
               <T style={{ fontSize: 11, color: ink(55), marginTop: 3 }}>
                 {[exCat, exCountry, ex!.abv != null ? ex!.abv + '% vol' : null].filter(Boolean).join(' · ')}
@@ -170,9 +172,19 @@ export default function ScanResult() {
           ) : null}
 
           {/* 후보 목록 */}
-          {has ? (
+          {single ? (
+            <View style={{ marginTop: 18, gap: 10 }}>
+              <T style={{ fontSize: 14, color: C.accent700 }}>{tr('Is this your bottle?', '이 바틀이 맞나요?')}</T>
+              <T sb style={{ fontSize: 23, lineHeight: 30 }}>{single.n}</T>
+              <T style={{ fontSize: 14, color: C.muted }}>
+                {[BU.cats[single.cat].ko, single.iso && countryName(single.iso), single.abv != null && single.abv + '%'].filter(Boolean).join(' · ')}
+              </T>
+              {single.flavor && <FlavorBars flavor={single.flavor} color={BU.cats[single.cat].color} />}
+              <Btn block label={isDrunk(single.id) ? tr('View in my universe', '내 우주에서 보기') : tr('Add to my universe', '내 우주에 기록하기')} onPress={() => pickCandidate(single)} />
+            </View>
+          ) : has ? (
             <View style={{ marginTop: 14 }}>
-              <T style={{ fontSize: 10.5, color: ink(55), marginBottom: 2 }}>{tr('Closest bottles — pick the right one to register', '가장 가까운 바틀 — 맞는 것을 골라 등록하세요')}</T>
+              <T style={{ fontSize: 18, color: C.text, marginBottom: 8 }}>{tr('Which bottle did you taste?', '어떤 바틀을 시음하셨나요?')}</T>
               {r.candidates.map((c) => (
                 <CandRow key={c.id} c={c} onPick={() => pickCandidate(c)} />
               ))}
@@ -183,7 +195,7 @@ export default function ScanResult() {
 
           {/* 이름으로 직접 찾기 — 국가 인식 여부와 무관하게 항상 사용 가능(백엔드 전역 조회) */}
           <View style={{ marginTop: 16 }}>
-            <T style={{ fontSize: 9.5, letterSpacing: 9.5 * 0.11, textTransform: 'uppercase', color: ink(55) }}>
+            <T style={{ fontSize: 12, letterSpacing: 1.1, textTransform: 'uppercase', color: ink(55) }}>
               {tr('Search by name', '이름으로 찾기') + (isoKo ? ` · ${isoKo}` : '')}
             </T>
             <TextInput
@@ -194,9 +206,9 @@ export default function ScanResult() {
               autoCorrect={false}
               underlineColorAndroid="transparent"
               style={{
-                marginTop: 8, fontFamily: font.regular, fontSize: 13, color: C.text,
-                paddingVertical: 8, paddingHorizontal: 10, borderWidth: 1, borderColor: C.neutral300,
-                borderRadius: 2, backgroundColor: C.card,
+                marginTop: 8, fontFamily: font.regular, minHeight: 52, fontSize: 15, color: C.text,
+                paddingVertical: 8, paddingHorizontal: 10,
+                borderRadius: 14, backgroundColor: C.card,
               }}
             />
           </View>
@@ -204,7 +216,7 @@ export default function ScanResult() {
           {/* 목록에 없을 때 폴백 — 웹 검색 / 직접 등록. 이름을 하나도 못 읽었으면 빈 바틀이 생기므로 숨긴다 */}
           {readLabel ? (
             <View style={{ marginTop: 14 }}>
-              <T style={{ fontSize: 9.5, letterSpacing: 9.5 * 0.11, textTransform: 'uppercase', color: ink(55), marginBottom: 8 }}>
+              <T style={{ fontSize: 12, letterSpacing: 1.1, textTransform: 'uppercase', color: ink(55), marginBottom: 8 }}>
                 {tr('Not in the list?', '목록에 없나요?')}
               </T>
               <View style={{ flexDirection: 'row', gap: 8 }}>

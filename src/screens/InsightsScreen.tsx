@@ -1,3 +1,4 @@
+import { Cosmos } from '../components/Cosmos';
 // InsightsScreen — 관리자·분석가 인사이트 콘솔 (인앱, 로컬 이벤트 집계).
 // 요구명세 A1(커버리지)·A3(믹스)·A4(퍼널)·A5(경로/신뢰도)의 MVP 슬라이스.
 // 집계 뷰만 표시(개인 식별 없음) — 실 백엔드 집계·k-익명·RBAC는 Phase 2.
@@ -123,6 +124,7 @@ export default function InsightsScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
+      <Cosmos />
       <CloseBar onPress={() => set({ page: null })} />
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingTop: 0, paddingHorizontal: 22, paddingBottom: 48 }} showsVerticalScrollIndicator={false}>
         <Overline>{tr('Bottle Universe · Admin console', 'Bottle Universe · 관리자 콘솔')}</Overline>
@@ -132,7 +134,7 @@ export default function InsightsScreen() {
         </T>
 
         {empty && (
-          <View style={{ marginTop: 20, borderWidth: 1, borderColor: C.neutral200, borderRadius: radius, padding: 16, backgroundColor: C.card }}>
+          <View style={{ marginTop: 20, borderRadius: radius, padding: 16, backgroundColor: C.card }}>
             <T sb style={{ fontSize: 13 }}>{tr('No events to aggregate yet', '아직 집계할 이벤트가 없어요')}</T>
             <T style={{ fontSize: 11, color: ink(55), marginTop: 6, lineHeight: 17 }}>
               {tr('Scanning, registering, and viewing details build up events. Generate sample events to preview the console.', '스캔·등록·상세 보기를 하면 이벤트가 쌓여요. 샘플 이벤트를 만들어 콘솔을 미리 볼 수 있어요.')}

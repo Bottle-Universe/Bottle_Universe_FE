@@ -1,15 +1,17 @@
-// Broadsheet 공용 UI 프리미티브 — 전 화면 공통 (세리프 타이포·신문 룰·태그·버튼)
+// Night Atlas — shared controls
 import React from 'react';
-import { Pressable, StyleProp, StyleSheet, Text, TextInput, TextInputProps, TextProps, TextStyle, View, ViewStyle } from 'react-native';
-import { C, font, ink, radius } from '../theme/tokens';
+import { Animated, Pressable, StyleProp, StyleSheet, Text, TextInput, TextInputProps, TextProps, TextStyle, View, ViewStyle } from 'react-native';
+import { C, font, ink, radius, type as typography } from '../theme/tokens';
 import { tr } from '../i18n';
+import { ease, motionReduced, useCountUp } from './Motion';
 
-// 세리프 텍스트 — sb: 600, it: 이탤릭. 모든 텍스트는 T로 렌더 (sans-serif 금지)
+
 export function T({ sb, it, style, ...rest }: TextProps & { sb?: boolean; it?: boolean }) {
+  const korean = typeof rest.children === 'string' && /[가-힣]/.test(rest.children);
   return (
     <Text
       {...rest}
-      style={[{ fontFamily: it ? font.italic : sb ? font.semibold : font.regular, color: C.text }, style]}
+      style={[{ fontFamily: korean ? (sb ? 'PretendardSemiBold' : 'PretendardRegular') : it ? font.italic : sb ? font.semibold : font.regular, color: C.text }, style]}
     />
   );
 }
@@ -17,37 +19,32 @@ export function T({ sb, it, style, ...rest }: TextProps & { sb?: boolean; it?: b
 // 오버라인 — BOTTLE UNIVERSE 9.5px .14em uppercase
 export function Overline({ children, color, style }: { children: string; color?: string; style?: StyleProp<TextStyle> }) {
   return (
-    <T sb style={[{ fontSize: 10, letterSpacing: 2.2, lineHeight: 14, textTransform: 'uppercase', color: color || ink(50) }, style]}>
-      {children}
+    <T sb style={[{ ...typography.overline, textTransform: 'uppercase', color: color || C.muted }, style]}>
+      {children === 'Bottle Universe' ? '✦  Bottle Universe' : children}
     </T>
   );
 }
 
-// 신문 룰 페어 — 굵은 선(2.5) + 가는 선(1) + 좌우 캡션 행
-export function NewsRule({ left, right, thick = 2.5 }: { left: string; right?: string; thick?: number }) {
+export function NewsRule({ left, right, thick = 1 }: { left: string; right?: string; thick?: number }) {
   return (
-    <View>
-      <View style={{ borderTopWidth: thick, borderTopColor: C.text }} />
-      <View style={{ borderTopWidth: 1, borderTopColor: C.text, marginTop: 2, paddingTop: 8, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' }}>
-        <T sb style={{ fontSize: 10, letterSpacing: 10 * 0.13, textTransform: 'uppercase' }}>{left}</T>
-        {right != null && <T style={{ fontSize: 10, color: ink(55) }}>{right}</T>}
-      </View>
+    <View style={{ paddingTop: 8, flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+      <T sb style={{ flex: 1, ...typography.body }}>{left}</T>
+      {right != null && <T style={{ ...typography.caption, color: C.muted }}>{right}</T>}
     </View>
   );
 }
 
-// 라벨 + 세리프 TextInput 필드 — 로그인/회원가입/계정 폼 공용
 export function Field({ label, ...rest }: { label: string } & TextInputProps) {
   return (
     <View>
-      <T sb style={{ fontSize: 10.5, color: ink(70), marginBottom: 5 }}>{label}</T>
+      <T sb style={{ fontSize: 12, color: ink(70), marginBottom: 5 }}>{label}</T>
       <TextInput
         {...rest}
         placeholderTextColor={ink(45)}
         style={{
-          fontFamily: font.regular, fontSize: 13, color: C.text,
-          borderWidth: 1, borderColor: C.neutral300, borderRadius: radius,
-          paddingVertical: 9, paddingHorizontal: 10, backgroundColor: C.bg,
+          fontFamily: font.regular, fontSize: 16, minHeight: 52, color: C.text,
+          borderRadius: 16,
+          paddingVertical: 9, paddingHorizontal: 16, backgroundColor: C.elevated,
         }}
       />
     </View>
@@ -68,7 +65,7 @@ export function OrDivider() {
 // 폼 안내문 — tone='error'(로즈) | 'info'(그린, 성공/안내)
 export function FormNotice({ tone, children }: { tone: 'error' | 'info'; children: React.ReactNode }) {
   return (
-    <T style={{ fontSize: 10.5, lineHeight: 15.5, color: tone === 'error' ? C.accent2_700 : C.green }}>
+    <T style={{ fontSize: 12, lineHeight: 15.5, color: tone === 'error' ? C.accent2_700 : C.green }}>
       {children}
     </T>
   );
@@ -79,8 +76,8 @@ export function Tag({ kind = 'accent', children, style }: { kind?: 'accent' | 'a
   const bg = kind === 'accent' ? C.accent100 : kind === 'accent2' ? C.accent2_100 : C.neutral200;
   const fg = kind === 'accent' ? C.accent800 : kind === 'accent2' ? C.accent2_800 : C.text;
   return (
-    <View style={[{ backgroundColor: bg, borderRadius: 2, paddingHorizontal: 7, paddingVertical: 2.5, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 5 }, style]}>
-      <T sb style={{ fontSize: 10.5, letterSpacing: 0.3, color: fg }}>{children}</T>
+    <View style={[{ backgroundColor: bg, borderRadius: 20, paddingHorizontal: 10, paddingVertical: 5, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 5 }, style]}>
+      <T sb style={{ fontSize: 12, letterSpacing: 0.3, color: fg }}>{children}</T>
     </View>
   );
 }
@@ -99,57 +96,61 @@ export function Btn({
 }) {
   const base: ViewStyle =
     kind === 'primary'
-      ? { backgroundColor: C.accent, borderRadius: radius, paddingVertical: 10, paddingHorizontal: 18 }
+      ? { backgroundColor: C.accent, borderRadius: 28, paddingVertical: 10, paddingHorizontal: 18 }
       : kind === 'secondary'
-        ? { backgroundColor: 'transparent', borderWidth: 1, borderColor: 'rgba(238,240,250,0.16)', borderRadius: radius, paddingVertical: 9, paddingHorizontal: 18 }
+        ? { backgroundColor: C.elevated, borderRadius: 28, paddingVertical: 9, paddingHorizontal: 18 }
         : { backgroundColor: 'transparent', borderRadius: radius, paddingVertical: 7, paddingHorizontal: 8 };
-  const fg = kind === 'primary' ? C.bg : kind === 'secondary' ? C.text : C.accent700;
+  const fg = kind === 'primary' ? C.bg : C.text;
   return (
     <Pressable
+      accessibilityRole="button" disabled={disabled}
       onPress={disabled ? undefined : onPress}
       style={({ pressed }) => [
         base,
-        { alignItems: 'center', justifyContent: 'center' },
+        { minHeight: block && kind !== 'ghost' ? 52 : 44, alignItems: 'center', justifyContent: 'center' },
         block && { alignSelf: 'stretch' },
         disabled && { opacity: 0.45 },
-        pressed && !disabled && { transform: [{ scale: 0.96 }] },
+        pressed && !disabled && { transform: [{ scale: 0.97 }] },
         style,
       ]}
     >
-      <T sb style={[{ fontSize: 13, color: fg }, textStyle]}>{label}</T>
+      <T sb style={[{ fontSize: block ? 16 : 14, textAlign: 'center', color: fg }, textStyle]}>{label}</T>
     </Pressable>
   );
 }
 
 // 서브 화면(상세·추천·리포트·인사이트) 상단 "← Close" 바 — 스크롤 영역 밖에 두어 맨 위에 고정.
 // 배경을 칠해 아래로 스크롤되는 내용이 바 뒤로 가려지게 한다. 아래 ScrollView 는 paddingTop 0 으로 붙인다.
-export function CloseBar({ onPress }: { onPress: () => void }) {
+export function CloseBar({ onPress, transparent = false }: { onPress: () => void; transparent?: boolean }) {
   return (
-    <View style={{ paddingTop: 58, paddingHorizontal: 22, paddingBottom: 4, backgroundColor: C.bg, zIndex: 2 }}>
+    <View style={{ paddingTop: 58, paddingHorizontal: 22, paddingBottom: 4, backgroundColor: transparent ? 'transparent' : C.bg, zIndex: 2 }}>
       <Btn kind="ghost" label={tr('← Close', '← 닫기')} onPress={onPress} style={{ alignSelf: 'flex-start', marginLeft: -5 }} />
     </View>
   );
 }
 
-// CMYK 판 어긋남 숫자 — 시안/마젠타/옐로 복제 레이어 1px 오프셋 + 잉크 본판
-export function CmykNumber({ value, size = 26 }: { value: string | number; size?: number }) {
-  const s: TextStyle = { fontFamily: font.semibold, fontSize: size, lineHeight: size * 1.15 };
-  const v = String(value);
-  return (
-    <View>
-      <Text style={[s, { color: '#7dd8e8', position: 'absolute', left: -1, top: 0.5, opacity: 0.7 }]}>{v}</Text>
-      <Text style={[s, { color: '#e57fae', position: 'absolute', left: 1, top: -0.5, opacity: 0.7 }]}>{v}</Text>
-      <Text style={[s, { color: '#f0c96a', position: 'absolute', left: 0.5, top: 1, opacity: 0.7 }]}>{v}</Text>
-      <Text style={[s, { color: C.text }]}>{v}</Text>
-    </View>
-  );
+export function StatNumber({ value, size = 26 }: { value: string | number; size?: number }) {
+  return typeof value === 'number' ? <CountUp value={value} size={size} /> : <T sb style={{ fontSize: size, color: C.accent700 }}>{value}</T>;
+}
+
+function CountUp({ value, size }: { value: number; size: number }) {
+  const n = useCountUp(value);
+  return <T sb style={{ fontSize: size, color: C.accent700, fontVariant: ['tabular-nums'] }}>{n}</T>;
 }
 
 // 진행바 — 4~5px, 기본 시안
 export function ProgressBar({ pct, color = C.accent, height = 4, style }: { pct: number; color?: string; height?: number; style?: StyleProp<ViewStyle> }) {
+  const target = Math.max(0, Math.min(100, pct)) / 100;
+  const v = React.useRef(new Animated.Value(0)).current;
+  React.useEffect(() => {
+    // 처음 보일 때와 값이 바뀔 때 왼쪽에서부터 차오른다.
+    const a = Animated.timing(v, { toValue: target, duration: motionReduced() ? 0 : 850, delay: 140, easing: ease.out, useNativeDriver: true });
+    a.start();
+    return () => a.stop();
+  }, [v, target]);
   return (
-    <View style={[{ height, backgroundColor: C.neutral200, borderRadius: 1, overflow: 'hidden' }, style]}>
-      <View style={{ height: '100%', width: `${Math.max(0, Math.min(100, pct))}%`, backgroundColor: color }} />
+    <View style={[{ height, backgroundColor: C.neutral200, borderRadius: height / 2, overflow: 'hidden' }, style]}>
+      <Animated.View style={{ height: '100%', width: '100%', borderRadius: height / 2, backgroundColor: color, transformOrigin: 'left', transform: [{ scaleX: v }] }} />
     </View>
   );
 }
@@ -158,8 +159,8 @@ export function ProgressBar({ pct, color = C.accent, height = 4, style }: { pct:
 export function TableRow({ k, v, last }: { k: string; v: React.ReactNode; last?: boolean }) {
   return (
     <View style={[styles.tableRow, last && { borderBottomWidth: 0 }]}>
-      <T style={{ fontSize: 12.5, color: ink(55) }}>{k}</T>
-      {typeof v === 'string' ? <T sb style={{ fontSize: 12.5, textAlign: 'right', flexShrink: 1 }}>{v}</T> : v}
+      <T style={{ fontSize: 14, color: ink(55) }}>{k}</T>
+      {typeof v === 'string' ? <T sb style={{ fontSize: 14, textAlign: 'right', flexShrink: 1 }}>{v}</T> : v}
     </View>
   );
 }
@@ -170,5 +171,29 @@ const styles = StyleSheet.create({
     paddingVertical: 9, borderBottomWidth: 1, borderBottomColor: ink(8),
   },
 });
+
+// 유리 카드 — 테두리 없이 반투명 면으로만 구분한다.
+export function Card({ children, style, pad = 0 }: { children: React.ReactNode; style?: StyleProp<ViewStyle>; pad?: number }) {
+  return <View style={[{ backgroundColor: C.card, borderRadius: radius, padding: pad, overflow: 'hidden' }, style]}>{children}</View>;
+}
+
+// 섹션 머리 — 왼쪽 제목, 오른쪽 보조 문구 또는 링크.
+export function SectionHeader({ title, right, onRight, style }: { title: string; right?: string; onRight?: () => void; style?: StyleProp<ViewStyle> }) {
+  return (
+    <View style={[{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 10, marginTop: 34, marginBottom: 12, paddingHorizontal: 2 }, style]}>
+      <T sb style={{ fontSize: 18, letterSpacing: -0.3 }}>{title}</T>
+      {right != null && (onRight ? (
+        <Pressable onPress={onRight} hitSlop={10} accessibilityRole="button">
+          {({ pressed }) => <T sb style={{ fontSize: 13, color: pressed ? C.text : C.accent700, opacity: pressed ? 0.7 : 1 }}>{right}</T>}
+        </Pressable>
+      ) : <T style={{ fontSize: 12.5, color: C.muted }}>{right}</T>)}
+    </View>
+  );
+}
+
+// 카드 안 구분선 — 왼쪽 여백을 두어 iOS 그룹 목록처럼 보이게 한다.
+export function Divider({ inset = 16 }: { inset?: number }) {
+  return <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: ink(14), marginLeft: inset }} />;
+}
 
 export const hairline = { borderBottomWidth: 1, borderBottomColor: ink(8) } as const;

@@ -5,7 +5,8 @@ import { Pressable, View } from 'react-native';
 import { BU } from '../data/bottles';
 import { useBU } from '../state/store';
 import { C, ink } from '../theme/tokens';
-import { Btn, FormNotice, NewsRule, T } from '../components/ui';
+import { Btn, Card, Divider, FormNotice, SectionHeader, T } from '../components/ui';
+import { ChevronIcon } from '../components/Icons';
 import { CollectionItem, CollectionSummary, canSync, collectionErrorMessage, getSummary, listProducts } from '../collection/api';
 import { serverToDogam } from '../collection/records';
 import { bus } from '../lib/events';
@@ -49,19 +50,19 @@ function SavedRow({ it, onPress }: { it: CollectionItem; onPress: () => void }) 
   const country = it.product.country && (getLang() === 'ko' || !/[가-힣]/.test(it.product.country)) ? it.product.country : '';
   const meta = [BU.cats[cat].ko, country, it.product.abv ? it.product.abv + '%' : ''].filter(Boolean).join(' · ');
   return (
-    <Pressable
-      onPress={onPress}
-      style={({ pressed }) => [
-        { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: ink(8) },
-        pressed && { opacity: 0.6 },
-      ]}
-    >
-      <T style={{ fontSize: 12, color: C.accent700 }}>★</T>
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <T sb style={{ fontSize: 13 }} numberOfLines={1}>{local?.ko || it.product.name}</T>
-        <T style={{ fontSize: 10.5, color: ink(55) }} numberOfLines={1}>{meta}</T>
-      </View>
-      <T style={{ fontSize: 11, color: C.accent700 }}>{tr('View →', '보기 →')}</T>
+    <Pressable onPress={onPress} accessibilityRole="button">
+      {({ pressed }) => (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 13, paddingVertical: 13, paddingHorizontal: 16, backgroundColor: pressed ? ink(6) : 'transparent' }}>
+          <View style={{ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: C.accent100 }}>
+            <T style={{ fontSize: 13, color: C.accent700 }}>★</T>
+          </View>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <T sb style={{ fontSize: 15 }} numberOfLines={1}>{local?.ko || it.product.name}</T>
+            <T style={{ fontSize: 12, color: C.muted, marginTop: 2 }} numberOfLines={1}>{meta}</T>
+          </View>
+          <ChevronIcon size={13} color={ink(45)} />
+        </View>
+      )}
     </Pressable>
   );
 }
@@ -97,10 +98,17 @@ export function SavedBottles() {
   if (!signedIn) return null;
   return (
     <>
-      <View style={{ marginTop: 30 }}>
-        <NewsRule left={tr('Saved bottles', '관심 바틀')} right={loaded && items.length ? String(items.length) + (cursor ? '+' : '') : undefined} />
-      </View>
-      {items.map((it) => <SavedRow key={it.product.id} it={it} onPress={() => openProduct(it.product)} />)}
+      <SectionHeader title={tr('Saved bottles', '관심 바틀')} right={loaded && items.length ? String(items.length) + (cursor ? '+' : '') : undefined} />
+      {items.length > 0 && (
+        <Card>
+          {items.map((it, i) => (
+            <View key={it.product.id}>
+              {i > 0 && <Divider inset={61} />}
+              <SavedRow it={it} onPress={() => openProduct(it.product)} />
+            </View>
+          ))}
+        </Card>
+      )}
       {loaded && !items.length && !error && (
         <T style={{ fontSize: 11.5, color: ink(55), marginTop: 8 }}>{tr('Nothing saved yet — tap ☆ Save on a bottle to keep it here', '아직 저장한 바틀이 없어요 — 바틀에서 ☆ 저장을 누르면 여기에 모여요')}</T>
       )}
