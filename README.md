@@ -24,7 +24,7 @@ Expo(React Native) 기반이며 iOS·Android·웹에서 동작합니다.
 
 ## 🛠 기술 스택
 
-- **Expo SDK 57** / React Native 0.86 / TypeScript (strict)
+- **Expo SDK 58** / React Native 0.88 / TypeScript (strict)
 - **3D**: `expo-gl` + `expo-three` + `three@0.166` — 소프트웨어 래스터라이저로 DOM 캔버스 없이 지도 텍스처 생성, point-in-polygon 국가 픽킹
 - **카메라**: `expo-camera` · **이미지**: `expo-image-picker`
 - **AI 인식**: 백엔드 **Claude Vision** (구조화 라벨 추출)
