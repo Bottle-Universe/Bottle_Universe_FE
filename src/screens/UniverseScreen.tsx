@@ -1,25 +1,33 @@
+import { useAtlasInsets } from '../theme/useAtlasInsets';
 // 향미 우주 / 원산지 지구본 — 3D(UniverseView) 위 오버레이 UI 전부
 // 레퍼런스: dc.html data-screen-label="향미 우주" (62–190행) + renderVals() 우주 관련 값
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
+  AccessibilityInfo,
   Animated,
   Easing,
   Pressable,
   ScrollView,
   StyleProp,
+  StyleSheet,
   TextInput,
   View,
   ViewStyle,
 } from 'react-native';
+import BirthLight from '../components/BirthLight';
+import { Cosmos } from '../components/Cosmos';
 import Slider from '@react-native-community/slider';
+import { birthDuration } from '../three/starBirth';
+import { skyFilters } from '../three/skyFilters';
 import UniverseView from '../three/UniverseView';
 import { BU, Bottle, Cat } from '../data/bottles';
 import { atlasIndex } from '../data/atlas';
 import { isFavorite } from '../collection/favorites';
 import { bus } from '../lib/events';
 import { isDrunk, useBU } from '../state/store';
+import { openAuthPatch } from '../state/authNav';
 import { C, GINK, NEON, font, ink, paper, shadow } from '../theme/tokens';
-import { Btn, Overline, ProgressBar, T } from '../components/ui';
+import { Btn, Overline, T } from '../components/ui';
 import { FilterIcon, GlobeFabIcon, SearchIcon, StarFabIcon } from '../components/Icons';
 import DogamSheet from './DogamSheet';
 import { useMyReview } from '../reviews/useMyReview';
@@ -65,38 +73,35 @@ function Rise({
 // × 텍스트 닫기 버튼
 function XBtn({ onPress, size = 16 }: { onPress: () => void; size?: number }) {
   return (
-    <Pressable onPress={onPress} hitSlop={10} style={{ paddingHorizontal: 2 }}>
+    <Pressable accessibilityRole="button" accessibilityLabel={tr("Close", "닫기")} onPress={onPress} hitSlop={6} style={{ width: 32, height: 32, alignItems: "center", justifyContent: "center" }}>
       <T style={{ fontSize: size, color: C.text, lineHeight: size + 4 }}>×</T>
     </Pressable>
   );
 }
 
 // 카테고리 칩 — C 사케 / M 와인 / Y 맥주 / K 위스키
-function CatChip({ c, dark, on, onPress }: { c: Cat; dark: boolean; on: boolean; onPress: () => void }) {
+function CatChip({ c, on, onPress }: { c: Cat; on: boolean; onPress: () => void }) {
   return (
     <Pressable
       onPress={onPress}
+      accessibilityLabel={BU.cats[c].ko} hitSlop={{ top: 5, bottom: 5 }} accessibilityRole="checkbox" accessibilityState={{ checked: on }}
       style={({ pressed }) => [
         {
           flexDirection: 'row',
           alignItems: 'center',
           gap: 6,
-          paddingVertical: 4,
+          paddingVertical: 8,
           paddingHorizontal: 10,
-          borderRadius: 2,
-          borderWidth: 1,
-          // 우주 = 다크 칩 / 지구본 = 라이트 지도에 맞춘 종이 칩 (모드 전환 시 함께 바뀜)
-          borderColor: dark ? ink(30) : 'rgba(28,33,54,0.20)',
-          backgroundColor: on ? (dark ? ink(12) : '#ffffff') : 'transparent',
-          opacity: on ? 1 : 0.4,
+          borderRadius: 18,
+          backgroundColor: on ? ink(12) : 'transparent',
+          opacity: on ? 1 : 0.7,
         },
         pressed && { transform: [{ scale: 0.96 }] },
       ]}
     >
-      {/* 우주: 네온 점 + 밝은 글자 / 지구본: 진한 잉크 점 + 진한 글자 (라이트 지도 위 대비) */}
-      <View style={{ width: 9, height: 9, borderRadius: 1, backgroundColor: dark ? NEON[c] : GINK[c] }} />
-      <T style={{ fontSize: 11, color: dark ? C.text : '#1c2136' }}>
-        {BU.cats[c].plate + ' ' + BU.cats[c].ko}
+      <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: on ? NEON[c] : 'transparent', borderWidth: on ? 0 : 1, borderColor: C.muted }} />
+      <T style={{ fontSize: 12, color: C.text }}>
+        {BU.cats[c].ko}
       </T>
     </Pressable>
   );
@@ -104,20 +109,23 @@ function CatChip({ c, dark, on, onPress }: { c: Cat; dark: boolean; on: boolean;
 
 // 34px 원형 아이콘 버튼 (uIconStyle)
 function UIconBtn({
-  dark,
   onPress,
   badge,
+  selected,
+  label,
   children,
 }: {
-  dark: boolean;
   onPress: () => void;
   badge?: boolean;
+  selected?: boolean;
+  label: string;
   children: React.ReactNode;
 }) {
   return (
     <Pressable
       onPress={onPress}
-      hitSlop={6}
+      accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected }}
+      hitSlop={5}
       style={({ pressed }) => [
         {
           width: 34,
@@ -125,11 +133,9 @@ function UIconBtn({
           borderRadius: 17,
           alignItems: 'center',
           justifyContent: 'center',
-          borderWidth: 1,
-          // 우주 = 다크(인디고 칩과 통일) / 지구본 = 라이트 지도에 맞춘 종이색 — 모드 전환 시 함께 바뀜
-          borderColor: dark ? ink(20) : 'rgba(28,33,54,0.20)',
-          backgroundColor: dark ? 'rgba(23,27,48,0.85)' : 'rgba(243,242,242,0.92)',
+          backgroundColor: C.elevated,
         },
+        selected && { backgroundColor: C.accent100 },
         pressed && { transform: [{ scale: 0.92 }] },
       ]}
     >
@@ -145,7 +151,7 @@ function UIconBtn({
             borderRadius: 4.5,
             backgroundColor: C.accent2,
             borderWidth: 1.5,
-            borderColor: dark ? C.bg : '#f3f2f2',
+            borderColor: C.bg,
           }}
         />
       )}
@@ -157,20 +163,19 @@ function UIconBtn({
 function ClChip({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
   return (
     <Pressable
+      accessibilityRole="checkbox" accessibilityState={{ checked: on }}
       onPress={onPress}
       style={({ pressed }) => [
         {
-          paddingVertical: 4,
+          paddingVertical: 9,
           paddingHorizontal: 10,
-          borderRadius: 2,
-          borderWidth: 1,
-          borderColor: on ? 'transparent' : C.neutral200,
+          borderRadius: 14,
           backgroundColor: on ? C.accent100 : 'transparent',
         },
         pressed && { transform: [{ scale: 0.96 }] },
       ]}
     >
-      <T style={{ fontSize: 11, color: on ? C.accent800 : C.text }}>{label}</T>
+      <T style={{ fontSize: 12, color: on ? C.accent800 : C.text }}>{label}</T>
     </Pressable>
   );
 }
@@ -180,7 +185,7 @@ function ClChip({ label, on, onPress }: { label: string; on: boolean; onPress: (
 const selReviewUnavailable = (r: MyReviewState) => r.error instanceof ReviewError && r.error.code === 'product_unavailable';
 function SelReviewButton({ review, onIntent, onSignIn }: { review: MyReviewState; onIntent: (i: 'add' | 'view') => void; onSignIn: () => void }) {
   const style = { paddingVertical: 7, paddingHorizontal: 14 };
-  if (!review.signedIn) return <Btn kind="ghost" label={tr('Sign in to review', '로그인하고 리뷰 쓰기')} textStyle={{ fontSize: 12 }} onPress={onSignIn} />;
+  if (!review.signedIn) return <Btn kind="ghost" label={tr('Sign in to review', '로그인하고 리뷰 쓰기')} textStyle={{ fontSize: 14 }} onPress={onSignIn} />;
   if (review.loading && !review.review) return null;
   if (selReviewUnavailable(review)) return null;
   if (review.review) return <Btn kind="secondary" label={tr('My review', '내 리뷰')} textStyle={{ fontSize: 12.5 }} style={style} onPress={() => onIntent('view')} />;
@@ -199,71 +204,147 @@ function SelReviewStatus({ review }: { review: MyReviewState }) {
       : s === 'no_flavor' ? tr('Written review · no flavor notes found', '글 리뷰 · 향미 표현을 찾지 못함')
         : s === 'failed' ? tr('Written review · analysis failed', '글 리뷰 · 분석 실패')
           : tr('Written review · analyzing flavor…', '글 리뷰 · 향미 분석 중…');
-  return <T style={{ fontSize: 10.5, color: ink(55), marginTop: 8 }}>{detail}</T>;
+  return <T style={{ fontSize: 12, color: C.muted, marginTop: 8 }}>{detail}</T>;
+}
+
+// ── 검색 패널 ──────────────────────────────────────────────
+// 입력값은 패널 안에서만 관리한다 — 글자마다 앱 전체 상태를 바꾸면 3D 화면까지 다시 그려져 타이핑이 끊긴다.
+// 키보드는 패널이 자리 잡은 뒤에 올린다 — 등장 애니메이션과 키보드 애니메이션이 겹치면 버벅여 보인다.
+function SearchPanel({ top, dark, pinSw, onClose, onPick }: {
+  top: number; dark: boolean; pinSw: (b: Bottle) => string; onClose: () => void; onPick: (b: Bottle) => void;
+}) {
+  const [q, setQ] = useState('');
+  const input = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const v = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(v, { toValue: 1, duration: 200, easing: Easing.out(Easing.cubic), useNativeDriver: true })
+      .start(() => input.current?.focus());
+  }, [v]);
+  const qt = q.trim().toLowerCase();
+  const results = useMemo(() => (qt ? BU.search(qt, 8) : []), [qt]);
+  // 빈 검색창에는 최근 시음한 바틀을 바로 고를 수 있게 보여 준다.
+  const recent = useMemo(() => BU.tastedList().slice().sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 5)
+    .map((r) => BU.resolve(r.id)).filter((b): b is Bottle => !!b), []);
+  const rows = qt ? results : recent;
+  return (
+    <View style={[StyleSheet.absoluteFill, { zIndex: 4 }]}>
+      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(4,5,12,0.82)', opacity: v }]}>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('Dismiss search', '검색 닫기')} onPress={onClose} style={{ flex: 1 }} />
+      </Animated.View>
+      <Animated.View style={{ position: 'absolute', top, left: 16, right: 16, maxHeight: '70%', opacity: v,
+        transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [-12, 0] }) }] }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+          <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 9, height: 48, borderRadius: 24, paddingHorizontal: 16, backgroundColor: C.sheet }}>
+            <SearchIcon size={17} color={C.muted} />
+            <TextInput
+              ref={input}
+              value={q}
+              onChangeText={setQ}
+              accessibilityLabel={tr('Search bottles', '바틀 검색')}
+              placeholder={tr('Bottle name or tasting note', '바틀 이름이나 향미 노트')}
+              placeholderTextColor={C.neutral400}
+              returnKeyType="search"
+              onSubmitEditing={() => { if (results[0]) onPick(results[0]); }}
+              clearButtonMode="while-editing"
+              autoCorrect={false}
+              underlineColorAndroid="transparent"
+              style={{ flex: 1, minWidth: 0, fontFamily: font.regular, fontSize: 16, color: C.text, paddingVertical: 0 }}
+            />
+          </View>
+          <Pressable accessibilityRole="button" onPress={onClose} hitSlop={10}>
+            <T sb style={{ fontSize: 15 }}>{tr('Cancel', '취소')}</T>
+          </Pressable>
+        </View>
+        {(rows.length > 0 || !!qt) && (
+          <View style={{ marginTop: 10, flexShrink: 1, backgroundColor: C.sheet, borderRadius: 22, overflow: 'hidden' }}>
+            {!qt && <Overline color={C.muted} style={{ paddingHorizontal: 18, paddingTop: 14, paddingBottom: 4 }}>{tr('Recently tasted', '최근 시음')}</Overline>}
+            <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ paddingVertical: 6 }}
+              keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets>
+              {rows.map((b, i) => (
+                <Pressable
+                  key={b.id} accessibilityRole="button" onPress={() => onPick(b)}
+                  style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11, paddingHorizontal: 18,
+                    borderTopWidth: i ? StyleSheet.hairlineWidth : 0, borderTopColor: ink(10), backgroundColor: pressed ? ink(5) : 'transparent' })}
+                >
+                  <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: pinSw(b), shadowColor: pinSw(b), shadowOpacity: 0.9, shadowRadius: 5, shadowOffset: { width: 0, height: 0 } }} />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <T sb numberOfLines={1} style={{ fontSize: 15 }}>{!dark && !isDrunk(b.id) ? tr('??? — untasted', '??? — 미시음') : b.ko}</T>
+                    {!!b.subKo && <T numberOfLines={1} style={{ fontSize: 12.5, color: C.muted, marginTop: 2 }}>{b.subKo}</T>}
+                  </View>
+                  <T style={{ fontSize: 18, color: ink(35) }}>›</T>
+                </Pressable>
+              ))}
+              {!!qt && !results.length && (
+                <T style={{ fontSize: 13, color: C.muted, paddingVertical: 14, paddingHorizontal: 18 }}>{tr('No matching bottles', '맞는 바틀이 없어요')}</T>
+              )}
+            </ScrollView>
+          </View>
+        )}
+        {!qt && !rows.length && (
+          <T style={{ fontSize: 13, color: C.muted, marginTop: 16, textAlign: 'center' }}>{tr('Try a bottle name or a tasting note.', '바틀 이름이나 향미 노트를 입력해 보세요.')}</T>
+        )}
+      </Animated.View>
+    </View>
+  );
 }
 
 // ── 메인 화면 ──────────────────────────────────────────────
 
 export default function UniverseScreen() {
-  const { st, set, mode, dark } = useBU();
-  const [showCatLines, setShowCatLines] = useState(false);
-
-  // 우상단 필터 버튼 등장/합체 애니메이션 — 1=우주(검색+필터 2개), 0=지구본(검색 1개).
-  // space→globe: 필터가 고정된 검색 버튼으로 슬라이드·축소되며 합쳐짐 / globe→space: 검색 버튼에서 분리돼 나옴.
-  const filterAnim = useRef(new Animated.Value(dark ? 1 : 0)).current;
+  const insets = useAtlasInsets();
+  const { st, set, mode, dark, registerTasting } = useBU();
+  const birth = st.birth;
+  const presenting = !!birth && st.tab === 'universe' && dark && st.sel === birth.id &&
+    !st.page && !st.introOn && !st.scanResultOn && !st.emailVerify && !st.searchOn && !st.filterOn;
+  const [motion, setMotion] = useState(false);
   useEffect(() => {
-    Animated.timing(filterAnim, {
-      toValue: dark ? 1 : 0,
-      duration: 240,
-      easing: Easing.bezier(0.25, 0.1, 0.25, 1),
-      useNativeDriver: true,
-    }).start();
-  }, [dark, filterAnim]);
+    let live = true;
+    AccessibilityInfo.isReduceMotionEnabled().then(reduce => { if (live) setMotion(!reduce); });
+    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', reduce => setMotion(!reduce));
+    return () => { live = false; sub.remove(); };
+  }, []);
+  useEffect(() => {
+    if (!birth) return;
+    const clear = () => set(s => s.birth === birth ? { birth: null } : {});
+    if (!presenting) { clear(); return; }
+    // Allow the GL engine to finish. Keep a fallback if GL is unavailable.
+    const timer = setTimeout(clear, motion ? 3600 : birthDuration(birth.first));
+    return () => clearTimeout(timer);
+  }, [birth, presenting, motion, set]);
 
-  // renderVals와 동일한 파생 계산 (BU.list × BU.drunk — 매 렌더 계산, st.dataVersion으로 리렌더 전파)
-  const pinSw = (b: Bottle) => (dark ? NEON[b.cat] : isDrunk(b.id) ? GINK[b.cat] : '#201e1d');
+  const [linePreference, setShowCatLines] = useState<boolean | null>(null);
+
+  const pinSw = (b: Bottle) => (dark ? NEON[b.cat] : isDrunk(b.id) ? GINK[b.cat] : C.unkInk);
 
   // 실제 시음한 전체 바틀(시드+데이터셋) — 별자리에 뜨는 것과 동일한 소스, 필터 카운터·onlyIds 모두 이 기준
-  const tastedList = BU.tastedList();
+  const tastedList = useMemo(() => BU.tastedList(), [st.dataVersion]);
 
+  // 기록이 많으면 복잡한 별자리 연결은 사용자가 켤 때만 계산한다.
+  const showCatLines = linePreference ?? tastedList.length <= 100;
   const flt = st.flt;
-  const abvNarrowed = flt.abvMin > 0 || flt.abvMax < 70;
-  const fltActive = !!flt.cl || abvNarrowed;
-  // ABV 미상(null)은 기본(전체) 범위일 땐 항상 통과시키되, 사용자가 실제로 ABV 슬라이더를 좁히면
-  // (예: min=0·max=0) "도수를 모르는 바틀"까지 우연히 통과하지 않도록 제외한다.
-  const passesAbv = (abv: number | null | undefined) =>
-    abv == null ? !abvNarrowed : abv >= flt.abvMin && abv <= flt.abvMax;
-  const passes = (b: Bottle) => (!flt.cl || !!flt.cl[b.cl]) && passesAbv(b.abv);
-  // "X / Y shown"은 시드 데모 카탈로그가 아니라 실제 시음한 바틀 기준 — 카테고리 칩 on + 필터 통과 개수
-  const visCount = tastedList.filter((r) => st.cats[r.cat] && (!fltActive || passes(r as unknown as Bottle))).length;
-
   const hiddenId: string | null = null; // 실제 스캔 도입으로 고정 데모 타겟 숨김 제거
   const catKeys = Object.keys(BU.cats) as Cat[];
-  const catsCsv = catKeys.filter((c) => st.cats[c]).join(',');
-  // 별자리에 실제로 뜨는 별은 시드(BU.list)뿐 아니라 시음한 데이터셋 바틀도 포함되므로,
-  // 필터 통과 id도 두 소스를 합쳐야 함 — 안 그러면 데이터셋만 시음한 경우 필터 켜자마자 별이 전부 사라짐.
-  const passIdSet = fltActive
-    ? new Set<string>([
-        ...BU.list.filter(passes).map((b) => b.id),
-        ...tastedList.filter((r) => passes(r as unknown as Bottle)).map((r) => r.id),
-      ])
-    : null;
-  const onlyIds = fltActive ? (passIdSet && passIdSet.size ? Array.from(passIdSet).join(',') : 'none') : '';
+  const { catsCsv, onlyIds, visCount, canConnect, fltActive } = useMemo(
+    () => skyFilters(tastedList, st.cats, flt), [tastedList, st.cats, flt],
+  );
+  const resetFilters = () => set({
+    cats: { sake: true, whisky: true, wine: true, beer: true },
+    flt: { cl: null, abvMin: 0, abvMax: 70 },
+  });
+  const inkC = C.text;
+  const mutedC = C.muted;
 
-  // 우주(다크) = 밝은 스타라이트 텍스트 / 지구본(라이트 지도) = 진한 잉크 텍스트
-  const inkC = dark ? C.text : '#1c2136';
-  const mutedC = dark ? ink(60) : 'rgba(28,33,54,0.6)';
-
-  const uniTitle = dark ? tr('Flavor Universe', '향미 우주') : tr('Origin Globe', '원산지 지구본');
+  const uniTitle = dark ? tr('My Universe', '나의 우주') : tr('Origin Globe', '원산지 지구본');
   // 별자리 = 시음한 바틀 수, 지구본 = 도감 전체 데이터셋 수 (st.dataVersion으로 재계산)
   const tastedCount = tastedList.length;
+  const countries = useMemo(() => new Set(tastedList.map(r => r.iso).filter(Boolean)).size, [tastedList]);
   const uniSub = dark
-    ? tr(`${tastedCount} tastings · flavor vectors in 3D (UMAP)`, `시음 ${tastedCount}개 · 향미 벡터 3D 배치 (UMAP)`)
-    : tr(`${atlasIndex().total.toLocaleString('en-US')} bottles · projected on true origin`, `바틀 ${atlasIndex().total.toLocaleString(locale())}개 · 실제 원산지에 표시`);
+    ? visCount !== tastedCount
+      ? tr(`Showing ${visCount} of ${tastedCount} stars`, `별 ${tastedCount}개 중 ${visCount}개 표시`)
+      : tr(`Stars ${tastedCount} · Countries ${countries}`, `별 ${tastedCount}개 · ${countries}개국`)
+    : tr(`${atlasIndex().total.toLocaleString('en-US')} bottles by origin`, `바틀 ${atlasIndex().total.toLocaleString(locale())}개 · 원산지별 분포`);
 
   // 검색 결과 — 기본 바틀(BU.list)과 시음한 바틀(스캔·도감 등록 포함)을 함께, 시음한 것 먼저. 상위 6
-  const qt = st.q.trim().toLowerCase();
-  const results = qt ? BU.search(qt, 6, hiddenId) : [];
 
   const goResult = (b: Bottle) => {
     set({ searchOn: false, q: '', sel: b.id, focus: b.id, page: null });
@@ -289,7 +370,7 @@ export default function UniverseScreen() {
   const selMasked = !!(sb && !dark && !isDrunk(sb.id));
   const selCard = sb
     ? selMasked
-      ? { ko: '???', en: tr('Unknown bottle — infer from the description', '정체불명 바틀 — 설명으로 추리해 보세요'), sub: sb.subKo, notes: sb.notes.join(' · '), sw: '#201e1d' }
+      ? { ko: '???', en: tr('Unknown bottle — infer from the description', '정체불명 바틀 — 설명으로 추리해 보세요'), sub: sb.subKo, notes: sb.notes.join(' · '), sw: C.unkInk }
       // 가격/시세 표시 안 함(실제 데이터 아님) — 데이터셋은 CSV 설명 스니펫을 노트 자리에.
       // 영어 표준 — 한국어 설명(일부 소스)은 스니펫으로 쓰지 않음
       : { ko: sb.ko, en: sb.en, sub: sb.subKo, notes: isData ? snippet(sb.desc && (getLang() === 'ko' || !/[가-힣]/.test(sb.desc)) ? sb.desc : '') : sb.notes.join(' · '), sw: pinSw(sb) }
@@ -305,171 +386,155 @@ export default function UniverseScreen() {
   }, [st.page]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ctry = !dark && st.country ? st.country : null;
-  const showFab = !sb && !st.filterOn && !ctry;
-  const showHint = !sb && !st.searchOn && !st.filterOn && !ctry;
-  const hintText = dark
-    ? tr('Drag to rotate · two fingers to pan/zoom · tap a star to select', '드래그해 회전 · 두 손가락으로 이동/확대 · 별을 눌러 선택')
-    : st.country
-      ? tr('Tap a pin to view · zoom out to return to the map', '핀을 눌러 보기 · 축소하면 지도로 돌아가요')
-      : tr('Tap a country to zoom into its collection', '나라를 누르면 그 나라 컬렉션으로 확대돼요');
+  const showHint = !sb && !st.searchOn && !st.filterOn && !ctry && !presenting;
+  // 국가를 고르거나 검색 중이면 헤더를 걷어 내 한 가지에 집중하게 한다(국가 이름·진행률은 시트가 보여 준다).
+  const headerFade = useRef(new Animated.Value(ctry ? 0 : 1)).current;
+  useEffect(() => {
+    Animated.timing(headerFade, { toValue: ctry || st.searchOn ? 0 : 1, duration: 200, useNativeDriver: true }).start();
+  }, [!!ctry, st.searchOn]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 두 장면이 완전히 가려진 순간에만 GL 모드를 바꾼다. 재탭하면 진행 중인 전환을 되돌린다.
+  const veil = useRef(new Animated.Value(0)).current;
+  const slide = useRef(new Animated.Value(dark ? 0 : 1)).current;
+  const switching = useRef(false);
+  const canSwitch = st.tab === 'universe' && !st.page && !st.introOn && showHint;
+  useLayoutEffect(() => {
+    slide.setValue(dark ? 0 : 1);
+    if (switching.current && canSwitch && motion) {
+      Animated.timing(veil, {
+        toValue: 0, duration: 270, easing: Easing.bezier(0.32, 0.1, 0.26, 1), useNativeDriver: true,
+      }).start();
+    } else veil.setValue(0);
+    switching.current = false;
+    return () => { veil.stopAnimation(); slide.stopAnimation(); };
+  }, [dark, canSwitch, motion, veil, slide]);
+
+  const switchMode = (target: 'space' | 'globe') => {
+    if (!motion) { set({ uniMode: target }); return; }
+    if (target === mode && !switching.current) return;
+    if (target !== mode && switching.current) return;
+    switching.current = target !== mode;
+    Animated.timing(slide, {
+      toValue: target === 'space' ? 0 : 1, duration: 120, easing: Easing.inOut(Easing.quad), useNativeDriver: true,
+    }).start();
+    Animated.timing(veil, {
+      toValue: target === mode ? 0 : 1, duration: 120,
+      easing: Easing.inOut(Easing.quad), useNativeDriver: true,
+    }).start(({ finished }) => {
+      if (finished && switching.current) set({ uniMode: target });
+    });
+  };
+
+  const filteredOut = dark && tastedCount > 0 && visCount === 0;
+  const hintText = !dark && catsCsv === 'none'
+    ? tr('Select a category above to show pins', '위에서 주종을 선택하면 핀이 표시돼요')
+    : dark
+    ? tr('Drag to rotate · Tap a star for details', '드래그해 회전하고 별을 눌러 살펴보세요')
+    : tr('Tap a country to explore its bottles', '나라를 눌러 그곳의 바틀을 살펴보세요');
 
   return (
-    <View style={{ flex: 1 }}>
-      {/* 3D — 화면 전체 */}
-      <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}>
+    <View style={{ flex: 1, overflow: 'hidden', backgroundColor: C.night }}>
+      <Cosmos scene="sky" globe={!dark} />
+      {/* 별을 향해 다가가고, 지구본에서 멀어지는 방향을 전환 전후에 유지한다. */}
+      <Animated.View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+        opacity: Animated.subtract(1, veil),
+        transform: [{ scale: veil.interpolate({ inputRange: [0, 1], outputRange: [1, dark ? 1.12 : 0.9] }) }],
+      }}>
         <UniverseView
+          onBirthEnd={() => set(s => s.birth === birth ? { birth: null } : {})}
+          birth={presenting && motion ? birth : null}
           mode={mode}
           focusId={st.focus || st.sel || ''}
           cats={catsCsv}
           hiddenIds={hiddenId || ''}
-          onlyIds={onlyIds}
-          autoRotate
-          visible={st.tab === 'universe' && st.page !== 'detail'}
+          onlyIds={dark ? onlyIds : ''}
+          motion={motion}
+          autoRotate={motion && !presenting}
+          visible={st.tab === 'universe' && !st.page && !st.introOn && !st.scanResultOn && !st.emailVerify}
           showCatLines={showCatLines}
         />
-      </View>
+      </Animated.View>
 
       {/* 헤더 — 텍스트는 터치 통과, 칩·아이콘만 auto */}
-      <View style={{ position: 'absolute', top: 64, left: 20, right: 20 }} pointerEvents="box-none">
+      <Animated.View style={{ position: 'absolute', top: insets.headerTop, left: 20, right: 20, opacity: presenting ? 0.15 : headerFade }} pointerEvents={presenting || ctry || st.searchOn ? 'none' : 'box-none'}>
         <View pointerEvents="none">
           <Overline color={mutedC}>Bottle Universe</Overline>
-          <T sb style={{ fontSize: 24, letterSpacing: -0.4, marginTop: 4, marginBottom: 3, color: inkC }}>{uniTitle}</T>
-          <T style={{ fontSize: 11, color: mutedC }}>{uniSub}</T>
+          <T sb numberOfLines={1} adjustsFontSizeToFit style={{ marginRight: insets.headerRight + (dark && tastedCount ? (canConnect ? 130 : 86) : 44), fontSize: 28, letterSpacing: -0.6, marginTop: 4, marginBottom: 3, color: inkC }}>{uniTitle}</T>
+          <T style={{ fontSize: 14, color: mutedC }}>{uniSub}</T>
         </View>
         <View style={{ flexDirection: 'row', gap: 6, marginTop: 10, flexWrap: 'wrap' }} pointerEvents="box-none">
-          {catKeys.map((c) => (
+          {(!dark || tastedCount > 0) && catKeys.map((c) => (
             <CatChip
               key={c}
               c={c}
-              dark={dark}
               on={!!st.cats[c]}
-              onPress={() => set((s) => ({ cats: { ...s.cats, [c]: !s.cats[c] } }))}
+              onPress={() => set((s) => ({ cats: { ...s.cats, [c]: !s.cats[c] }, sel: null, focus: null }))}
             />
           ))}
         </View>
-        {/* 우상단 아이콘 버튼 묶음 — 필터(우주 전용, 전환 애니메이션) + 선표시(우주 전용) + 검색(고정). 폭 118 = 34+8+34+8+34 */}
-        <View style={{ position: 'absolute', top: 0, right: 0, width: 118, height: 34 }} pointerEvents="box-none">
-          {/* 필터 — 항상 마운트, filterAnim으로 검색 버튼에서 분리/합체. globe 모드에선 터치 비활성 */}
-          <Animated.View
-            pointerEvents={dark ? 'auto' : 'none'}
-            style={{
-              position: 'absolute',
-              right: 84,
-              top: 0,
-              opacity: filterAnim,
-              transform: [
-                { translateX: filterAnim.interpolate({ inputRange: [0, 1], outputRange: [84, 0] }) },
-                { scale: filterAnim.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] }) },
-              ],
-            }}
-          >
-            <UIconBtn
-              dark={dark}
-              badge={fltActive}
-              onPress={() => set((s) => ({ filterOn: !s.filterOn, searchOn: false, sel: null }))}
-            >
-              {/* 아이콘도 버튼 배경 테마에 맞춤 — 우주=밝게 / 지구본=진한 잉크 */}
-              <FilterIcon size={16} color={inkC} />
+        <View style={{ position: 'absolute', right: insets.headerRight, top: 12, flexDirection: 'row', gap: 10 }}>
+          {dark && tastedCount > 0 && (
+            <UIconBtn label={tr('Filters', '필터')} badge={fltActive} selected={st.filterOn}
+              onPress={() => set(s => ({ filterOn: !s.filterOn, searchOn: false, sel: null }))}>
+              <FilterIcon size={18} color={inkC} />
             </UIconBtn>
-          </Animated.View>
+          )}
+          {dark && canConnect && (
+            <UIconBtn label={tr('Connections', '연결선')} selected={showCatLines} onPress={() => setShowCatLines(!showCatLines)}>
+              <T style={{ fontSize: 17, color: showCatLines ? C.gold : C.text }}>✦</T>
+            </UIconBtn>
+          )}
+          <UIconBtn label={tr('Search', '검색')} onPress={() => set({ searchOn: true, filterOn: false })}>
+            <SearchIcon size={18} color={inkC} />
+          </UIconBtn>
+        </View>
+      </Animated.View>
 
-          {/* 검색 — 두 모드 공통 고정. 버튼·아이콘 색은 모드에 따라 함께 전환 */}
-          <View style={{ position: 'absolute', right: 0, top: 0, flexDirection: 'row', gap: 8 }}>
-            {/* 별자리 연결선 토글 — 우주 모드 전용 */}
-            {dark && (
-              <UIconBtn dark={dark} onPress={() => setShowCatLines((v) => !v)}>
-                <T style={{ fontSize: 15, lineHeight: 16, color: showCatLines ? C.accent : C.text }}>✦</T>
-              </UIconBtn>
-            )}
-            <UIconBtn dark={dark} onPress={() => set((s) => ({ searchOn: !s.searchOn, filterOn: false }))}>
-              <SearchIcon size={16} color={inkC} />
-            </UIconBtn>
+      {filteredOut && showHint && (
+        <View style={{ position: 'absolute', top: '41%', left: 20, right: 20, alignItems: 'center', gap: 12 }}>
+          <T sb accessibilityLiveRegion="polite" style={{ fontSize: 18 }}>{tr('No stars match these filters', '조건에 맞는 별이 없어요')}</T>
+          <Btn kind="secondary" label={tr('Show all stars', '모든 별 보기')} onPress={resetFilters} />
+        </View>
+      )}
+
+      {dark && tastedCount === 0 && showHint && (
+        <View style={{ position: 'absolute', left: 32, right: 32, top: '31%', alignItems: 'center', gap: 8 }}>
+          <T style={{ fontSize: 36, color: C.gold, textShadowColor: C.gold, textShadowRadius: 18 }}>✦</T>
+          <T sb style={{ fontSize: 21, textAlign: 'center' }}>{tr('Your first star awaits', '첫 별을 기록해 보세요')}</T>
+          <T style={{ fontSize: 14, textAlign: 'center', color: C.muted, marginBottom: 10 }}>{tr('Each tasting adds a star to your sky.', '시음한 바틀 하나가 별 하나가 돼요.')}</T>
+          <Btn block style={{ maxWidth: 300, width: '100%', alignSelf: 'center' }} label={tr('Scan a label', '라벨 스캔하기')} onPress={() => set({ tab: 'scan' })} />
+          <Btn kind="ghost" label={tr('Search by name', '이름으로 검색하기')} onPress={() => set({ searchOn: true })} />
+        </View>
+      )}
+
+
+      {showHint && (
+        <View pointerEvents="box-none" style={{ position: 'absolute', bottom: insets.bottom + 82, alignSelf: 'center', alignItems: 'center', gap: 12 }}>
+          {!filteredOut && (!dark || tastedCount > 0) && (
+            <Animated.View pointerEvents="none" style={{ opacity: Animated.subtract(1, veil), backgroundColor: paper(40), paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 }}>
+              <T style={{ fontSize: 13, color: C.muted, textAlign: 'center' }}>{hintText}</T>
+            </Animated.View>
+          )}
+          <View style={{ flexDirection: 'row', padding: 4, backgroundColor: C.elevated, borderRadius: 28 }}>
+            <Animated.View pointerEvents="none" style={{ position: 'absolute', left: 4, top: 4, bottom: 4, width: 112,
+              borderRadius: 23, backgroundColor: C.accent, transform: [{ translateX: Animated.multiply(slide, 112) }],
+            }} />
+            {(['space', 'globe'] as const).map(target => {
+              const selected = mode === target;
+              const label = target === 'space' ? tr('Stars', '별자리') : tr('Globe', '지구본');
+              const Icon = target === 'space' ? StarFabIcon : GlobeFabIcon;
+              const color = selected ? C.night : C.muted;
+              return (
+                <Pressable key={target} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected }}
+                  onPress={() => switchMode(target)}
+                  style={({ pressed }) => ({ width: 112, minHeight: 44, paddingHorizontal: 6, borderRadius: 23, flexDirection: 'row',
+                    alignItems: 'center', justifyContent: 'center', gap: 6, opacity: pressed ? 0.75 : 1 })}>
+                  <Icon size={21} color={color} />
+                  <T sb style={{ color, fontSize: 14 }}>{label}</T>
+                </Pressable>
+              );
+            })}
           </View>
         </View>
-      </View>
-
-      {/* 빈 별자리 안내 — 첫 접속(시음 0)엔 별이 없어 비어 보이므로 */}
-      {dark && tastedCount === 0 && (
-        <View
-          style={{ position: 'absolute', left: 40, right: 40, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' }}
-          pointerEvents="none"
-        >
-          <T style={{ fontSize: 13, color: ink(72), textAlign: 'center', lineHeight: 20 }}>
-            {tr('No bottles tasted yet', '아직 시음한 바틀이 없어요')}
-          </T>
-          <T style={{ fontSize: 11, color: ink(45), textAlign: 'center', lineHeight: 17, marginTop: 8 }}>
-            {tr('Scan a label with the scanner,\nor open a country on the globe to record a tasting —\neach one is carved into this constellation', '스캐너로 라벨을 스캔하거나\n지구본에서 나라를 열어 시음을 기록하세요 —\n하나하나가 이 별자리에 새겨져요')}
-          </T>
-        </View>
-      )}
-
-      {/* 국가 칩 — 지구본 모드에서 국가 선택 시 */}
-      {ctry && (
-        <Rise
-          duration={250}
-          style={{
-            position: 'absolute',
-            top: 172,
-            left: 20,
-            zIndex: 1,
-            backgroundColor: paper(96),
-            borderRadius: 2,
-            paddingVertical: 8,
-            paddingHorizontal: 11,
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 9,
-            ...shadow.md,
-          }}
-        >
-          <T sb style={{ fontSize: 13 }}>{countryName(ctry.id) || ctry.ko || ctry.name}</T>
-          {ctry.total > 0 && (
-            <ProgressBar
-              pct={Math.round((ctry.drunk / ctry.total) * 100)}
-              color={C.green}
-              height={5}
-              style={{ width: 46, borderRadius: 2 }}
-            />
-          )}
-          <T style={{ fontSize: 10.5, color: ink(55) }}>
-            {ctry.total ? ctry.drunk + '/' + ctry.total + tr(' tasted', ' 시음') : tr('Coming soon', '준비 중')}
-          </T>
-          <XBtn size={14} onPress={() => bus.emit('bu-country-clear')} />
-        </Rise>
-      )}
-
-      {/* 하단 중앙 힌트 */}
-      {showHint && (
-        <View style={{ position: 'absolute', left: 0, right: 0, bottom: 96, alignItems: 'center' }} pointerEvents="none">
-          <T style={{ fontSize: 10.5, letterSpacing: 10.5 * 0.05, color: mutedC, textAlign: 'center' }}>{hintText}</T>
-        </View>
-      )}
-
-      {/* 모드 전환 FAB */}
-      {showFab && (
-        <Pressable
-          onPress={() => set({ uniMode: dark ? 'globe' : 'space' })}
-          style={({ pressed }) => [
-            {
-              position: 'absolute',
-              right: 14,
-              bottom: 104,
-              zIndex: 2,
-              width: 46,
-              height: 46,
-              borderRadius: 23,
-              alignItems: 'center',
-              justifyContent: 'center',
-              borderWidth: 1,
-              borderColor: dark ? 'rgba(139,157,255,0.55)' : C.neutral200,
-              backgroundColor: dark ? 'rgba(23,27,48,0.9)' : C.bg,
-              ...shadow.md,
-            },
-            pressed && { transform: [{ scale: 0.92 }] },
-          ]}
-        >
-          {dark ? <GlobeFabIcon size={21} color="#f3f2f2" /> : <StarFabIcon size={21} color={C.text} />}
-        </Pressable>
       )}
 
       {/* 필터 시트 */}
@@ -480,25 +545,24 @@ export default function UniverseScreen() {
             position: 'absolute',
             left: 12,
             right: 12,
-            bottom: 92,
+            bottom: insets.bottom + 78,
             zIndex: 2,
-            maxHeight: '58%',
+            maxHeight: '65%',
             backgroundColor: paper(97),
-            borderRadius: 2,
+            borderRadius: 14,
             ...shadow.lg,
           }}
         >
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ paddingTop: 14, paddingHorizontal: 16, paddingBottom: 12 }}
-          >
+          <View style={{ paddingHorizontal: 16, paddingTop: 10 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <T sb style={{ fontSize: 14 }}>{tr('Filter', '필터')}</T>
-              <T style={{ fontSize: 10.5, color: ink(55), flex: 1 }}>{visCount + ' / ' + tastedCount + tr(' shown', ' 표시')}</T>
+              <T style={{ fontSize: 12, color: C.muted, flex: 1 }}>{visCount + ' / ' + tastedCount + tr(' shown', ' 표시')}</T>
               <XBtn onPress={() => set({ filterOn: false })} />
             </View>
 
-            <T style={{ marginTop: 12, fontSize: 9.5, letterSpacing: 9.5 * 0.11, textTransform: 'uppercase', color: ink(55) }}>
+          </View>
+          <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 12 }}>
+            <T sb style={{ marginTop: 10, fontSize: 13, color: C.muted }}>
               {tr('Flavor family', '향미 계열')}
             </T>
             <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
@@ -508,17 +572,18 @@ export default function UniverseScreen() {
               ))}
             </View>
 
-            <T style={{ marginTop: 14, fontSize: 9.5, letterSpacing: 9.5 * 0.11, textTransform: 'uppercase', color: ink(55) }}>
+            <T sb style={{ marginTop: 14, fontSize: 13, color: C.muted }}>
               {tr('ABV', '도수')}
             </T>
             <View style={{ gap: 2, marginTop: 8 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                <T style={{ fontSize: 10.5, color: ink(55), width: 26 }}>{tr('Min', '최소')}</T>
+                <T style={{ fontSize: 12, color: C.muted, width: 26 }}>{tr('Min', '최소')}</T>
                 <Slider
                   style={{ flex: 1, height: 32 }}
                   minimumValue={0}
                   maximumValue={70}
                   step={1}
+                  accessibilityLabel={tr('Minimum ABV', '최소 도수')}
                   value={flt.abvMin}
                   onValueChange={(v: number) =>
                     set((s) => ({ flt: { ...s.flt, abvMin: Math.min(Math.round(v), s.flt.abvMax) } }))
@@ -530,12 +595,13 @@ export default function UniverseScreen() {
                 <T sb style={{ fontSize: 11.5, width: 36, textAlign: 'right' }}>{flt.abvMin + '%'}</T>
               </View>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                <T style={{ fontSize: 10.5, color: ink(55), width: 26 }}>{tr('Max', '최대')}</T>
+                <T style={{ fontSize: 12, color: C.muted, width: 26 }}>{tr('Max', '최대')}</T>
                 <Slider
                   style={{ flex: 1, height: 32 }}
                   minimumValue={0}
                   maximumValue={70}
                   step={1}
+                  accessibilityLabel={tr('Maximum ABV', '최대 도수')}
                   value={flt.abvMax}
                   onValueChange={(v: number) =>
                     set((s) => ({ flt: { ...s.flt, abvMax: Math.max(Math.round(v), s.flt.abvMin) } }))
@@ -548,37 +614,44 @@ export default function UniverseScreen() {
               </View>
             </View>
 
-            <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
+          </ScrollView>
+          <View style={{ flexDirection: 'row', gap: 12, paddingVertical: 10, paddingHorizontal: 16, borderTopWidth: 1, borderColor: C.neutral200 }}>
               <Btn
                 kind="ghost"
                 label={tr('Reset', '초기화')}
-                textStyle={{ fontSize: 12 }}
-                onPress={() => set({ flt: { cl: null, abvMin: 0, abvMax: 70 } })}
+                textStyle={{ fontSize: 14 }}
+                onPress={resetFilters}
               />
               <Btn
                 kind="primary"
-                label={tr('Done', '완료')}
-                textStyle={{ fontSize: 12 }}
-                style={{ marginLeft: 'auto' }}
+                label={tr(`Show ${visCount} stars`, `별 ${visCount}개 보기`)}
+                textStyle={{ fontSize: 14 }}
+                style={{ flex: 1 }}
                 onPress={() => set({ filterOn: false })}
               />
-            </View>
-          </ScrollView>
+          </View>
         </Rise>
       )}
 
       {/* 바틀 선택 카드 */}
-      {sb && selCard && (
+      {presenting && motion && <BirthLight key={birth.id} duration={birthDuration(birth.first)} />}
+      {presenting && sb && (
+        <View pointerEvents="none" accessibilityLiveRegion="polite" style={{ position: 'absolute', left: 24, right: 24, bottom: 126, alignItems: 'center', gap: 8 }}>
+          <T sb style={{ color: C.gold, fontSize: 16 }}>✦  {birth.first ? tr('Your first star', '첫 번째 별이 탄생했어요') : tr('A new star', '새로운 별이 탄생했어요')}</T>
+          <T sb numberOfLines={2} style={{ fontSize: 24, textAlign: 'center' }}>{sb.ko}</T>
+        </View>
+      )}
+      {!presenting && sb && selCard && (
         <Rise
           duration={250}
           style={{
             position: 'absolute',
             left: 12,
             right: 12,
-            bottom: 92,
+            bottom: insets.bottom + 78,
             zIndex: 2,
-            backgroundColor: paper(96),
-            borderRadius: 2,
+            backgroundColor: C.sheet,
+            borderRadius: 14,
             paddingVertical: 14,
             paddingHorizontal: 16,
             ...shadow.lg,
@@ -586,12 +659,12 @@ export default function UniverseScreen() {
         >
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: selCard.sw }} />
-            <T style={{ fontSize: 10.5, color: ink(55), flex: 1 }}>{selCard.sub}</T>
+            <T style={{ fontSize: 12, color: C.muted, flex: 1 }}>{selCard.sub}</T>
             <XBtn size={15} onPress={() => set({ sel: null, focus: null, hintOn: false })} />
           </View>
-          <T sb style={{ fontSize: 16.5, marginTop: 6 }}>{!!sb && isFavorite(sb.id) && <T style={{ color: C.accent700 }}>★ </T>}{selCard.ko}</T>
+          <T sb style={{ fontSize: 21, marginTop: 6 }}>{!!sb && isFavorite(sb.id) && <T style={{ color: C.accent700 }}>★ </T>}{selCard.ko}</T>
           {!!selCard.en && selCard.en !== selCard.ko && <T style={{ fontSize: 11, color: ink(55) }}>{selCard.en}</T>}
-          {!!selCard.notes && <T style={{ fontSize: 11.5, marginTop: 7, color: ink(75) }}>{selCard.notes}</T>}
+          {!!selCard.notes && <T style={{ fontSize: 14, marginTop: 7, color: ink(75) }}>{selCard.notes}</T>}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12 }}>
             {selMasked ? (
               <Btn
@@ -610,7 +683,11 @@ export default function UniverseScreen() {
                   style={{ paddingVertical: 7, paddingHorizontal: 16 }}
                   onPress={() => set({ detailId: sb.id, page: 'detail', backTo: null })}
                 />
-                <SelReviewButton review={selReview} onIntent={(intent) => set({ detailId: sb.id, page: 'detail', backTo: null, reviewIntent: intent })} onSignIn={() => set({ tab: 'acct' })} />
+                {!isDrunk(sb.id) ? (
+                  <Btn label={tr('Log tasting', '시음 기록하기')} onPress={() => {
+                    registerTasting({ id: sb.id, n: sb.ko, iso: sb.country, cl: sb.cl, cat: sb.cat, abv: sb.abv, fpos: sb.fpos });
+                  }} />
+                ) : <SelReviewButton review={selReview} onIntent={(intent) => set({ detailId: sb.id, page: 'detail', backTo: null, reviewIntent: intent })} onSignIn={() => set(openAuthPatch)} />}
               </>
             )}
           </View>
@@ -622,10 +699,8 @@ export default function UniverseScreen() {
               duration={220}
               style={{
                 marginTop: 12,
-                borderWidth: 1,
-                borderColor: C.neutral200,
                 backgroundColor: C.card,
-                borderRadius: 2,
+                borderRadius: 14,
                 paddingVertical: 12,
                 paddingHorizontal: 10,
                 alignItems: 'center',
@@ -636,7 +711,7 @@ export default function UniverseScreen() {
               </T>
               <T sb style={{ fontSize: 15, marginTop: 5, lineHeight: 15 * 1.25, textAlign: 'center' }}>{sb.en}</T>
               <View
-                style={{ height: 1, backgroundColor: '#201e1d', opacity: 0.35, alignSelf: 'stretch', marginVertical: 8, marginHorizontal: 30 }}
+                style={{ height: 1, backgroundColor: C.unkInk, opacity: 0.35, alignSelf: 'stretch', marginVertical: 8, marginHorizontal: 30 }}
               />
               <T style={{ fontSize: 10, letterSpacing: 10 * 0.08 }}>
                 {[(sb.country && countryName(sb.country)) || '', sb.abv + '% vol'].filter(Boolean).join(' · ')}
@@ -646,79 +721,10 @@ export default function UniverseScreen() {
         </Rise>
       )}
 
-      {/* 검색 패널 — 상단 드롭 (다른 오버레이 위) */}
+      {/* 검색 패널 — 다른 오버레이 위 */}
       {st.searchOn && (
-        <Rise
-          duration={220}
-          style={{
-            position: 'absolute',
-            top: 148,
-            left: 16,
-            right: 16,
-            zIndex: 2,
-            backgroundColor: paper(97),
-            borderRadius: 2,
-            paddingVertical: 12,
-            paddingHorizontal: 14,
-            ...shadow.lg,
-          }}
-        >
-          <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-            <TextInput
-              value={st.q}
-              onChangeText={(q) => set({ q })}
-              placeholder={tr('Search name · notes', '이름 · 노트 검색')}
-              placeholderTextColor={C.neutral400}
-              autoFocus
-              autoCorrect={false}
-              underlineColorAndroid="transparent"
-              style={{
-                flex: 1,
-                minWidth: 0,
-                fontFamily: font.regular,
-                fontSize: 13,
-                color: C.text,
-                paddingVertical: 8,
-                paddingHorizontal: 10,
-                borderWidth: 1,
-                borderColor: C.neutral300,
-                borderRadius: 2,
-                backgroundColor: C.card,
-              }}
-            />
-            <XBtn onPress={() => set({ searchOn: false })} />
-          </View>
-          {results.map((b) => (
-            <Pressable
-              key={b.id}
-              onPress={() => goResult(b)}
-              style={({ pressed }) => [
-                {
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 9,
-                  borderTopWidth: 1,
-                  borderTopColor: ink(7),
-                  paddingVertical: 9,
-                  paddingHorizontal: 2,
-                },
-                pressed && { opacity: 0.6 },
-              ]}
-            >
-              <View style={{ width: 9, height: 9, borderRadius: 4.5, backgroundColor: pinSw(b) }} />
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <T sb style={{ fontSize: 13 }}>{!dark && !isDrunk(b.id) ? tr('??? — untasted', '??? — 미시음') : b.ko}</T>
-                <T style={{ fontSize: 10.5, color: ink(55) }}>{b.subKo}</T>
-              </View>
-              <T style={{ fontSize: 10, color: ink(55) }}>{tr('Go →', '이동 →')}</T>
-            </Pressable>
-          ))}
-          {!!qt && !results.length && (
-            <T style={{ fontSize: 11.5, color: ink(55), paddingTop: 10, paddingBottom: 4, paddingHorizontal: 2 }}>
-              {tr('No matching bottles', '맞는 바틀이 없어요')}
-            </T>
-          )}
-        </Rise>
+        <SearchPanel top={insets.headerTop} dark={dark} pinSw={pinSw}
+          onClose={() => set({ searchOn: false, q: '' })} onPick={goResult} />
       )}
 
       {/* 도감 시트 — 지구본에서 국가 선택 시 그 나라 바틀 열람 */}

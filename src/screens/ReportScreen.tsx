@@ -1,3 +1,4 @@
+import { Cosmos } from '../components/Cosmos';
 // ReportScreen (U1) — 취향 리포트. "내 취향이 무엇인가"에 대한 단일 화면 답. 시음 레코드 집계.
 import React, { useMemo } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
@@ -105,6 +106,7 @@ export default function ReportScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
+      <Cosmos />
       <CloseBar onPress={() => set({ page: null })} />
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingTop: 0, paddingHorizontal: 22, paddingBottom: 48 }} showsVerticalScrollIndicator={false}>
         <Overline>{tr('Bottle Universe · My taste', 'Bottle Universe · 내 취향')}</Overline>

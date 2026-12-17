@@ -1,4 +1,5 @@
 // bottles.ts — Bottle Universe 시드(데모) 데이터. price/delta/hero.delta 등은 비활성 필드로 UI에 표시하지 않음(가짜 시세·감정 제거).
+import { CAT_INK } from '../theme/tokens';
 import { getLang, tr } from '../i18n';
 export type Cat = 'sake' | 'wine' | 'beer' | 'whisky';
 
@@ -25,10 +26,10 @@ export interface Bottle {
 // ko = 현재 언어의 표시명(필드 이름은 예전 그대로). 언어를 바꾸면 바로 바뀌도록 getter.
 const cat = (en: string, kr: string, plate: string, color: string) => ({ get ko() { return tr(en, kr); }, plate, color });
 const CATS: Record<Cat, { readonly ko: string; plate: string; color: string }> = {
-  sake: cat('Sake', '사케', 'C', '#7dd8e8'),
-  wine: cat('Wine', '와인', 'M', '#e57fae'),
-  beer: cat('Beer', '맥주', 'Y', '#f0c96a'),
-  whisky: cat('Whisky', '위스키', 'K', '#eef0fa'),
+  sake: cat('Sake', '사케', 'C', CAT_INK.sake),
+  wine: cat('Wine', '와인', 'M', CAT_INK.wine),
+  beer: cat('Beer', '맥주', 'Y', CAT_INK.beer),
+  whisky: cat('Whisky', '위스키', 'K', CAT_INK.whisky),
 };
 
 const CL_KR: Record<string, string> = {'sherry':'셰리 캐스크', 'peat':'피트 · 스모키', 'light':'라이트 · 프루티', 'bourbon':'버번 · 아메리칸 오크', 'belgian':'벨지안 에일', 'hoppy':'홉 · IPA', 'stout':'스타우트 · 배럴 숙성', 'ginjo':'다이긴조 · 긴조', 'junmai':'준마이', 'white':'화이트 · 미네랄', 'red':'레드 · 풀바디', 'spark':'스파클링 · 아로마틱', 'lager':'라거 · 필스너', 'rum':'럼 · 당밀', 'gin':'진 · 보태니컬', 'agave':'아가베 · 데킬라', 'vodka':'보드카 · 뉴트럴', 'liqueur':'리큐어 · 스위트', 'brandy':'브랜디 · 코냑'};

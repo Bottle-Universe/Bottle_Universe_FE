@@ -1,5 +1,5 @@
 // 회원가입 화면 — 이메일 가입 + Google/Kakao 가입.
-// AccountScreen 이 비로그인 상태(st.authView==='signup')일 때 렌더한다.
+// 로그인 전용 화면(AuthScreen)이 st.authView==='signup' 일 때 렌더한다.
 // 소셜 가입은 명세 §9-7 대로 provider 인증 "전에" 닉네임을 받는다 — 맨 위 Nickname 을 이메일/소셜이 공용으로 쓰고,
 // "Sign up with ~" 는 그 닉네임을 OAuth 요청에 실어 보낸다(브라우저 왕복 1번). 이미 가입된 소셜 계정이면
 // 백엔드가 기존 사용자로 로그인시킨다(문서 §4 "기존 소셜 계정 로그인에서는 생략 가능").

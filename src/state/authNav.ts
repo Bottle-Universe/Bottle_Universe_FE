@@ -1,0 +1,21 @@
+// 로그인 화면(page 'auth') 열기·닫기와 로그인 여부 판단 — 순수 함수라 테스트에서 그대로 쓴다.
+// 저장된 계정이 없으면 앱은 고스트(데모) 프로필로 시작하므로, "로그인됨" = 고스트가 아닌 프로필이 있는 상태다.
+import type { BUState, Profile } from './store';
+
+export const isSignedIn = (p: Profile | null | undefined): boolean => !!p && !p.ghost;
+
+// 지금 보던 서브 화면(상세 등)을 기억해 두고 로그인 화면을 연다. 오류·안내 문구는 그대로 둔다
+// (이메일 인증 링크 실패처럼 안내를 들고 들어오는 경우가 있다).
+export function openAuthPatch(s: BUState): Partial<BUState> {
+  if (s.page === 'auth') return {};
+  return { page: 'auth', authReturn: { page: s.page, backTo: s.backTo }, authView: 'login', socialNicknamePrompt: null };
+}
+
+// 로그인 화면을 닫고 열기 전 화면으로 돌아간다. 입력 중이던 비밀번호와 문구는 비운다.
+export function closeAuthPatch(s: BUState): Partial<BUState> {
+  return {
+    page: s.authReturn?.page ?? null, backTo: s.authReturn?.backTo ?? null, authReturn: null,
+    authView: 'login', socialNicknamePrompt: null, authPassword: '', authPasswordConfirm: '',
+    authError: null, authErrorCode: null, authNotice: null,
+  };
+}

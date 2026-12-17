@@ -18,7 +18,7 @@ import * as Linking from 'expo-linking';
 import { Platform } from 'react-native';
 import { tr } from '../i18n';
 
-export type Tab = 'scan' | 'universe' | 'quests' | 'acct';
+export type Tab = 'atlas' | 'scan' | 'universe' | 'quests' | 'acct';
 // 상세에서 돌아갈 수 있는 서브 화면
 export type BackPage = 'insights' | 'report' | 'reco' | 'scans' | 'myreviews';
 const BACK_PAGES: BackPage[] = ['insights', 'report', 'reco', 'scans', 'myreviews'];
@@ -37,7 +37,7 @@ export interface EmailVerifyState { status: 'verifying' | 'success' | 'error'; m
 
 export interface BUState {
   tab: Tab;
-  page: null | 'detail' | 'insights' | 'report' | 'reco' | 'scans' | 'myreviews'; // report=U1 취향 리포트, reco=U2 추천, scans=스캔 기록, myreviews=내 리뷰, insights=관리자 콘솔 (풀스크린 push)
+  page: null | 'detail' | 'insights' | 'report' | 'reco' | 'scans' | 'myreviews' | 'auth'; // auth=로그인·회원가입 전용 화면, report=U1 취향 리포트, reco=U2 추천, scans=스캔 기록, myreviews=내 리뷰, insights=관리자 콘솔 (풀스크린 push)
   scanning: boolean;
   step: number; // 0-3 스캔 진행
   sel: string | null; // 우주에서 선택된 바틀
@@ -51,6 +51,7 @@ export interface BUState {
   camErr: CamErr;
   capture: string | null; // 스캔 크롭 uri
   hasScan: boolean;
+  birth: { id: string; first: boolean } | null;
   registered: string[]; // 이번 세션 등록 바틀
   scanResultOn: boolean; // 스캔 결과 팝업 (후보 확인)
   scanResult: RecognitionResult | null; // 인식 결과
@@ -75,24 +76,26 @@ export interface BUState {
   emailVerify: EmailVerifyState | null; // 이메일 인증 딥링크 처리 중/결과 — null 이면 오버레이 숨김
   dataVersion: number; // BU.drunk/list 변경 시 증가 — 파생 뷰 리렌더 트리거
   introOn: boolean; // 앱 첫 진입 랜딩(로고) 오버레이 — 시작 버튼으로 닫힘
+  authReady: boolean; // 시작 시 프로필(세션) 복구가 끝났는지 — 인트로가 로그인 여부를 판단하기 전까지 버튼을 숨긴다
+  authReturn: { page: BUState['page']; backTo: BackPage | null } | null; // 로그인 화면을 닫으면 돌아갈 곳
   // 상세 화면을 열 때 리뷰로 바로 이동 — 'add' = 리뷰 작성 창 열기, 'view' = My review 위치로 스크롤.
   // 스캔 후 우주 화면 선택 카드의 리뷰 버튼이 설정하고, DetailScreen 이 처리한 뒤 비운다.
   reviewIntent: null | 'add' | 'view';
 }
 
 const initial: BUState = {
-  tab: 'scan', page: null, scanning: false, step: 0, sel: null, focus: null,
+  tab: 'universe', page: null, scanning: false, step: 0, sel: null, focus: null,
   detailId: 'whisky_wp_0281', detailBottle: null, backTo: null,
   cats: { sake: true, wine: true, beer: true, whisky: true },
   photo: null, camOn: false, camErr: null, capture: null,
-  hasScan: false, registered: [], scanResultOn: false, scanResult: null, uniMode: null,
+  hasScan: false, birth: null, registered: [], scanResultOn: false, scanResult: null, uniMode: null,
   searchOn: false, q: '', filterOn: false,
   flt: { cl: null, abvMin: 0, abvMax: 70 }, // 70 = 도감 실데이터 최고 ABV(67.5%) 커버 (61로 잡으면 캐스크스트렝스 위스키 일부가 필터 켜자마자 사라짐)
   country: null, hintOn: false, profile: null,
   authView: 'login', authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
   authBusy: null, authError: null, authErrorCode: null, authNotice: null,
   socialNicknamePrompt: null, emailVerify: null,
-  dataVersion: 0, introOn: true, reviewIntent: null,
+  dataVersion: 0, introOn: true, authReady: false, authReturn: null, reviewIntent: null,
 };
 
 const GHOST: Profile = { name: 'Ghost Explorer', email: 'ghost@bottleuniverse.demo', joined: new Date(2026, 2, 14).getTime(), ghost: true };
@@ -113,6 +116,7 @@ interface StoreValue {
   closeScanResult: () => void;
   scanManualSearch: (text: string) => void; // 결과 팝업 내 이름 재검색
   scanWebSearch: () => void; // 읽은 라벨로 웹 검색 재조회(폴백)
+  registerTasting: (rec: TastedRecord) => void;
   registerManual: () => void; // 데이터셋/웹에 없을 때 읽은 라벨로 직접 등록
   goBottle: (id: string) => void; // 우주 탭 이동 + 포커스 + 파동
   markTasted: (rec: TastedRecord) => void; // 도감에서 바틀 시음 기록
@@ -183,6 +187,12 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       try {
         const session = await auth.restoreSession();
         if (session) {
+          // 저장된 세션이 있으면 서버 확인을 기다리지 않고 바로 로그인 상태로 진입한다(인트로를 건너뛴다).
+          // 서버가 세션을 끊었으면 아래 loadMe 에서 강제 로그아웃 핸들러가 프로필을 비운다.
+          const quick = auth.toProfile(session.user, stored);
+          quick.provider = stored?.provider ?? quick.provider;
+          if (!alive) return;
+          set({ profile: quick, authReady: true });
           let user = session.user;
           try {
             user = await auth.loadMe();
@@ -202,7 +212,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       } catch { /* 세션 복구 실패 — 로컬 폴백 */ }
       if (!alive) return;
       set({ profile: stored && stored.name ? stored : GHOST });
-    })();
+    })().catch(() => { /* 위에서 모두 처리 — 예외가 나도 인트로가 멈추지 않게 */ }).finally(() => { if (alive) set({ authReady: true }); });
     return () => { alive = false; auth.setForcedLogoutHandler(null); };
   }, [set]);
 
@@ -270,7 +280,6 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     }
     track('register', { id: rec.id, cat: rec.cat, iso: rec.iso, cl: rec.cl });
     bus.emit('bu-data-updated');
-    setTimeout(() => bus.emit('bu-pulse', { id: withTime.id }), 200);
     set((s) => ({ dataVersion: s.dataVersion + 1 }));
   }, [set, trackWrite]);
 
@@ -326,19 +335,29 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     });
   }, [set]);
 
+  // Interactive registration only. Batch imports and server sync never trigger a reveal.
+  const registerTasting = useCallback((rec: TastedRecord) => {
+    const fresh = !BU.drunk.has(rec.id);
+    const first = BU.drunk.size === 0;
+    if (fresh) markTasted(rec);
+    set(s => ({
+      page: null, backTo: null, scanResultOn: false, tab: 'universe', uniMode: 'space',
+      sel: rec.id, focus: rec.id, searchOn: false, q: '', hintOn: false, filterOn: false,
+      cats: { ...s.cats, [rec.cat]: true }, flt: initial.flt,
+      birth: fresh ? { id: rec.id, first } : null,
+      registered: fresh && !s.registered.includes(rec.id) ? [...s.registered, rec.id] : s.registered,
+    }));
+  }, [markTasted, set]);
+
   // 후보 확정 → 시음 등록 + 별자리로 이동
   const pickCandidate = useCallback((c: Candidate) => {
     // CSV 실데이터(주종_원문·지역·설명·출처)를 레코드에 저장 → 상세를 샤드 재로드 없이 바로 표시
-    markTasted({
+    registerTasting({
       id: c.id, iso: c.iso, cat: c.cat, cl: c.cl, abv: c.abv, n: c.n, at: Date.now(),
       sub: c.sub, rg: c.rg, desc: c.desc, src: c.src, fpos: c.fpos, radar: c.radar,
     });
-    set((s) => ({
-      // 이미 시음한 바틀이면 재등록 대신 그 별로 카메라를 포커스해 '보기'로 동작
-      scanResultOn: false, tab: 'universe', uniMode: 'space', sel: c.id, focus: c.id, hasScan: true,
-      registered: s.registered.indexOf(c.id) < 0 ? s.registered.concat(c.id) : s.registered,
-    }));
-  }, [set, markTasted]);
+    set({ hasScan: true });
+  }, [registerTasting, set]);
 
   const closeScanResult = useCallback(() => set({ scanResultOn: false }), [set]);
 
@@ -371,12 +390,9 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     const iso = countryToIso(ex.country);
     const slug = name.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9가-힣-]/g, '').slice(0, 48) || String(Date.now());
     const id = 'user:' + slug;
-    markTasted({ id, iso, cat, cl, abv: ex.abv ?? null, n: name, at: Date.now() });
-    set((s) => ({
-      scanResultOn: false, tab: 'universe', uniMode: 'space', sel: id, focus: id, hasScan: true,
-      registered: s.registered.indexOf(id) < 0 ? s.registered.concat(id) : s.registered,
-    }));
-  }, [set, markTasted]);
+    registerTasting({ id, iso, cat, cl, abv: ex.abv ?? null, n: name, at: Date.now() });
+    set({ hasScan: true });
+  }, [registerTasting, set]);
 
   const goBottle = useCallback((id: string) => {
     set({ tab: 'universe', sel: id, focus: id, page: null, searchOn: false, q: '' });
@@ -586,12 +602,12 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
 
   const value = useMemo<StoreValue>(
     () => ({
-      st, set, startScan, pickCandidate, closeScanResult, scanManualSearch, scanWebSearch, registerManual,
+      st, set, startScan, pickCandidate, closeScanResult, scanManualSearch, scanWebSearch, registerManual, registerTasting,
       goBottle, markTasted, unmarkTasted, openProduct, login, emailLogin, emailSignup, resendVerification, verifyEmailToken, dismissEmailVerify,
       socialLogin, submitSocialNickname, cancelSocialNickname, logout, mode, dark,
     }),
     [
-      st, set, startScan, pickCandidate, closeScanResult, scanManualSearch, scanWebSearch, registerManual,
+      st, set, startScan, pickCandidate, closeScanResult, scanManualSearch, scanWebSearch, registerManual, registerTasting,
       goBottle, markTasted, unmarkTasted, openProduct, login, emailLogin, emailSignup, resendVerification, verifyEmailToken, dismissEmailVerify,
       socialLogin, submitSocialNickname, cancelSocialNickname, logout, mode, dark,
     ],

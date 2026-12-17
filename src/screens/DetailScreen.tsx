@@ -1,13 +1,17 @@
+import { Cosmos } from '../components/Cosmos';
 // 바틀 상세 — 풀스크린 push (z 최상) · dc.html data-screen-label="바틀 상세" 439–521행 사양
 import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, ScrollView, View } from 'react-native';
+import type { ScrollViewInstance } from 'react-native';
 import Svg, { Polygon, Text as SvgText } from 'react-native-svg';
 import { BU, Bottle } from '../data/bottles';
 import { countryName, regionName } from '../data/dogam';
 import { getLang, locale, tr } from '../i18n';
 import { useBU, isDrunk } from '../state/store';
+import { openAuthPatch } from '../state/authNav';
 import { C, font, ink } from '../theme/tokens';
 import { T, Tag, Btn, CloseBar, FormNotice } from '../components/ui';
+import BottleDisplay from '../components/BottleDisplay';
 import ReviewSheet from './ReviewSheet';
 import ProductReviews from './ProductReviews';
 import { CommunityFlavor, ProductInfo, SimilarBottles } from './DetailServerSections';
@@ -23,7 +27,7 @@ import { collectionErrorMessage, isSyncableId } from '../collection/api';
 // 섹션 오버라인 — 10px · letter-spacing .11em · uppercase · 55% 잉크 (상세 화면 로컬 규격)
 function SectionLabel({ children, top }: { children: string; top: number }) {
   return (
-    <T style={{ marginTop: top, fontSize: 10, letterSpacing: 10 * 0.11, textTransform: 'uppercase', color: ink(55) }}>
+    <T style={{ marginTop: top, fontSize: 13, letterSpacing: 1.1, textTransform: 'uppercase', color: C.accent700 }}>
       {children}
     </T>
   );
@@ -46,7 +50,7 @@ function Swatch({ color }: { color: string }) {
 }
 
 export default function DetailScreen() {
-  const { st, set, unmarkTasted, openProduct } = useBU();
+  const { st, set, registerTasting, unmarkTasted, openProduct } = useBU();
   // seed → 시음한 데이터셋 레코드 → (미시음이면) 도감 시트에서 넘어온 바틀 순으로 해석
   const d = BU.resolve(st.detailId)
     || (st.detailBottle && st.detailBottle.id === st.detailId
@@ -67,7 +71,7 @@ export default function DetailScreen() {
   }, [rise]);
 
   // 이웃 탭으로 화면 교체 시 스크롤 상단 복귀
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const prevId = useRef(st.detailId);
   useEffect(() => {
     if (prevId.current !== st.detailId) {
@@ -114,6 +118,7 @@ export default function DetailScreen() {
   if (!d) {
     return (
       <View style={{ flex: 1, backgroundColor: C.bg }}>
+        <Cosmos />
         <CloseBar onPress={close} />
       </View>
     );
@@ -137,6 +142,7 @@ export default function DetailScreen() {
         transform: [{ translateY: rise.interpolate({ inputRange: [0, 1], outputRange: [16, 0] }) }],
       }}
     >
+      <Cosmos />
       <CloseBar onPress={close} />
       <ScrollView
         ref={scrollRef}
@@ -145,18 +151,11 @@ export default function DetailScreen() {
         showsVerticalScrollIndicator={false}
       >
 
-        {/* 스와치 + 서브 + 시음 상태 */}
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14 }}>
-          <Swatch color={BU.cats[d.cat].color} />
-          <T style={{ fontSize: 11, color: ink(55) }}>{masked ? BU.cats[d.cat].ko : d.subKo}</T>
-          {d.src === 'dataset' && (
-            <Tag kind={masked ? 'neutral' : 'accent'} style={{ paddingVertical: 2 }}>{masked ? tr('Untasted', '미시음') : tr('Tasted', '시음함')}</Tag>
-          )}
-        </View>
-
-        {/* 이름 / 부제(제목과 다를 때만) · 도수 */}
-        <T sb style={{ fontSize: 25, lineHeight: 25 * 1.15, marginTop: 8, marginBottom: 4 }}>{masked ? '???' : d.ko}</T>
-        <T style={{ fontSize: 11.5, color: ink(55) }}>{[masked || d.en === d.ko ? '' : d.en, d.abv ? d.abv + '% vol' : ''].filter(Boolean).join(' · ')}</T>
+        <BottleDisplay bottle={d} masked={masked} tasted={drunk} uri={prod.data?.id === d.id ? prod.data.imageUrl : null} />
+        {!masked && !drunk && (
+          <Btn block style={{ marginTop: 16 }} label={tr('Add to my universe', '내 우주에 기록하기')}
+            onPress={() => registerTasting({ id: d.id, n: d.ko, iso: d.country, cl: d.cl, cat: d.cat, abv: d.abv, fpos: d.fpos })} />
+        )}
 
         {/* 내 보관함 — 관심(서버 상품 + 로그인) · 마신 날짜 */}
         {(col.available || !!tastedAt) && (
@@ -172,7 +171,7 @@ export default function DetailScreen() {
               />
             )}
             {!!tastedAt && (
-              <T style={{ fontSize: 11, color: ink(55) }}>
+              <T style={{ fontSize: 13, color: C.muted }}>
                 {tr('Tasted ', '시음일 ') + new Date(tastedAt).toLocaleDateString(locale(), { year: 'numeric', month: 'short', day: 'numeric' })}
               </T>
             )}
@@ -185,12 +184,12 @@ export default function DetailScreen() {
         {/* 서버 상품 정보 — 사진·스타일, 앱 데이터에 없는 원산지·소개만 */}
         <ProductInfo
           remote={prod}
-          hasOrigin={d.src === 'dataset' && !!d.country}
-          hasAbout={d.src === 'dataset' && !!d.desc && (getLang() === 'ko' || !/[가-힣]/.test(d.desc))}
+          hasOrigin={!!d.country && (!!d.region || !prod.data?.origin.region)}
+          hasAbout={!!hero || d.src === 'dataset' && !!d.desc && (getLang() === 'ko' || !/[가-힣]/.test(d.desc))}
         />
 
         {/* 원산지 (데이터셋 바틀 — CSV 원산지_국가·지역, 영어 표준 표기) */}
-        {d.src === 'dataset' && d.country && (
+        {d.src === 'dataset' && d.country && !!d.region && (
           <View style={{ marginTop: 14 }}>
             <SectionLabel top={0}>{tr('Origin', '원산지')}</SectionLabel>
             <T style={{ fontSize: 13, marginTop: 5, color: ink(82) }}>
@@ -208,7 +207,7 @@ export default function DetailScreen() {
 
         {/* hero 본문 */}
         {!!hero && (
-          <T style={{ fontSize: 13, lineHeight: 13 * 1.65, marginTop: 16, color: ink(82) }}>{hero.body}</T>
+          <T style={{ fontSize: 16, lineHeight: 24, marginTop: 16, color: ink(82) }}>{hero.body}</T>
         )}
 
         {/* 소개 · 출처 (데이터셋 바틀 — CSV 설명/출처) · 미시음은 마스킹.
@@ -216,7 +215,7 @@ export default function DetailScreen() {
         {d.src === 'dataset' && !masked && !!d.desc && (getLang() === 'ko' || !/[가-힣]/.test(d.desc)) && (
           <>
             <SectionLabel top={22}>{tr('About', '소개')}</SectionLabel>
-            <T style={{ fontSize: 13, lineHeight: 13 * 1.65, marginTop: 8, color: ink(82) }}>{d.desc}</T>
+            <T style={{ fontSize: 16, lineHeight: 24, marginTop: 8, color: ink(82) }}>{d.desc}</T>
           </>
         )}
         {d.src === 'dataset' && !masked && !!d.source && (
@@ -227,7 +226,7 @@ export default function DetailScreen() {
         {radar && (
         <>
         <SectionLabel top={26}>{tr('Flavor profile', '향미 프로필')}</SectionLabel>
-          <View style={{ marginTop: 6 }}>
+          <View style={{ marginTop: 12, alignItems: 'center', paddingVertical: 16, backgroundColor: C.card, borderRadius: 18 }}>
             <Svg width={220} height={198} viewBox="0 0 220 198">
               {/* 3단 육각 그리드 */}
               <Polygon
@@ -243,7 +242,7 @@ export default function DetailScreen() {
                 fill="none" stroke={C.neutral200} strokeWidth={1}
               />
               {/* 데이터 폴리곤 — 시안 18% 채움 + 1.5 스트로크 */}
-              <Polygon points={radarPts(radar)} fill="rgba(0,136,176,0.18)" stroke={C.accent} strokeWidth={1.5} />
+              <Polygon points={radarPts(radar)} fill="rgba(155,174,255,0.22)" stroke={C.accent} strokeWidth={1.5} />
               {/* 축 라벨 */}
               <SvgText x={110} y={9} textAnchor="middle" fontSize={10} fill={C.neutral600} fontFamily={font.regular}>{tr('Fruit', '과일')}</SvgText>
               <SvgText x={186} y={53} textAnchor="start" fontSize={10} fill={C.neutral600} fontFamily={font.regular}>{tr('Floral', '꽃')}</SvgText>
@@ -257,7 +256,7 @@ export default function DetailScreen() {
         )}
 
         {/* 향미 노트 태그 — 노트 보유 시(주로 시드) */}
-        {d.notes.length > 0 && (
+        {!masked && d.notes.length > 0 && (
           <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', marginTop: 10 }}>
             {d.notes.map((n) => (
               <Tag key={n} kind="neutral">{n}</Tag>
@@ -291,14 +290,14 @@ export default function DetailScreen() {
               <Swatch color={BU.cats[b.cat].color} />
               <View style={{ flex: 1, minWidth: 0 }}>
                 <T sb style={{ fontSize: 13.5 }}>{b.ko}</T>
-                <T style={{ fontSize: 10.5, color: ink(55) }}>{b.subKo}</T>
+                <T style={{ fontSize: 12, color: C.muted }}>{b.subKo}</T>
               </View>
               {cross && (
                 <Tag kind="accent2" style={{ flexShrink: 0 }}>
                   <T sb style={{ fontSize: 10, letterSpacing: 0.3, color: C.accent2_800 }}>{tr('Cross-category', '주종 경계')}</T>
                 </Tag>
               )}
-              <T style={{ fontSize: 11, color: ink(55), flexShrink: 0 }}>{'d ' + dist.toFixed(2)}</T>
+              <T style={{ fontSize: 13, color: C.muted, flexShrink: 0 }}>{'d ' + dist.toFixed(2)}</T>
             </Pressable>
           ))}
         </View>
@@ -312,7 +311,7 @@ export default function DetailScreen() {
               productId={d.id}
               state={my}
               onOpen={() => setReviewOn(true)}
-              onSignIn={() => set({ page: null, tab: 'acct' })}
+              onSignIn={() => set(openAuthPatch)}
             />
           </View>
         )}
@@ -496,7 +495,7 @@ function MyScores({ review }: { review: Review }) {
         return (
           <View key={ax} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
             <T style={{ width: 104, fontSize: 11, color: ink(65) }}>{AXIS_INFO[ax].label}</T>
-            <View style={{ flex: 1, height: 4, borderRadius: 2, backgroundColor: C.neutral200, overflow: 'hidden' }}>
+            <View style={{ flex: 1, height: 4, borderRadius: 14, backgroundColor: C.neutral200, overflow: 'hidden' }}>
               <View style={{ width: `${v * 10}%`, height: '100%', backgroundColor: C.accent }} />
             </View>
             <T sb style={{ width: 20, fontSize: 11, textAlign: 'right' }}>{String(v)}</T>

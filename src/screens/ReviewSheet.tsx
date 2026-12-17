@@ -161,7 +161,7 @@ function PickStep({ onPick }: { onPick: (s: ReviewType) => void }) {
       key={type}
       onPress={() => onPick(type)}
       style={({ pressed }) => [
-        { borderWidth: 1, borderColor: C.neutral300, backgroundColor: C.card, borderRadius: radius, paddingVertical: 14, paddingHorizontal: 14 },
+        { backgroundColor: C.card, borderRadius: radius, paddingVertical: 14, paddingHorizontal: 14 },
         pressed && { opacity: 0.6 },
       ]}
     >
@@ -196,7 +196,7 @@ function Segmented({ value, onChange, disabled }: { value: ReviewType; onChange:
     );
   };
   return (
-    <View style={{ flexDirection: 'row', padding: 3, borderRadius: radius, borderWidth: 1, borderColor: C.neutral200, backgroundColor: C.card }}>
+    <View style={{ flexDirection: 'row', padding: 3, borderRadius: radius, backgroundColor: C.card }}>
       {opt('short', tr('Quick', '간단'))}
       {opt('long', tr('Written', '글'))}
     </View>

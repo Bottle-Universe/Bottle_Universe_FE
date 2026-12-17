@@ -5,6 +5,7 @@ import React from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { C, ink } from '../theme/tokens';
 import { useBU } from '../state/store';
+import { openAuthPatch } from '../state/authNav';
 import { Btn, T } from '../components/ui';
 import { tr } from '../i18n';
 
@@ -19,12 +20,10 @@ export default function EmailVerifyScreen() {
     dismissEmailVerify();
     set({ introOn: false, tab: 'acct', page: null });
   };
-  // 실패: 로그인 화면에서 오류 안내 + 재발송(store 가 authError/authErrorCode 를 남김).
-  // 새로 연 브라우저는 데모(고스트) 계정이라 계정 탭이 로그인 화면이 아니므로 고스트면 비워 로그인 화면을 띄운다.
-  // (콜드스타트 때 프로필 로드가 인증 응답보다 늦게 끝날 수 있어, store 가 아니라 사용자가 누르는 이 시점에 처리한다.)
+  // 실패: 로그인 전용 화면에서 오류 안내 + 재발송(store 가 authError/authErrorCode 를 남기고, 화면을 열 때 지우지 않는다).
   const goToLogin = () => {
     dismissEmailVerify();
-    set((s) => ({ introOn: false, tab: 'acct', page: null, authView: 'login', profile: s.profile?.ghost ? null : s.profile }));
+    set((s) => ({ introOn: false, tab: 'acct', ...openAuthPatch({ ...s, page: null, backTo: null }) }));
   };
 
   return (

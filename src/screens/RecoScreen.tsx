@@ -1,3 +1,4 @@
+import { Cosmos } from '../components/Cosmos';
 // RecoScreen (U2) — 추천. "다음에 뭘 마실까"에 근거 있는 답. 취향 계열 매칭 + 교차 탐험.
 // 노출·탭·좋아요/별로는 reco 이벤트로 계측(관리자 콘솔 추천 성과로 이어짐). 시세·가치 문구 없음.
 // Like / Not for me 는 계정별로 기기에 저장 — Not for me 바틀은 다음에 이 화면을 열 때부터 추천에서 빠진다.
@@ -29,7 +30,7 @@ function Vote({ label, on, onColor, onPress }: { label: string; on: boolean; onC
 
 function RecoCard({ item, fb, onOpen, onVote }: { item: RecoItem; fb?: 'like' | 'dislike'; onOpen: () => void; onVote: (v: 'like' | 'dislike') => void }) {
   return (
-    <View style={{ borderWidth: 1, borderColor: C.neutral200, borderRadius: radius, padding: 14, marginTop: 10, backgroundColor: C.card }}>
+    <View style={{ borderRadius: radius, padding: 14, marginTop: 10, backgroundColor: C.card }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: item.sw }} />
         <T style={{ fontSize: 10.5, color: ink(55), flex: 1 }} numberOfLines={1}>{item.subKo}</T>
@@ -94,6 +95,7 @@ export default function RecoScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
+      <Cosmos />
       <CloseBar onPress={() => set({ page: null })} />
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingTop: 0, paddingHorizontal: 22, paddingBottom: 48 }} showsVerticalScrollIndicator={false}>
         <Overline>{tr('Bottle Universe · My taste', 'Bottle Universe · 내 취향')}</Overline>

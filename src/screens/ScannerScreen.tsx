@@ -1,3 +1,4 @@
+import { useAtlasInsets } from '../theme/useAtlasInsets';
 // 라벨 스캐너 — 실시간 카메라(expo-camera) / 업로드 사진 / 모의 바틀 폴백 + 스캔 진행 UI
 // 레퍼런스: dc.html data-screen-label="스캐너" (192–264행) + renderVals() 스캐너 값들
 import React, { useEffect, useRef } from 'react';
@@ -6,9 +7,8 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
 import { C, ink, paper, radius, shadow } from '../theme/tokens';
-import { T } from '../components/ui';
+import { Overline, T } from '../components/ui';
 import { CheckIcon } from '../components/Icons';
-import StarField from '../components/StarField';
 import { useBU } from '../state/store';
 import { tr } from '../i18n';
 
@@ -96,7 +96,7 @@ function MockBottle() {
       <LinearGradient colors={['#241e18', '#332a20', '#1d1712']} locations={[0, 0.6, 1]} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={{ width: 30, height: 50 }} />
       {/* 바디 */}
       <LinearGradient
-        colors={['#251f19', '#372d22', '#1b1611']} locations={[0, 0.45, 1]}
+        colors={['#472611', '#995521', '#2e190f']} locations={[0, 0.45, 1]}
         start={{ x: 0, y: 0.41 }} end={{ x: 1, y: 0.59 }}
         style={{ width: 118, height: 210, borderTopLeftRadius: 40, borderTopRightRadius: 40, borderBottomLeftRadius: 6, borderBottomRightRadius: 6, alignItems: 'center', paddingTop: 36, overflow: 'hidden' }}
       >
@@ -105,17 +105,17 @@ function MockBottle() {
         {/* 흰 라벨 */}
         <View
           style={{
-            width: 92, backgroundColor: '#f6f4f0', borderRadius: 1, paddingTop: 9, paddingHorizontal: 8, paddingBottom: 11, alignItems: 'center',
+            width: 92, backgroundColor: '#ecdfc4', borderRadius: 1, paddingTop: 9, paddingHorizontal: 8, paddingBottom: 11, alignItems: 'center',
             shadowColor: '#000', shadowOpacity: 0.55, shadowRadius: 5, shadowOffset: { width: 0, height: 1 }, elevation: 3,
           }}
         >
-          <T sb style={{ fontSize: 11, letterSpacing: 11 * 0.14 }}>KAVALAN</T>
-          <T sb style={{ fontSize: 16, letterSpacing: 16 * 0.04, marginTop: 2 }}>SOLIST</T>
-          <T it style={{ fontSize: 9.5, marginTop: 2 }}>Vinho Barrique</T>
-          <View style={{ height: 1, backgroundColor: C.text, opacity: 0.45, alignSelf: 'stretch', marginVertical: 7, marginHorizontal: 12 }} />
-          <T style={{ fontSize: 6.3, letterSpacing: 6.3 * 0.13 }}>SINGLE CASK STRENGTH</T>
-          <T style={{ fontSize: 6.9, marginTop: 5 }}>Cask No. W120217045A</T>
-          <T style={{ fontSize: 6.9, marginTop: 2, opacity: 0.6 }}>58.6% vol · 2020</T>
+          <T sb style={{ color: C.unkInk, fontSize: 11, letterSpacing: 11 * 0.14 }}>KAVALAN</T>
+          <T sb style={{ color: C.unkInk, fontSize: 16, letterSpacing: 16 * 0.04, marginTop: 2 }}>SOLIST</T>
+          <T it style={{ color: C.unkInk, fontSize: 9.5, marginTop: 2 }}>Vinho Barrique</T>
+          <View style={{ height: 1, backgroundColor: C.unkInk, opacity: 0.45, alignSelf: 'stretch', marginVertical: 7, marginHorizontal: 12 }} />
+          <T style={{ color: C.unkInk, fontSize: 6.3, letterSpacing: 6.3 * 0.13 }}>SINGLE CASK STRENGTH</T>
+          <T style={{ color: C.unkInk, fontSize: 6.9, marginTop: 5 }}>Cask No. W120217045A</T>
+          <T style={{ color: C.unkInk, fontSize: 6.9, marginTop: 2, opacity: 0.6 }}>58.6% vol · 2020</T>
         </View>
       </LinearGradient>
     </View>
@@ -128,7 +128,7 @@ function CamBtn({ label, onPress }: { label: string; onPress: () => void }) {
     <Pressable
       onPress={onPress}
       style={({ pressed }) => [
-        { paddingVertical: 6, paddingHorizontal: 13, borderRadius: 2, borderWidth: 1, borderColor: 'rgba(246,244,240,0.55)', backgroundColor: 'rgba(0,0,0,0.35)' },
+        { paddingVertical: 6, paddingHorizontal: 13, borderRadius: 14, borderWidth: 1, borderColor: 'rgba(246,244,240,0.55)', backgroundColor: 'rgba(0,0,0,0.35)' },
         pressed && { transform: [{ scale: 0.96 }] },
       ]}
     >
@@ -138,6 +138,7 @@ function CamBtn({ label, onPress }: { label: string; onPress: () => void }) {
 }
 
 export default function ScannerScreen() {
+  const insets = useAtlasInsets();
   const { st, set, startScan } = useBU();
   const camRef = useRef<CameraView>(null);
   const [, requestPermission] = useCameraPermissions();
@@ -200,7 +201,6 @@ export default function ScannerScreen() {
 
   // 표시 우선순위: 사진이 있으면 카메라 대신 사진 (RN 단순화 — 레퍼런스 photo 표시 조건의 photo-우선 해석)
   const showCam = st.camOn && !st.photo;
-  const camBadge = showCam ? tr('Live camera · AI recognition v0.9', '실시간 카메라 · AI 인식 v0.9') : st.photo ? tr('Uploaded photo · AI recognition v0.9', '업로드한 사진 · AI 인식 v0.9') : tr('AI recognition v0.9 demo', 'AI 인식 v0.9 데모');
   const captionText = showCam
     ? tr('Line the label up inside the frame', '라벨을 프레임 안에 맞춰 주세요')
     : st.photo
@@ -220,21 +220,20 @@ export default function ScannerScreen() {
 
   return (
     <View style={{ flex: 1 }}>
-      <StarField seed={2} height={200} />
       {/* 헤더 */}
-      <View style={{ paddingTop: 62, paddingHorizontal: 20, paddingBottom: 6 }}>
+      <View style={{ paddingTop: insets.headerTop, paddingLeft: 20, paddingRight: 20 + insets.headerRight, paddingBottom: 6 }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' }}>
-          <T style={{ fontSize: 10, letterSpacing: 10 * 0.13, textTransform: 'uppercase' }}>Bottle Universe</T>
-          <T style={{ fontSize: 10, letterSpacing: 10 * 0.06, color: ink(55) }}>{camBadge}</T>
+          <Overline>Bottle Universe</Overline>
+          <T style={{ fontSize: 10, letterSpacing: 10 * 0.06, color: ink(55) }}>{showCam ? 'LIVE' : st.photo ? 'PHOTO' : ''}</T>
         </View>
-        <T sb style={{ fontSize: 24, letterSpacing: -0.4, marginTop: 9, marginBottom: 2 }}>{tr('Label Scanner', '라벨 스캐너')}</T>
-        <T style={{ fontSize: 11.5, color: ink(55) }}>{tr('Point at a label and identification runs instantly', '라벨을 비추면 바로 인식해요')}</T>
+        <T sb style={{ fontSize: 28, letterSpacing: -0.6, marginTop: 9, marginBottom: 2 }}>{tr('Label Scanner', '라벨 스캐너')}</T>
+        <T style={{ fontSize: 14, color: C.muted }}>{tr('Frame the label, then tap the shutter.', '라벨을 맞추고 촬영 버튼을 누르세요.')}</T>
       </View>
 
       {/* 뷰파인더 */}
-      <View style={{ flex: 1, marginTop: 12, marginHorizontal: 16, minHeight: 320, borderRadius: radius, overflow: 'hidden' }}>
+      <View style={{ flex: 1, marginTop: 12, marginHorizontal: 16, minHeight: 180, borderRadius: radius, overflow: 'hidden' }}>
         <LinearGradient
-          colors={['#211c17', '#2c2620', '#171310']} locations={[0, 0.55, 1]}
+          colors={['#101018', '#302833', '#0e0e14']} locations={[0, 0.55, 1]}
           start={{ x: 0.33, y: 0.03 }} end={{ x: 0.67, y: 0.97 }}
           style={StyleSheet.absoluteFill}
         />
@@ -274,7 +273,7 @@ export default function ScannerScreen() {
                     </View>
                     <View style={{ flex: 1 }}>
                       <T sb style={{ fontSize: 12.5 }}>{d[0]}</T>
-                      <T style={{ fontSize: 10.5, color: ink(55) }}>{d[1]}</T>
+                      <T style={{ fontSize: 12, color: C.muted }}>{d[1]}</T>
                     </View>
                   </View>
                 );
@@ -287,7 +286,7 @@ export default function ScannerScreen() {
           <View style={{ position: 'absolute', bottom: 14, left: 0, right: 0, alignItems: 'center', gap: 8 }}>
             <T
               style={{
-                textAlign: 'center', fontSize: 10.5, letterSpacing: 10.5 * 0.06, paddingHorizontal: 20,
+                textAlign: 'center', fontSize: 13, paddingHorizontal: 20,
                 color: 'rgba(246,244,240,0.72)',
                 textShadowColor: 'rgba(0,0,0,0.6)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4,
               }}
@@ -313,19 +312,28 @@ export default function ScannerScreen() {
       </View>
 
       {/* 셔터 */}
-      <View style={{ paddingTop: 16, paddingBottom: 92, alignItems: 'center', gap: 8 }}>
+      <View style={{ paddingTop: 16, paddingBottom: insets.bottom + 80, alignItems: 'center', gap: 8 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+        <Pressable accessibilityRole="button" disabled={st.scanning} onPress={() => void pickPhoto()} style={{ flex: 1, alignItems: 'center', paddingVertical: 14 }}>
+          <T style={{ color: C.accent700 }}>{tr('Photos', '사진첩')}</T>
+        </Pressable>
         <Pressable
+          accessibilityRole="button" accessibilityLabel={tr("Scan a label", "라벨 스캔")}
           onPress={() => void onShutter()}
           disabled={st.scanning}
           style={({ pressed }) => [
-            { width: 64, height: 64, borderRadius: 32, borderWidth: 2.5, borderColor: C.text, backgroundColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
+            { width: 64, height: 64, borderRadius: 32, borderWidth: 2.5, borderColor: C.accent, backgroundColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
             st.scanning && { opacity: 0.45 },
             pressed && !st.scanning && { transform: [{ scale: 0.94 }] },
           ]}
         >
-          <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: C.text }} />
+          <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: C.accent }} />
         </Pressable>
-        <T style={{ fontSize: 10.5, color: ink(55) }}>{st.scanning ? tr('Recognizing…', '인식 중…') : tr('Tap to identify label', '눌러서 라벨 인식')}</T>
+        <Pressable accessibilityRole="button" disabled={st.scanning} onPress={() => set({ tab: 'universe', uniMode: 'space', searchOn: true, q: '', filterOn: false, sel: null })} style={{ flex: 1, alignItems: 'center', paddingVertical: 14 }}>
+          <T style={{ color: C.accent700 }}>{tr('Search', '이름 검색')}</T>
+        </Pressable>
+        </View>
+        <T style={{ fontSize: 12, color: C.muted }}>{st.scanning ? tr('Recognizing…', '인식 중…') : tr('Tap to identify label', '눌러서 라벨 인식')}</T>
       </View>
     </View>
   );

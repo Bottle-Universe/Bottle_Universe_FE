@@ -1,8 +1,8 @@
 // 상세 화면의 서버 섹션 — 상품 정보(GET /v1/products/{id}), 향미 평균(…/flavor), 비슷한 바틀(…/recommendations).
 // 모두 로그인 없이 된다. 서버 상품이 아니거나 실패하면 조용히 숨긴다(상세의 나머지는 앱 데이터로 그대로).
 // 서버 한국어 문구는 쓰지 않는다 — 축은 AXIS_INFO 영어 이름, 주종은 앱 표기.
-import React, { useEffect, useState } from 'react';
-import { Image, Platform, Pressable, View } from 'react-native';
+import React from 'react';
+import { Pressable, View } from 'react-native';
 import { BU, Cat } from '../data/bottles';
 import { C, ink } from '../theme/tokens';
 import { T, Tag } from '../components/ui';
@@ -19,43 +19,23 @@ const CAT_KEY: Record<string, Cat> = { 위스키: 'whisky', 증류주: 'whisky',
 export const catOf = (category: string): Cat | null => CAT_KEY[category.trim()] ?? null;
 
 function Label({ children, top = 28 }: { children: string; top?: number }) {
-  return <T style={{ marginTop: top, fontSize: 10, letterSpacing: 10 * 0.11, textTransform: 'uppercase', color: ink(55) }}>{children}</T>;
+  return <T style={{ marginTop: top, fontSize: 12, letterSpacing: 1.1, textTransform: 'uppercase', color: ink(55) }}>{children}</T>;
 }
 
-// 상품 사진 — 이미지 호스트가 다른 사이트 Referer 를 막는 경우가 있어(hotlink 403) 웹은 no-referrer <img> 로 그린다.
-// (react-native-web Image 는 referrerPolicy 를 지원하지 않음. 네이티브는 Referer 를 보내지 않는다.) 실패하면 숨긴다.
-const IMG: { width: number; height: number; borderRadius: number } = { width: 72, height: 108, borderRadius: 2 };
-function ProductPhoto({ uri, alt, onError }: { uri: string; alt: string; onError: () => void }) {
-  if (Platform.OS === 'web') {
-    return React.createElement('img', {
-      src: uri, alt, referrerPolicy: 'no-referrer', onError,
-      style: { ...IMG, objectFit: 'contain', backgroundColor: C.card, flexShrink: 0 },
-    });
-  }
-  return <Image source={{ uri }} resizeMode="contain" accessibilityLabel={alt} onError={onError} style={{ ...IMG, backgroundColor: C.card }} />;
-}
-
-// ── 상품 정보: 사진 · 스타일 · 원산지 · 소개 · 출처 (앱 데이터에 없는 것만) ──
 export function ProductInfo({ remote, hasOrigin, hasAbout }: { remote: Remote<ProductDetail>; hasOrigin: boolean; hasAbout: boolean }) {
-  const [imgFailed, setImgFailed] = useState(false);
   const p = remote.data;
-  useEffect(() => { setImgFailed(false); }, [p?.imageUrl]);
   if (!p) return null;
-  const photo = p.imageUrl && !imgFailed ? p.imageUrl : null;
   const style = shown(p.style);
   const region = shown(p.origin.region);
   const ctry = getLang() === 'ko' ? (p.origin.iso ? countryName(p.origin.iso) : '') || p.origin.country || p.origin.nameEn : p.origin.nameEn;
   const origin = [ctry, region].filter(Boolean).join(' · ');
   const about = shown(p.description);
   const facts = [style, p.vintage ? tr(`Vintage ${p.vintage}`, `빈티지 ${p.vintage}`) : '', p.abv != null && p.abvEstimated ? tr(`~${p.abv}% vol (estimated)`, `약 ${p.abv}% vol (추정)`) : ''].filter(Boolean).join(' · ');
-  if (!photo && !facts && (hasOrigin || !origin) && (hasAbout || !about)) return null;
+  if (!facts && (hasOrigin || !origin) && (hasAbout || !about)) return null;
   return (
     <View>
-      {(!!photo || !!facts) && (
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 16 }}>
-          {!!photo && <ProductPhoto uri={photo} alt={p.name} onError={() => setImgFailed(true)} />}
-          {!!facts && <T style={{ flex: 1, fontSize: 12, color: ink(70), lineHeight: 18 }}>{facts}</T>}
-        </View>
+      {!!facts && (
+        <T style={{ marginTop: 16, fontSize: 14, color: C.muted, lineHeight: 21 }}>{facts}</T>
       )}
       {!hasOrigin && !!origin && (
         <>
@@ -66,7 +46,7 @@ export function ProductInfo({ remote, hasOrigin, hasAbout }: { remote: Remote<Pr
       {!hasAbout && !!about && (
         <>
           <Label top={22}>{tr('About', '소개')}</Label>
-          <T style={{ fontSize: 13, lineHeight: 13 * 1.65, marginTop: 8, color: ink(82) }}>{about}</T>
+          <T style={{ fontSize: 16, lineHeight: 24, marginTop: 8, color: ink(82) }}>{about}</T>
           {!!p.source && <T style={{ fontSize: 10, letterSpacing: 0.4, color: ink(45), marginTop: 14 }}>{tr('Source · ', '출처 · ') + p.source}</T>}
         </>
       )}

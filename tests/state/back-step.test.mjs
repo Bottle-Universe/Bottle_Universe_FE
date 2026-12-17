@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const { backStep } = await import('../../src/state/useHardwareBack.ts');
 
 const base = {
-  tab: 'scan', page: null, backTo: null, scanResultOn: false, emailVerify: null,
+  tab: 'universe', page: null, backTo: null, scanResultOn: false, emailVerify: null,
   searchOn: false, q: '', filterOn: false, hintOn: false, sel: null, focus: null, country: null, uniMode: null,
   profile: null, socialNicknamePrompt: null, authView: 'login',
 };
@@ -36,9 +36,9 @@ test('상세에서 돌아갈 곳이 있으면 그 화면으로', () => {
   assert.deepEqual(patch, { page: 'report', backTo: null });
 });
 
-test('우주: 검색창 → 필터 → 힌트 → 선택 카드 → 선택 나라 → 지구본→별자리 → 첫 탭 → 종료', () => {
+test('우주: 검색창 → 필터 → 힌트 → 선택 카드 → 선택 나라 → 지구본→별자리 → 종료', () => {
   const { steps } = pressUntilExit({ tab: 'universe', searchOn: true, filterOn: true, hintOn: true, sel: 'x', country: { id: '826' }, uniMode: 'globe' });
-  assert.deepEqual(steps, ['searchOn', 'filterOn', 'hintOn', 'sel', 'country', 'uniMode', 'tab', 'EXIT']);
+  assert.deepEqual(steps, ['searchOn', 'filterOn', 'hintOn', 'sel', 'country', 'uniMode', 'EXIT']);
 });
 
 test('팝업이 먼저: 이메일 인증 결과 → 스캔 결과 → 서브 화면', () => {
@@ -46,11 +46,29 @@ test('팝업이 먼저: 이메일 인증 결과 → 스캔 결과 → 서브 화
   assert.deepEqual(steps, ['emailVerify', 'scanResultOn', 'page', 'EXIT']);
 });
 
-test('비로그인 계정 탭: 닉네임 입력 → 가입 화면 → 로그인 화면(첫 탭으로) → 종료', () => {
-  const { steps } = pressUntilExit({ tab: 'acct', socialNicknamePrompt: 'google', authView: 'signup' });
-  assert.deepEqual(steps, ['socialNicknamePrompt', 'authView', 'tab', 'EXIT']);
+test('로그인 화면: 닉네임 입력 → 가입 화면 → 로그인 화면 닫기 → 계정 탭에서 첫 탭으로 → 종료', () => {
+  const { steps, s } = pressUntilExit({ tab: 'acct', page: 'auth', authReturn: { page: null, backTo: null }, socialNicknamePrompt: 'google', authView: 'signup' });
+  assert.equal(steps[0], 'socialNicknamePrompt');
+  assert.equal(steps[1], 'authView');
+  assert.ok(steps[2].split('+').includes('page'));
+  assert.deepEqual(steps.slice(3), ['tab', 'EXIT']);
+  assert.equal(s.authReturn, null);
 });
 
-test('첫 탭(스캔)에서 닫을 게 없으면 처리하지 않음(종료 안내로)', () => {
+test('상세에서 연 로그인 화면을 닫으면 그 상세(와 상세의 돌아갈 곳)로 돌아간다', () => {
+  let patch;
+  backStep({ ...base, page: 'auth', authReturn: { page: 'detail', backTo: 'scans' } }, (p) => { patch = p; }, () => {});
+  assert.equal(patch.page, 'detail');
+  assert.equal(patch.backTo, 'scans');
+  assert.equal(patch.authReturn, null);
+});
+
+test('첫 탭(우주)에서 닫을 게 없으면 처리하지 않음(종료 안내로)', () => {
   assert.equal(backStep(base, () => { throw new Error('no set'); }, () => {}), false);
+});
+
+test('도감과 스캐너에서 뒤로 가면 우주 탭이 열린다', () => {
+  for (const tab of ['atlas', 'scan']) {
+    assert.deepEqual(pressUntilExit({ tab }).steps, ['tab', 'EXIT']);
+  }
 });

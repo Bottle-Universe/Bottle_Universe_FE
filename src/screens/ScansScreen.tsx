@@ -1,3 +1,4 @@
+import { Cosmos } from '../components/Cosmos';
 // 스캔 기록 — 로그인 상태로 찍은 라벨 스캔(서버 GET /v1/users/me/scans). 최신순, 더 보기, 삭제(한 번 더 확인).
 // 매칭된 상품이 있으면 탭해서 상세로. 매칭이 없으면 서버가 읽은 라벨 문구만 보여 준다.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -78,6 +79,7 @@ export default function ScansScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
+      <Cosmos />
       <CloseBar onPress={() => set({ page: null })} />
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingTop: 0, paddingHorizontal: 22, paddingBottom: 48 }} showsVerticalScrollIndicator={false}>
         <Overline>{tr('Bottle Universe · My account', 'Bottle Universe · 내 계정')}</Overline>
