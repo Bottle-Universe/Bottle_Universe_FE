@@ -80,10 +80,20 @@ export async function countryPage(iso: string, opts: { cursor?: string | null; c
     return { source: 'server', rows: p.items.map(serverRow), cursor: p.nextCursor, total };
   } catch (e) {
     if (opts.cursor) throw e; // 서버로 넘기던 중 실패 — 앱 데이터로 갈아타지 않고 오류로
-    const all = await loadCountry(iso).catch(() => [] as DogamBottle[]);
-    const rows = all.filter((b) => (!opts.cat || b.cat === opts.cat) && (!q || localMatch(b, q)));
-    return { source: 'local', rows, cursor: null, total: rows.length };
+    return localPage(iso, opts.cat ?? null, q);
   }
+}
+
+// 앱 데이터(오프라인 대비)에서 같은 조건으로 거른 전체 목록
+async function localPage(iso: string, cat: Cat | null, q: string): Promise<CountryPage> {
+  const all = await loadCountry(iso).catch(() => [] as DogamBottle[]);
+  const rows = all.filter((b) => (!cat || b.cat === cat) && (!q || localMatch(b, q.trim())));
+  return { source: 'local', rows, cursor: null, total: rows.length };
+}
+
+// 서버 응답(약 7초)을 기다리는 동안 먼저 보여 줄 앱 데이터 목록. 기억하지 않는다 — 서버 값이 오면 바로 교체된다.
+export async function previewCountryList(iso: string, cat: Cat | null, q = ''): Promise<CountryList> {
+  return { ...(await localPage(iso, cat, q)), at: Date.now() };
 }
 
 // ── 국가별 목록 캐시 ─────────────────────────────────────────────────────
