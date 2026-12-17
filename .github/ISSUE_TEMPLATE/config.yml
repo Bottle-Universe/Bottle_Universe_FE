@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 협업 컨벤션
+    url: https://github.com/Bottle-Universe/Bottle_Universe_FE/blob/main/CONTRIBUTING.md
+    about: 브랜치·커밋·이슈·PR 규칙
