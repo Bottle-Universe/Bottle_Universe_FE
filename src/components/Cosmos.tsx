@@ -1,5 +1,5 @@
-import React, { useEffect, useRef } from 'react';
-import { Animated, Image, StyleSheet, useWindowDimensions, View } from 'react-native';
+import React from 'react';
+import { Image, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { C } from '../theme/tokens';
 
@@ -7,25 +7,10 @@ const sky = require('../../assets/milky-way.png');
 const BG_BLUR = 14;
 
 // 한 장의 원본을 화면 용도에 맞춰 배치한다.
-// 우주(sky) 화면은 사진 없이 빈 밤하늘만 깐다 — 고정된 배경이 회전하는 별자리와 따로 놀지 않게.
-// 우주 탭 배경 — 별자리는 인디고, 지구본은 검은 밤하늘. 모드가 바뀌면 두 색을 교차한다.
-function SkyBase({ globe }: { globe: boolean }) {
-  const indigo = useRef(new Animated.Value(globe ? 0 : 1)).current;
-  useEffect(() => {
-    Animated.timing(indigo, { toValue: globe ? 0 : 1, duration: 420, useNativeDriver: true }).start();
-  }, [globe, indigo]);
-  return (
-    <View pointerEvents="none" accessible={false} style={[StyleSheet.absoluteFill, { backgroundColor: C.night }]}>
-      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: C.space, opacity: indigo }]} />
-    </View>
-  );
-}
-
-export const Cosmos = React.memo(function Cosmos({ scene = 'reading', globe = false }: { scene?: 'intro' | 'reading' | 'sky'; globe?: boolean }) {
+export const Cosmos = React.memo(function Cosmos({ scene = 'reading' }: { scene?: 'intro' | 'reading' }) {
   const { width, height } = useWindowDimensions();
   const intro = scene === 'intro';
   const w = Math.max(width, height * (intro ? 2 / 3 : 1.26));
-  if (scene === 'sky') return <SkyBase globe={globe} />;
   return (
     <View pointerEvents="none" accessible={false} style={[StyleSheet.absoluteFill, { overflow: 'hidden', backgroundColor: C.night }]}>
       {/* 인트로는 일러스트를 선명하게 두고, 나머지 화면은 배경을 흐려 별·카드·글자가 떠 보이게 한다. */}

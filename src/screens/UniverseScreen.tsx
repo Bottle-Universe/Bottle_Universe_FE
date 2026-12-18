@@ -15,7 +15,6 @@ import {
   ViewStyle,
 } from 'react-native';
 import BirthLight from '../components/BirthLight';
-import { Cosmos } from '../components/Cosmos';
 import Slider from '@react-native-community/slider';
 import { birthDuration } from '../three/starBirth';
 import { skyFilters } from '../three/skyFilters';
@@ -433,7 +432,6 @@ export default function UniverseScreen() {
 
   return (
     <View style={{ flex: 1, overflow: 'hidden', backgroundColor: C.night }}>
-      <Cosmos scene="sky" globe={!dark} />
       {/* 별을 향해 다가가고, 지구본에서 멀어지는 방향을 전환 전후에 유지한다. */}
       <Animated.View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
         opacity: Animated.subtract(1, veil),

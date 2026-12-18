@@ -2,7 +2,6 @@
 export const C = {
   bg: '#090a0f',
   night: '#06070b',
-  space: '#0b0e1a', // 별자리 우주 배경 — 예전 인디고 밤하늘
   text: '#ffffff',
   accent: '#fbf8f4',
   accent2: '#f1b194',
