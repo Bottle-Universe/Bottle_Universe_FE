@@ -77,7 +77,7 @@ export class UniverseEngine {
   // 씬 객체
   // 모드 전환마다 셰이더를 폐기하고 다시 컴파일하지 않도록 주종별 재질을 재사용한다.
   private pointMaterials = new Map<string, { core: THREE.PointsMaterial; glow: THREE.PointsMaterial }>();
-  // 지구본 배경(잔별·은하수·성운)의 반짝임 셰이더가 공유하는 시간 — 프레임마다 값 하나만 바꾼다.
+  // 우주 배경(잔별·은하수·성운)의 반짝임 셰이더가 공유하는 시간 — 프레임마다 값 하나만 바꾼다.
   private _time = { value: 0 };
   private _nebula?: THREE.Mesh;
   private _starfield: THREE.Points[] = [];
@@ -91,8 +91,6 @@ export class UniverseEngine {
   private _GR = 2.2;
   private _map?: MapTexture;
   private warmup?: number;
-  private _spark!: THREE.Points;
-  private _sparkMat!: THREE.PointsMaterial;
   private _marker!: THREE.Sprite;
   private _dotTex!: THREE.Texture;
   private _glowTex!: THREE.Texture;
@@ -151,7 +149,7 @@ export class UniverseEngine {
 
     const T = THREE;
     const scene = (this.scene = new T.Scene());
-    scene.fog = new T.Fog(C.space, 11, 32);
+    scene.fog = new T.Fog(C.night, 11, 32);
     this.cam = new T.PerspectiveCamera(50, Math.max(ptW, 1) / Math.max(ptH, 1), 0.1, 100);
 
     const ren = this.ren = createRenderer(gl);
@@ -219,20 +217,7 @@ export class UniverseEngine {
     globe.add(new T.LineSegments(new T.BufferGeometry().setFromPoints(equator), eqMat));
     scene.add(globe); this._globe = globe;
 
-    // 우주 먼지 300개
-    const SN = 300;
-    const sPos = new Float32Array(SN * 3), sBase = new Float32Array(SN * 3), sPh = new Float32Array(SN);
-    for (let si = 0; si < SN; si++) {
-      for (let ax = 0; ax < 3; ax++) sBase[si * 3 + ax] = sPos[si * 3 + ax] = (this.rand(si, ax) - 0.5) * 9.2;
-      sPh[si] = this.rand(si, 3) * Math.PI * 2;
-    }
-    const sGeo = new T.BufferGeometry(); sGeo.setAttribute('position', new T.BufferAttribute(sPos, 3));
-    this._sparkMat = new T.PointsMaterial({ map: this._glowTex, color: 0x8ecae6, size: 0.3, transparent: true, opacity: 0, depthWrite: false, blending: T.AdditiveBlending, sizeAttenuation: true });
-    this._spark = new T.Points(sGeo, this._sparkMat);
-    this._spark.userData = { base: sBase, ph: sPh, n: SN };
-    scene.add(this._spark);
-
-    // 지구본 모드 배경 — 잔별·은하수 띠·성운. 별자리 모드에서는 숨기고 예전처럼 우주 먼지만 보인다.
+    // 우주 배경 — 잔별·은하수 띠·성운. 별자리와 지구본 두 모드가 같은 밤하늘을 쓴다.
     this.addStarfield(scene);
 
     // 선택 마커 (링 스프라이트)
@@ -464,8 +449,6 @@ export class UniverseEngine {
   }
 
   private now() { return typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now(); }
-  // 결정적 의사난수 (Math.random 대체 — 먼지 분포용)
-  private rand(a: number, b: number) { return Math.abs(BU.hash('spark' + a, b)) * 2; }
 
   resize(ptW: number, ptH: number) {
     this.ptW = ptW; this.ptH = ptH;
@@ -904,12 +887,7 @@ export class UniverseEngine {
   }
 
   private _env() {
-    const space = this.mode === 'space';
-    this._sparkMat.opacity = 0.55; this._spark.visible = space;
-    this._globe.visible = !space;
-    for (const p of this._starfield) p.visible = !space;
-    if (this._nebula) this._nebula.visible = !space;
-    (this.scene.fog as THREE.Fog).color.set(space ? C.space : C.night);
+    this._globe.visible = this.mode === 'globe';
   }
 
   setBirth(request: { id: string; first: boolean } | null) {
@@ -1234,7 +1212,7 @@ export class UniverseEngine {
     if (this.mode === 'globe' && !this._map) this.prepareMap();
     const dt = this.lastFrame ? Math.min(4, (t - this.lastFrame) * 0.06) : 1;
     this.lastFrame = t;
-    if (this.mode === 'globe') this._time.value = (t / 1000) % 3600;
+    this._time.value = (t / 1000) % 3600;
     this._frameCount++;
     if (this._frameCount === 1) console.log('[BU] first frame called');
     const s = this._sph, gl = this._goal;
@@ -1267,15 +1245,6 @@ export class UniverseEngine {
       for (const pk in this._points) (this._points[pk].core.material as THREE.PointsMaterial).size = psz;
     }
     if (this._marker.visible) { const k = (0.5 + 0.07 * Math.sin(t * 0.005)) * df; this._marker.scale.set(k, k, 1); }
-    if (this._spark && this._spark.visible) {
-      const ud = this._spark.userData as { base: Float32Array; ph: Float32Array; n: number };
-      const arr = this._spark.geometry.attributes.position.array as Float32Array;
-      for (let di = 0; di < ud.n; di++) {
-        arr[di * 3] = ud.base[di * 3] + Math.cos(t * 0.00022 + ud.ph[di]) * 0.22;
-        arr[di * 3 + 1] = ud.base[di * 3 + 1] + Math.sin(t * 0.0003 + ud.ph[di] * 1.7) * 0.3;
-      }
-      this._spark.geometry.attributes.position.needsUpdate = true;
-    }
     if (this._fx.length) {
       const keep: typeof this._fx = [];
       for (const f of this._fx) {
