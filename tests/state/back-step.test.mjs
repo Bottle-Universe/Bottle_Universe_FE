@@ -36,6 +36,12 @@ test('상세에서 돌아갈 곳이 있으면 그 화면으로', () => {
   assert.deepEqual(patch, { page: 'report', backTo: null });
 });
 
+test('설정에서 연 인사이트 콘솔 → 설정 → 탭 화면 → 첫 탭 → 종료', () => {
+  const { steps, s } = pressUntilExit({ tab: 'acct', page: 'insights' });
+  assert.deepEqual(steps, ['page', 'page', 'tab', 'EXIT']);
+  assert.equal(s.page, null);
+});
+
 test('도감 탭: 추천 → 내 도감 → 첫 탭 → 종료', () => {
   const { steps } = pressUntilExit({ tab: 'atlas', atlasView: 'reco' });
   assert.deepEqual(steps, ['atlasView', 'tab', 'EXIT']);

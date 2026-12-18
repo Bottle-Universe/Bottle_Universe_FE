@@ -8,6 +8,7 @@ import { BackHandler, Platform, ToastAndroid } from 'react-native';
 import { bus } from '../lib/events';
 import type { BUState } from './store';
 import { closeAuthPatch } from './authNav';
+import { parentPage } from './pages';
 
 type Setter = (patch: Partial<BUState> | ((s: BUState) => Partial<BUState>)) => void;
 
@@ -23,7 +24,7 @@ export function backStep(s: BUState, set: Setter, emitCountryClear: () => void):
     if (s.authView === 'signup') { set({ authView: 'login', authError: null, authErrorCode: null }); return true; }
     set(closeAuthPatch(s)); return true;
   }
-  if (s.page) { set({ page: s.page === 'detail' ? s.backTo ?? null : null, backTo: null }); return true; }
+  if (s.page) { set({ page: s.page === 'detail' ? s.backTo ?? null : parentPage(s.page), backTo: null }); return true; }
   if (s.tab === 'universe') {
     if (s.searchOn) { set({ searchOn: false, q: '' }); return true; }
     if (s.filterOn) { set({ filterOn: false }); return true; }

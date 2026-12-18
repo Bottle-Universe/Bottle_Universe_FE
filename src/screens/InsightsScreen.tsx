@@ -7,6 +7,7 @@ import { ScrollView, View } from 'react-native';
 import { readEvents, seedSampleEvents, clearEvents, AnalyticsEvent } from '../analytics/events';
 import { computeInsights, Insights, MixItem, FunnelStep } from '../analytics/insights';
 import { useBU } from '../state/store';
+import { parentPage } from '../state/pages';
 import { C, ink, radius } from '../theme/tokens';
 import { Btn, CloseBar, NewsRule, Overline, T } from '../components/ui';
 import { locale, tr } from '../i18n';
@@ -125,7 +126,7 @@ export default function InsightsScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <Cosmos />
-      <CloseBar onPress={() => set({ page: null })} />
+      <CloseBar onPress={() => set({ page: parentPage('insights') })} />
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingTop: 0, paddingHorizontal: 22, paddingBottom: 48 }} showsVerticalScrollIndicator={false}>
         <Overline>{tr('Bottle Universe · Admin console', 'Bottle Universe · 관리자 콘솔')}</Overline>
         <T sb style={{ fontSize: 24, letterSpacing: -0.4, marginTop: 4, marginBottom: 3 }}>{tr('Insights console', '인사이트 콘솔')}</T>

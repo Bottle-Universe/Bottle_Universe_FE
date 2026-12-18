@@ -23,6 +23,7 @@ import DetailScreen from './src/screens/DetailScreen';
 import InsightsScreen from './src/screens/InsightsScreen';
 import ReportScreen from './src/screens/ReportScreen';
 import ScansScreen from './src/screens/ScansScreen';
+import SettingsScreen from './src/screens/SettingsScreen';
 import { useHardwareBack } from './src/state/useHardwareBack';
 import MyReviewsScreen from './src/screens/MyReviewsScreen';
 import AuthScreen from './src/screens/AuthScreen';
@@ -101,6 +102,13 @@ function Shell() {
       {st.page === 'myreviews' && (
         <SheetIn style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 5 }}>
           <MyReviewsScreen />
+        </SheetIn>
+      )}
+
+      {/* z5 — 설정 (나 탭의 톱니 버튼, 풀스크린 push) */}
+      {st.page === 'settings' && (
+        <SheetIn style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 5 }}>
+          <SettingsScreen />
         </SheetIn>
       )}
 

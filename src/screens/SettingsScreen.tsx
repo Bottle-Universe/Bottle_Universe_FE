@@ -1,0 +1,135 @@
+// 설정 — 나 탭 머리의 톱니 버튼으로 여는 풀스크린 화면.
+// 계정(로그인·로그아웃), 앱(언어), 데모·관리 도구(인사이트 콘솔·데모 시음 기록)를 한곳에 모은다.
+import React, { useState } from 'react';
+import { Alert, Platform, Pressable, ScrollView, View } from 'react-native';
+import { Cosmos } from '../components/Cosmos';
+import { Card, CloseBar, Divider, Overline, SectionHeader, T } from '../components/ui';
+import { ListRow, RowIcon } from '../components/ListRow';
+import { buildDemoRecords } from '../data/demo';
+import { seedSampleEvents } from '../analytics/events';
+import { useBU } from '../state/store';
+import { isSignedIn, openAuthPatch } from '../state/authNav';
+import { C, ink } from '../theme/tokens';
+import { Lang, setLang, tr, useLang } from '../i18n';
+
+// 언어 — 세그먼트 컨트롤. 서버에서 받은 상품명·설명 등은 바뀌지 않는다.
+function LanguageRow() {
+  const lang = useLang();
+  const opts: { k: Lang; label: string }[] = [{ k: 'en', label: 'English' }, { k: 'ko', label: '한국어' }];
+  return (
+    <View style={{ paddingVertical: 12, paddingHorizontal: 16, gap: 10 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 13 }}>
+        <RowIcon ic="globe" />
+        <T sb style={{ flex: 1, fontSize: 15 }}>{tr('Language', '언어')}</T>
+        <View style={{ flexDirection: 'row', padding: 3, borderRadius: 14, backgroundColor: ink(8) }}>
+          {opts.map((o) => {
+            const on = lang === o.k;
+            return (
+              <Pressable key={o.k} onPress={() => setLang(o.k)} accessibilityRole="button" accessibilityState={{ selected: on }}
+                style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 11, backgroundColor: on ? C.accent : 'transparent' }}>
+                <T sb style={{ fontSize: 12.5, color: on ? C.night : ink(75) }}>{o.label}</T>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+      <T style={{ fontSize: 11, color: ink(45), lineHeight: 15, marginLeft: 45 }}>
+        {tr('Product names, descriptions and reviews from the server stay as they are.', '서버에서 받은 상품명·설명·리뷰는 원문 그대로 보여요.')}
+      </T>
+    </View>
+  );
+}
+
+// 계정 줄의 이니셜 원 — 나 탭 프로필 사진과 같은 글자
+function Initial({ name }: { name: string }) {
+  return (
+    <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: C.accent100, alignItems: 'center', justifyContent: 'center' }}>
+      <T sb style={{ fontSize: 14, color: C.accent800 }}>{name.trim()[0] || '?'}</T>
+    </View>
+  );
+}
+
+export default function SettingsScreen() {
+  const { st, set, logout, markTasted } = useBU();
+  useLang(); // 언어를 바꾸면 이 화면 문구도 바로 바뀐다
+  const prof = st.profile;
+  const signedIn = isSignedIn(prof);
+
+  // PPT 시연용 데모 시음 데이터 로드 상태 — null=미실행, 'loading', 숫자=등록 개수, failed=다시 누를 수 있음
+  const [demoState, setDemoState] = useState<null | 'loading' | 'failed' | number>(null);
+  const loadDemo = async () => {
+    if (demoState === 'loading') return;
+    setDemoState('loading');
+    try {
+      const recs = await buildDemoRecords();
+      if (!recs.length) throw new Error('no demo records');
+      recs.forEach(markTasted); // 실데이터 레코드 등록 → 별자리·지구본·과제·리포트 즉시 채워짐
+      seedSampleEvents(); // 인사이트 콘솔 데모 이벤트(퍼널·KPI)도 함께
+      setDemoState(recs.length);
+    } catch {
+      setDemoState('failed');
+    }
+  };
+  const demoLabel = demoState === 'loading' ? tr('Loading demo…', '데모 불러오는 중…')
+    : typeof demoState === 'number' ? tr(`Demo loaded · ${demoState} bottles`, `데모 불러옴 · ${demoState}개 바틀`)
+    : demoState === 'failed' ? tr('Couldn’t load demo — try again', '데모를 불러오지 못했어요 — 다시 시도')
+    : tr('Load demo tastings', '데모 시음 기록 불러오기');
+
+  // 로그아웃은 되돌리기 번거로워 한 번 묻는다. 웹은 확인 창이 없어 바로 진행한다.
+  const confirmLogout = () => {
+    if (Platform.OS === 'web') { logout(); return; }
+    Alert.alert(tr('Log out?', '로그아웃할까요?'), tr('Your tastings stay saved in your account.', '시음 기록은 계정에 그대로 남아 있어요.'), [
+      { text: tr('Cancel', '취소'), style: 'cancel' },
+      { text: tr('Log out', '로그아웃'), style: 'destructive', onPress: logout },
+    ]);
+  };
+  // 서버 계정(sub)이면 로그인 수단, 아니면 이 기기에만 있는 로컬 계정
+  const via = prof?.provider === 'google' ? 'Google' : prof?.provider === 'kakao' ? tr('Kakao', '카카오') : tr('email', '이메일');
+  const accountSub = prof?.sub ? tr(`Signed in with ${via}`, `${via}로 로그인됨`) : tr('Saved on this device only', '이 기기에만 저장되는 계정');
+
+  return (
+    <View style={{ flex: 1, backgroundColor: C.bg }}>
+      <Cosmos />
+      <CloseBar onPress={() => set({ page: null })} />
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 22, paddingBottom: 48 }} showsVerticalScrollIndicator={false}>
+        <Overline>Bottle Universe</Overline>
+        <T sb style={{ fontSize: 28, letterSpacing: -0.6, marginTop: 4 }}>{tr('Settings', '설정')}</T>
+
+        <SectionHeader title={tr('Account', '계정')} style={{ marginTop: 26 }} />
+        <Card>
+          {signedIn && prof ? (
+            <>
+              <ListRow icon={<Initial name={prof.name} />} title={prof.name}
+                sub={[prof.email, accountSub].filter(Boolean).join(' · ')} />
+              <Divider inset={16} />
+              <ListRow tone="danger" title={tr('Log out', '로그아웃')} onPress={confirmLogout} />
+            </>
+          ) : (
+            <ListRow icon={<RowIcon ic="flag" />} title={tr('Log in', '로그인')}
+              sub={tr('Keep your tastings, badges and taste profile in your account', '시음 기록·배지·취향 프로필을 내 계정에 저장해요')}
+              onPress={() => set(openAuthPatch)} />
+          )}
+        </Card>
+
+        <SectionHeader title={tr('App', '앱')} />
+        <Card>
+          <LanguageRow />
+        </Card>
+
+        {prof && (
+          <>
+            <SectionHeader title={tr('Demo & tools', '데모·관리 도구')} />
+            <Card>
+              <ListRow icon={<RowIcon ic="gauge" />} title={tr('Insights console', '인사이트 콘솔')}
+                sub={tr('Aggregate data · no personal identification', '집계 데이터 기반 · 개인 식별 없음 (k-익명성)')} onPress={() => set({ page: 'insights' })} />
+              <Divider inset={61} />
+              <ListRow icon={<RowIcon ic="plates" />} title={demoLabel}
+                sub={tr('Registers 10 real bottles per category for the demo (PPT)', '시연용으로 주종별 실제 바틀 10개씩 등록해요 (PPT)')}
+                onPress={loadDemo} disabled={demoState === 'loading' || typeof demoState === 'number'} />
+            </Card>
+          </>
+        )}
+      </ScrollView>
+    </View>
+  );
+}

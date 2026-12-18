@@ -38,7 +38,7 @@ export interface EmailVerifyState { status: 'verifying' | 'success' | 'error'; m
 
 export interface BUState {
   tab: Tab;
-  page: null | 'detail' | 'insights' | 'report' | 'scans' | 'myreviews' | 'auth'; // auth=로그인·회원가입 전용 화면, report=U1 취향 리포트, scans=스캔 기록, myreviews=내 리뷰, insights=관리자 콘솔 (풀스크린 push)
+  page: null | 'detail' | 'insights' | 'report' | 'scans' | 'myreviews' | 'settings' | 'auth'; // auth=로그인·회원가입 전용 화면, report=U1 취향 리포트, scans=스캔 기록, myreviews=내 리뷰, settings=설정, insights=관리자 콘솔 (풀스크린 push)
   scanning: boolean;
   step: number; // 0-3 스캔 진행
   sel: string | null; // 우주에서 선택된 바틀
