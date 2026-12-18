@@ -39,9 +39,9 @@ export default function LoginScreen() {
       <Reveal index={0} dy={18} style={{ alignItems: 'center' }}>
         <T accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit
           style={{ fontFamily: Platform.OS === 'ios' ? 'Baskerville' : 'serif', fontSize: 44, letterSpacing: -1.4, textAlign: 'center' }}>Bottle Universe</T>
-        <T style={{ fontFamily: brand.serif, fontSize: 14, lineHeight: 23, letterSpacing: .4, color: ink(88), marginTop: 14, textAlign: 'center' }}>
-          {tr('Keep your tastings, badges, and taste profile.\nYour account is created on first login.',
-            '시음 기록·배지·취향 프로필을 이어가세요.\n처음이라면 첫 로그인 때 계정이 만들어져요.')}
+        {/* 부제는 첫 화면(IntroScreen)과 같은 문구·모양 */}
+        <T style={{ marginTop: 14, fontFamily: brand.serif, fontSize: 15, lineHeight: 22, letterSpacing: 1.2, color: '#f7eee9', opacity: 0.86, textAlign: 'center' }}>
+          {tr('Every tasting leaves a star.', '한 잔의 기억이 별이 되는 곳')}
         </T>
       </Reveal>
       <View style={{ flex: 1, minHeight: 40 }} />
