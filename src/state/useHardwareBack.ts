@@ -8,6 +8,7 @@ import { BackHandler, Platform, ToastAndroid } from 'react-native';
 import { bus } from '../lib/events';
 import type { BUState } from './store';
 import { closeAuthPatch } from './authNav';
+import { parentPage } from './pages';
 
 type Setter = (patch: Partial<BUState> | ((s: BUState) => Partial<BUState>)) => void;
 
@@ -23,7 +24,7 @@ export function backStep(s: BUState, set: Setter, emitCountryClear: () => void):
     if (s.authView === 'signup') { set({ authView: 'login', authError: null, authErrorCode: null }); return true; }
     set(closeAuthPatch(s)); return true;
   }
-  if (s.page) { set({ page: s.page === 'detail' ? s.backTo ?? null : null, backTo: null }); return true; }
+  if (s.page) { set({ page: s.page === 'detail' ? s.backTo ?? null : parentPage(s.page), backTo: null }); return true; }
   if (s.tab === 'universe') {
     if (s.searchOn) { set({ searchOn: false, q: '' }); return true; }
     if (s.filterOn) { set({ filterOn: false }); return true; }
@@ -32,6 +33,8 @@ export function backStep(s: BUState, set: Setter, emitCountryClear: () => void):
     if (s.country) { emitCountryClear(); return true; }
     if (s.uniMode === 'globe') { set({ uniMode: 'space' }); return true; }
   }
+  // 도감 탭: 추천을 보고 있으면 기본 화면(내 도감)으로 — 우주 탭의 지구본→별자리와 같은 규칙
+  if (s.tab === 'atlas' && s.atlasView === 'reco') { set({ atlasView: 'mine' }); return true; }
   if (s.tab !== 'universe') { set({ tab: 'universe' }); return true; }
   return false;
 }

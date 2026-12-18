@@ -22,8 +22,8 @@ import ScanResult from './src/screens/ScanResult';
 import DetailScreen from './src/screens/DetailScreen';
 import InsightsScreen from './src/screens/InsightsScreen';
 import ReportScreen from './src/screens/ReportScreen';
-import RecoScreen from './src/screens/RecoScreen';
 import ScansScreen from './src/screens/ScansScreen';
+import SettingsScreen from './src/screens/SettingsScreen';
 import { useHardwareBack } from './src/state/useHardwareBack';
 import MyReviewsScreen from './src/screens/MyReviewsScreen';
 import AuthScreen from './src/screens/AuthScreen';
@@ -88,15 +88,10 @@ function Shell() {
         </SheetIn>
       )}
 
-      {/* z5 — U1 취향 리포트 / U2 추천 (풀스크린 push) */}
+      {/* z5 — U1 취향 리포트 (풀스크린 push). 추천(U2)은 도감 탭에 들어 있다. */}
       {st.page === 'report' && (
         <SheetIn style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 5 }}>
           <ReportScreen />
-        </SheetIn>
-      )}
-      {st.page === 'reco' && (
-        <SheetIn style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 5 }}>
-          <RecoScreen />
         </SheetIn>
       )}
       {st.page === 'scans' && (
@@ -107,6 +102,13 @@ function Shell() {
       {st.page === 'myreviews' && (
         <SheetIn style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 5 }}>
           <MyReviewsScreen />
+        </SheetIn>
+      )}
+
+      {/* z5 — 설정 (나 탭의 톱니 버튼, 풀스크린 push) */}
+      {st.page === 'settings' && (
+        <SheetIn style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 5 }}>
+          <SettingsScreen />
         </SheetIn>
       )}
 

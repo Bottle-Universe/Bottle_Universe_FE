@@ -16,9 +16,9 @@ test('고스트(데모)와 프로필 없음은 로그인 안 된 상태, 그 외
 });
 
 test('열 때 지금 화면을 기억하고 로그인 폼부터 보여 준다 — 안내·오류 문구는 그대로 둔다', () => {
-  const p = openAuthPatch({ ...base, page: 'detail', backTo: 'reco' });
+  const p = openAuthPatch({ ...base, page: 'detail', backTo: 'report' });
   assert.equal(p.page, 'auth');
-  assert.deepEqual(p.authReturn, { page: 'detail', backTo: 'reco' });
+  assert.deepEqual(p.authReturn, { page: 'detail', backTo: 'report' });
   assert.equal(p.authView, 'login');
   assert.equal(p.socialNicknamePrompt, null);
   assert.equal('authError' in p, false);

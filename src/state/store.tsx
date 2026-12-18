@@ -20,10 +20,11 @@ import { tr } from '../i18n';
 
 export type Tab = 'atlas' | 'scan' | 'universe' | 'quests' | 'acct';
 // 상세에서 돌아갈 수 있는 서브 화면
-export type BackPage = 'insights' | 'report' | 'reco' | 'scans' | 'myreviews';
-const BACK_PAGES: BackPage[] = ['insights', 'report', 'reco', 'scans', 'myreviews'];
+export type BackPage = 'insights' | 'report' | 'scans' | 'myreviews';
+const BACK_PAGES: BackPage[] = ['insights', 'report', 'scans', 'myreviews'];
 export const isBackPage = (p: unknown): p is BackPage => BACK_PAGES.includes(p as BackPage);
 export type UniMode = 'space' | 'globe';
+export type AtlasView = 'reco' | 'mine'; // 도감 탭 하단 전환 — 추천 | 내 도감
 export type CamErr = 'denied' | 'nocam' | 'busy' | 'unsupported' | null;
 
 export interface FltState { cl: Record<string, true> | null; abvMin: number; abvMax: number }
@@ -37,7 +38,7 @@ export interface EmailVerifyState { status: 'verifying' | 'success' | 'error'; m
 
 export interface BUState {
   tab: Tab;
-  page: null | 'detail' | 'insights' | 'report' | 'reco' | 'scans' | 'myreviews' | 'auth'; // auth=로그인·회원가입 전용 화면, report=U1 취향 리포트, reco=U2 추천, scans=스캔 기록, myreviews=내 리뷰, insights=관리자 콘솔 (풀스크린 push)
+  page: null | 'detail' | 'insights' | 'report' | 'scans' | 'myreviews' | 'settings' | 'auth'; // auth=로그인·회원가입 전용 화면, report=U1 취향 리포트, scans=스캔 기록, myreviews=내 리뷰, settings=설정, insights=관리자 콘솔 (풀스크린 push)
   scanning: boolean;
   step: number; // 0-3 스캔 진행
   sel: string | null; // 우주에서 선택된 바틀
@@ -56,6 +57,7 @@ export interface BUState {
   scanResultOn: boolean; // 스캔 결과 팝업 (후보 확인)
   scanResult: RecognitionResult | null; // 인식 결과
   uniMode: UniMode | null; // null = 기본 space
+  atlasView: AtlasView; // 도감 탭에서 보고 있는 화면 — 탭을 옮겼다 와도 유지
   searchOn: boolean;
   q: string;
   filterOn: boolean;
@@ -88,7 +90,7 @@ const initial: BUState = {
   detailId: 'whisky_wp_0281', detailBottle: null, backTo: null,
   cats: { sake: true, wine: true, beer: true, whisky: true },
   photo: null, camOn: false, camErr: null, capture: null,
-  hasScan: false, birth: null, registered: [], scanResultOn: false, scanResult: null, uniMode: null,
+  hasScan: false, birth: null, registered: [], scanResultOn: false, scanResult: null, uniMode: null, atlasView: 'mine',
   searchOn: false, q: '', filterOn: false,
   flt: { cl: null, abvMin: 0, abvMax: 70 }, // 70 = 도감 실데이터 최고 ABV(67.5%) 커버 (61로 잡으면 캐스크스트렝스 위스키 일부가 필터 켜자마자 사라짐)
   country: null, hintOn: false, profile: null,
