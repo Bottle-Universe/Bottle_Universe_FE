@@ -36,13 +36,18 @@ test('상세에서 돌아갈 곳이 있으면 그 화면으로', () => {
   assert.deepEqual(patch, { page: 'report', backTo: null });
 });
 
+test('도감 탭: 추천 → 내 도감 → 첫 탭 → 종료', () => {
+  const { steps } = pressUntilExit({ tab: 'atlas', atlasView: 'reco' });
+  assert.deepEqual(steps, ['atlasView', 'tab', 'EXIT']);
+});
+
 test('우주: 검색창 → 필터 → 힌트 → 선택 카드 → 선택 나라 → 지구본→별자리 → 종료', () => {
   const { steps } = pressUntilExit({ tab: 'universe', searchOn: true, filterOn: true, hintOn: true, sel: 'x', country: { id: '826' }, uniMode: 'globe' });
   assert.deepEqual(steps, ['searchOn', 'filterOn', 'hintOn', 'sel', 'country', 'uniMode', 'EXIT']);
 });
 
 test('팝업이 먼저: 이메일 인증 결과 → 스캔 결과 → 서브 화면', () => {
-  const { steps } = pressUntilExit({ emailVerify: { status: 'success' }, scanResultOn: true, page: 'reco' });
+  const { steps } = pressUntilExit({ emailVerify: { status: 'success' }, scanResultOn: true, page: 'report' });
   assert.deepEqual(steps, ['emailVerify', 'scanResultOn', 'page', 'EXIT']);
 });
 

@@ -269,7 +269,6 @@ export default function AccountScreen() {
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 14 }}>
               {[
                 { ic: 'flask', t: tr('Taste report', '취향 리포트'), s: tr('What you love', '내 취향 분석'), go: () => set({ page: 'report' }) },
-                { ic: 'wine', t: tr('For you', '추천'), s: tr('Bottles to try next', '다음에 마실 바틀'), go: () => set({ page: 'reco' }) },
                 ...(!prof.ghost ? [
                   { ic: 'news', t: tr('My reviews', '내 리뷰'), s: tr('Notes you wrote', '내가 쓴 노트'), go: () => set({ page: 'myreviews' }) },
                   { ic: 'scan', t: tr('Scan history', '스캔 기록'), s: tr('Labels you scanned', '스캔한 라벨'), go: () => set({ page: 'scans' }) },

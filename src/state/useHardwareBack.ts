@@ -32,6 +32,8 @@ export function backStep(s: BUState, set: Setter, emitCountryClear: () => void):
     if (s.country) { emitCountryClear(); return true; }
     if (s.uniMode === 'globe') { set({ uniMode: 'space' }); return true; }
   }
+  // 도감 탭: 추천을 보고 있으면 기본 화면(내 도감)으로 — 우주 탭의 지구본→별자리와 같은 규칙
+  if (s.tab === 'atlas' && s.atlasView === 'reco') { set({ atlasView: 'mine' }); return true; }
   if (s.tab !== 'universe') { set({ tab: 'universe' }); return true; }
   return false;
 }

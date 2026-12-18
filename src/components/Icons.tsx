@@ -140,3 +140,14 @@ export function ChevronIcon({ size = 14, color }: IconProps) {
     </Svg>
   );
 }
+
+// 추천 — 잔과 반짝임. 도감 탭 하단 전환(추천 | 도감)에 쓴다.
+export function RecoFabIcon({ size = 21, color }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 256 256" fill="none">
+      <Path d="M68 52h92c0 58-18 88-46 96-28-8-46-38-46-96z" stroke={color} strokeWidth={13} strokeLinejoin="round" />
+      <Path d="M114 148v56M82 212h64" stroke={color} strokeWidth={13} strokeLinecap="round" />
+      <Path d="M200 40l9 25 25 9-25 9-9 25-9-25-25-9 25-9z" fill={color} />
+    </Svg>
+  );
+}
