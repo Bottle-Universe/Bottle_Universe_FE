@@ -16,7 +16,8 @@ interface RefreshFlight {
   startEpoch: number;
   startUserId: string | undefined;
   token: string;
-  promise: Promise<LoginResponse>;
+  networkPromise: Promise<LoginResponse>;
+  commitPromise: Promise<StoredSession> | null;
   committed: boolean;
   stored: StoredSession | null;
 }
@@ -96,7 +97,13 @@ export async function _endSessionIfCurrentUnsafe(err: AuthError, startEpoch: num
   onForcedLogout?.(err);
 }
 
-// 단일 네트워크 refresh flight 를 얻거나 생성한다(일반 API · 탈퇴 모두 공유).
+function releaseFlight(flight: RefreshFlight): void {
+  if (refreshFlight === flight) refreshFlight = null;
+}
+
+// 단일 refresh flight 를 얻거나 생성한다(일반 API · 탈퇴 모두 공유).
+// flight 는 네트워크 완료 시점이 아니라 커밋 또는 실패 반영이 끝날 때까지 유지해,
+// 커밋이 큐에서 기다리는 사이 다른 요청이 이전 토큰으로 중복 refresh 를 보내지 못하게 한다.
 function getOrStartRefreshFlight(): RefreshFlight {
   const startEpoch = epoch;
   const startUserId = current?.user.id;
@@ -111,15 +118,12 @@ function getOrStartRefreshFlight(): RefreshFlight {
     startEpoch,
     startUserId,
     token,
-    promise: authApi.refresh(token),
+    networkPromise: authApi.refresh(token),
+    commitPromise: null,
     committed: false,
     stored: null,
   };
   refreshFlight = flight;
-  const release = () => {
-    if (refreshFlight === flight) refreshFlight = null;
-  };
-  flight.promise.then(release, release);
   return flight;
 }
 
@@ -140,17 +144,48 @@ async function _commitRefreshUnsafe(flight: RefreshFlight, r: LoginResponse): Pr
 // 일반 경로(잠금 밖)와 잠금 안(탈퇴·복구) 모두가 공유하는 single-flight refresh.
 async function runSharedRefresh(inMutex: boolean): Promise<StoredSession> {
   const flight = getOrStartRefreshFlight();
-  let r: LoginResponse;
-  try {
-    r = await flight.promise;
-  } catch (e) {
-    const err = e instanceof AuthError ? e : new AuthError('unknown', (e as Error)?.message);
-    if (inMutex) await _endSessionIfCurrentUnsafe(err, flight.startEpoch);
-    else await endSessionIfCurrent(err, flight.startEpoch);
-    throw err;
+  if (inMutex) {
+    let r: LoginResponse;
+    try {
+      r = await flight.networkPromise;
+    } catch (e) {
+      const err = e instanceof AuthError ? e : new AuthError('unknown', (e as Error)?.message);
+      try {
+        await _endSessionIfCurrentUnsafe(err, flight.startEpoch);
+      } finally {
+        releaseFlight(flight);
+      }
+      throw err;
+    }
+    try {
+      return await _commitRefreshUnsafe(flight, r);
+    } finally {
+      releaseFlight(flight);
+    }
   }
-  if (inMutex) return _commitRefreshUnsafe(flight, r);
-  return runAuthExclusive(() => _commitRefreshUnsafe(flight, r));
+
+  if (!flight.commitPromise) {
+    flight.commitPromise = (async () => {
+      let r: LoginResponse;
+      try {
+        r = await flight.networkPromise;
+      } catch (e) {
+        const err = e instanceof AuthError ? e : new AuthError('unknown', (e as Error)?.message);
+        try {
+          await endSessionIfCurrent(err, flight.startEpoch);
+        } finally {
+          releaseFlight(flight);
+        }
+        throw err;
+      }
+      try {
+        return await runAuthExclusive(() => _commitRefreshUnsafe(flight, r));
+      } finally {
+        releaseFlight(flight);
+      }
+    })();
+  }
+  return flight.commitPromise;
 }
 
 async function _ensureFreshSessionUnsafe(): Promise<StoredSession> {

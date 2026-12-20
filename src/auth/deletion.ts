@@ -24,7 +24,6 @@ import { clearStoredSessionStrict, loadStoredSession } from './storage';
 import { deleteTempFilesForAccount } from './tempFiles';
 
 const PENDING_DELETION_KEY = 'bu:pending-account-deletion:v1';
-const DEFAULT_DELETION_TIMEOUT_MS = 45_000;
 
 export type PendingDeletionStage = 'unconfirmed' | 'server_confirmed' | 'local_discard';
 
@@ -187,20 +186,14 @@ export function finalizeAccountCleanup(
   return runAuthExclusive(() => _finalizeAccountCleanupUnsafe(record, opts));
 }
 
-// 사용자가 탈퇴를 확인했을 때 실행하는 전체 탈퇴 파이프라인(runAuthExclusive 직렬화 + 전체 상한 45초).
-// 큐 대기·DELETE·refresh·정리를 모두 포함해 상한을 넘기면 deletion_unconfirmed 로 반환해 모달을 닫는다.
-// 이미 시작된 저장소 정리 작업은 끊지 않고 끝까지 마무리하며, 큐 대기 중 만료된 경우엔 DELETE 를 보내지 않고 즉시 빠져나간다.
+// 사용자가 탈퇴를 확인했을 때 실행하는 전체 탈퇴 파이프라인(runAuthExclusive 직렬화).
+// 각 네트워크 요청은 api.ts 의 15초 AbortController 타임아웃으로 기한이 보장되므로,
+// 별도 전체 상한 없이 결과가 확정될 때까지(204 정리 완료·503/500·네트워크 오류 시 unconfirmed) 끝까지 실행한다.
 export function runAccountDeletion(
   target?: DeleteAccountTarget,
-  opts?: { accountId?: string; extraFileUris?: string[]; timeoutMs?: number },
+  opts?: { accountId?: string; extraFileUris?: string[] },
 ): Promise<RunAccountDeletionResult> {
-  const timeoutMs = opts?.timeoutMs ?? DEFAULT_DELETION_TIMEOUT_MS;
-  let timedOut = false;
-
-  const work = runAuthExclusive(async (): Promise<RunAccountDeletionResult> => {
-    if (timedOut) {
-      throw new AuthError('deletion_unconfirmed', 'account deletion timed out before starting');
-    }
+  return runAuthExclusive(async (): Promise<RunAccountDeletionResult> => {
     const snap = getSessionSnapshot();
     if (!snap) throw new AuthError('missing_access_token', 'no session');
 
@@ -237,10 +230,6 @@ export function runAccountDeletion(
       throw new AuthError('storage_error', (e as Error)?.message || 'failed to persist pending deletion');
     }
 
-    if (timedOut) {
-      throw new AuthError('deletion_unconfirmed', 'account deletion timed out before DELETE');
-    }
-
     try {
       await _deleteAccountSessionUnsafe({ userId: targetUserId, epoch: targetEpoch }, { skipLocalClear: true });
     } catch (e) {
@@ -265,26 +254,6 @@ export function runAccountDeletion(
       clearedActiveSession: clean.clearedActiveSession,
       cleanupComplete: clean.complete,
     };
-  });
-
-  // 상한 초과로 호출자가 먼저 빠져나간 뒤 백그라운드 정리가 거부돼도 unhandledRejection 이 나지 않게 처리한다.
-  work.catch(() => {});
-
-  return new Promise<RunAccountDeletionResult>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      timedOut = true;
-      reject(new AuthError('deletion_unconfirmed', 'account deletion exceeded deadline'));
-    }, timeoutMs);
-    work.then(
-      (res) => {
-        clearTimeout(timer);
-        if (!timedOut) resolve(res);
-      },
-      (err) => {
-        clearTimeout(timer);
-        if (!timedOut) reject(err);
-      },
-    );
   });
 }
 

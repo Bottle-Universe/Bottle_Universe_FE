@@ -645,29 +645,93 @@ test('[마지막 1a] 503 응답 헤더 뒤 본문이 멈춰도 AbortController �
   }
 });
 
-test('[마지막 1b] 탈퇴 큐 대기가 전체 상한을 넘으면 deletion_unconfirmed 로 모달을 닫고 DELETE 없이 다음 큐 작업이 진행된다', async () => {
-  const uid = 'user-queue-timeout';
-  await setSession(loginBody({ access_token: 'ACC-Q', user: { id: uid, email: 'q@b.com', nickname: 'Queue' } }));
-  const snap = getSessionSnapshot();
+test('[최종판정 1] 첫 refresh 가 200 을 받고 커밋이 큐에서 기다리는 동안 두 번째 API 호출이 들어와도 네트워크 refresh 는 1회이고 세션이 유지된다', async () => {
+  const uid = 'user-refresh-commit-wait';
+  await setSession(loginBody({ access_token: 'ACC-OLD', refresh_token: 'REF-1', expires_in: 0, user: { id: uid, email: 'c@b.com', nickname: 'CommitWait' } }));
+
+  let refreshCount = 0;
+  const calls = mockFetch(async (req) => {
+    if (req.path === '/v1/auth/refresh') {
+      refreshCount += 1;
+      // 같은 refresh token 으로 두 번 요청되면 서버는 401 로 세션을 끊는다(실서버 회전 규칙)
+      if (refreshCount > 1) return reply(401, { error: { code: 'invalid_refresh_token' } });
+      return reply(200, loginBody({ access_token: 'ACC-NEW', refresh_token: 'REF-2', expires_in: 900, user: { id: uid, email: 'c@b.com', nickname: 'CommitWait' } }));
+    }
+    if (req.path === '/v1/products/p1' || req.path === '/v1/products/p2') {
+      assert.equal(req.headers.Authorization, 'Bearer ACC-NEW');
+      return reply(200, { ok: true });
+    }
+    return reply(500, {});
+  });
+
+  // 선행 작업이 직렬 큐를 점유 중 → 첫 refresh 의 200 응답 후 커밋이 큐에서 대기하게 만든다
   const blocker = gate();
-  const calls = mockFetch(async () => new Response(null, { status: 204 }));
-
-  // 선행 작업이 큐를 오래 점유
   const hold = runAuthExclusive(async () => { await blocker.promise; });
-  await assert.rejects(
-    runAccountDeletion(snap, { accountId: uid, timeoutMs: 40 }),
-    (e) => errorCode(e) === 'deletion_unconfirmed',
-  );
 
-  // 선행 작업이 끝나면 만료된 탈퇴는 DELETE 를 보내지 않고 건너뛰며, 그다음 작업이 정상 진행된다
-  let nextDone = false;
-  const nextJob = runAuthExclusive(async () => { nextDone = true; });
+  const api1 = authorizedFetch('https://api.test/v1/products/p1');
+  // 첫 refresh 네트워크 응답(200)은 도착했지만 커밋은 blocker 뒤에서 대기 중인 시점
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(refreshCount, 1);
+  assert.equal(getSession()?.accessToken, 'ACC-OLD', '아직 커밋 전이라 current 는 이전 토큰');
+
+  // 커밋 대기 중 두 번째 API 호출 도착 → 같은 flight 에 합류해 중복 refresh 를 보내지 않아야 함
+  const api2 = authorizedFetch('https://api.test/v1/products/p2');
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(refreshCount, 1, '커밋 대기 중 두 번째 네트워크 refresh 가 나가면 안 됨');
+
   blocker.open();
-  await Promise.all([hold, nextJob]);
+  const [, res1, res2] = await Promise.all([hold, api1, api2]);
+  assert.equal(res1.status, 200);
+  assert.equal(res2.status, 200);
+  assert.equal(calls.filter((c) => c.path === '/v1/auth/refresh').length, 1);
+  assert.equal(getSession()?.accessToken, 'ACC-NEW', '세션이 끊기지 않고 새 토큰으로 유지');
+});
 
-  assert.equal(nextDone, true);
-  assert.equal(calls.length, 0, '큐 대기 중 상한을 넘긴 탈퇴는 뒤늦게 DELETE 를 보내지 않아야 함');
-  assert.equal(getSession()?.user.id, uid);
+test('[최종판정 2·3] 전체 상한 제거: 선행 큐 작업 후 탈퇴가 끝까지 실행되어 204 정리·로그아웃(clearedActiveSession=true)되고, 정리 실패 시 server_confirmed 로 전이한다', async () => {
+  // Case A: 선행 큐 작업이 지연돼도 중도 unconfirmed 로 빠져나가지 않고 204 완료·로그아웃까지 끝까지 실행
+  const uidA = 'user-no-cap-ok';
+  await setSession(loginBody({ access_token: 'ACC-OK', user: { id: uidA, email: 'o@b.com', nickname: 'Ok' } }));
+  const snapA = getSessionSnapshot();
+  const blocker = gate();
+  const callsA = mockFetch(async () => new Response(null, { status: 204 }));
+
+  const hold = runAuthExclusive(async () => { await blocker.promise; });
+  const delA = runAccountDeletion(snapA, { accountId: uidA });
+  await new Promise((r) => setTimeout(r, 50));
+  blocker.open();
+
+  const [, resA] = await Promise.all([hold, delA]);
+  assert.equal(callsA.length, 1);
+  assert.equal(resA.clearedActiveSession, true, '204 성공 후 화면도 로그아웃 상태로 정리됨');
+  assert.equal(resA.cleanupComplete, true);
+  assert.equal(getSession(), null);
+  assert.equal(await loadPendingDeletion(), null);
+
+  // Case B: 늦은 204 이후 저장소 정리가 일부 실패해도 server_confirmed 로 전이하고 다음 재시작에서 마저 정리
+  const uidB = 'user-late-204-partial';
+  await setSession(loginBody({ access_token: 'ACC-P', user: { id: uidB, email: 'p@b.com', nickname: 'Partial' } }));
+  await db.setTasted(uidB, [{ id: 'beer_0290', iso: '276', cat: 'beer', cl: 'belgian', abv: 12, n: 'Aventinus' }]);
+  asyncStore.failRemoveKeys.add(`bu:tasted:${uidB}`);
+  const delGate = gate();
+  mockFetch(async () => {
+    await delGate.promise;
+    return new Response(null, { status: 204 });
+  });
+
+  const delB = runAccountDeletion(getSessionSnapshot(), { accountId: uidB });
+  await new Promise((r) => setTimeout(r, 30));
+  delGate.open();
+  const resB = await delB;
+  assert.equal(resB.clearedActiveSession, true, '204 성공했으므로 세션·화면 로그아웃 반영');
+  assert.equal(resB.cleanupComplete, false);
+  assert.equal((await loadPendingDeletion())?.stage, 'server_confirmed');
+
+  asyncStore.failRemoveKeys.clear();
+  const rec = await recoverPendingDeletion();
+  assert.equal(rec.status, 'cleaned');
+  assert.equal(rec.cleanupComplete, true);
+  assert.deepEqual(await db.getTasted(uidB), []);
+  assert.equal(await loadPendingDeletion(), null);
 });
 
 test('[마지막 2] 만료 세션에서 일반 API 가 먼저 refresh 를 시작한 뒤 탈퇴해도 refresh 1회·DELETE 1회로 처리된다(503 시 세션 유지, 204 시 정상 삭제)', async () => {

@@ -12,9 +12,10 @@ export function UnconfirmedDeletionBanner({ onSignInToCheck }: { onSignInToCheck
   const [busy, setBusy] = useState(false);
   const pendingUserId = st.unconfirmedDeletionUserId;
   if (!pendingUserId) return null;
+  const locked = busy || st.accountDeleting || !st.authReady;
 
   const runDiscard = async () => {
-    if (busy) return;
+    if (locked) return;
     setBusy(true);
     try {
       await discardLocalAccountData({ userId: pendingUserId });
@@ -24,7 +25,7 @@ export function UnconfirmedDeletionBanner({ onSignInToCheck }: { onSignInToCheck
   };
 
   const confirmDiscard = () => {
-    if (busy) return;
+    if (locked) return;
     const title = tr('Clear device data?', '기기 데이터를 삭제할까요?');
     const body = tr(
       'This removes local tasting logs, AI consent, and temporary files saved on this device for the previous account.',
@@ -41,6 +42,7 @@ export function UnconfirmedDeletionBanner({ onSignInToCheck }: { onSignInToCheck
   };
 
   const handleSignIn = () => {
+    if (locked) return;
     set({ authView: 'login', authError: null, authErrorCode: null, authNotice: tr('Sign in with the same account to check whether deletion completed.', '같은 계정으로 로그인하면 탈퇴 완료 여부를 확인할 수 있어요.') });
     onSignInToCheck?.();
   };
@@ -66,15 +68,15 @@ export function UnconfirmedDeletionBanner({ onSignInToCheck }: { onSignInToCheck
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         <Btn
           kind="secondary"
-          label={busy ? tr('Clearing…', '삭제 중…') : tr('Clear device data', '기기 데이터 삭제')}
-          disabled={busy}
+          label={locked ? tr('Clearing…', '처리 중…') : tr('Clear device data', '기기 데이터 삭제')}
+          disabled={locked}
           onPress={confirmDiscard}
           textStyle={{ fontSize: 12 }}
         />
         <Btn
           kind="ghost"
           label={tr('Sign in to check', '같은 계정으로 로그인해 확인')}
-          disabled={busy}
+          disabled={locked}
           onPress={handleSignIn}
           textStyle={{ fontSize: 12, color: C.accent700 }}
         />
