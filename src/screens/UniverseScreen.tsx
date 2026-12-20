@@ -35,6 +35,7 @@ import { ReviewError } from '../reviews/api';
 import { ratedCount } from '../reviews/axes';
 import { getLang, locale, tr } from '../i18n';
 import { countryName } from '../data/dogam';
+import { PRODUCT_DESCRIPTION_ENABLED } from '../auth/features';
 
 // ── 로컬 헬퍼 ──────────────────────────────────────────────
 
@@ -370,9 +371,16 @@ export default function UniverseScreen() {
   const selCard = sb
     ? selMasked
       ? { ko: '???', en: tr('Unknown bottle — infer from the description', '정체불명 바틀 — 설명으로 추리해 보세요'), sub: sb.subKo, notes: sb.notes.join(' · '), sw: C.unkInk }
-      // 가격/시세 표시 안 함(실제 데이터 아님) — 데이터셋은 CSV 설명 스니펫을 노트 자리에.
-      // 영어 표준 — 한국어 설명(일부 소스)은 스니펫으로 쓰지 않음
-      : { ko: sb.ko, en: sb.en, sub: sb.subKo, notes: isData ? snippet(sb.desc && (getLang() === 'ko' || !/[가-힣]/.test(sb.desc)) ? sb.desc : '') : sb.notes.join(' · '), sw: pinSw(sb) }
+      // 가격/시세 표시 안 함(실제 데이터 아님) — 데이터셋 설명 스니펫은 PRODUCT_DESCRIPTION_ENABLED 일 때만 표시.
+      : {
+          ko: sb.ko,
+          en: sb.en,
+          sub: sb.subKo,
+          notes: isData
+            ? (PRODUCT_DESCRIPTION_ENABLED ? snippet(sb.desc && (getLang() === 'ko' || !/[가-힣]/.test(sb.desc)) ? sb.desc : '') : '')
+            : sb.notes.join(' · '),
+          sw: pinSw(sb),
+        }
     : null;
 
   // 선택 카드(스캔 등록 직후 포함)의 내 리뷰 — 상세 화면과 같은 조건: 시음한 바틀 + 로그인(데모 계정 제외)

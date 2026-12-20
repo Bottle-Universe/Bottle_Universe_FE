@@ -242,13 +242,8 @@ export const reviewApi = {
   },
 
   // 상품의 리뷰 목록(모든 사용자) — PUBLIC_REVIEWS_ENABLED 가 꺼져 있으면 API 요청을 보내지 않는다.
-  async listForProduct(
-    productId: string,
-    cursor: string | null = null,
-    limit = 10,
-    opts?: { publicReviewsEnabled?: boolean },
-  ): Promise<ReviewPage> {
-    if (!(opts?.publicReviewsEnabled ?? PUBLIC_REVIEWS_ENABLED)) {
+  async listForProduct(productId: string, cursor: string | null = null, limit = 10): Promise<ReviewPage> {
+    if (!PUBLIC_REVIEWS_ENABLED) {
       return { items: [], nextCursor: null };
     }
     const r = await sendOptional(`${reviewsPath(productId)}?limit=${limit}` + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''));

@@ -11,6 +11,7 @@ import { ProductDetail, ProductFlavor, ProductRef, Recommendations } from '../ca
 import type { Remote } from '../lib/useRemote';
 import { getLang, tr } from '../i18n';
 import { countryName } from '../data/dogam';
+import { PRODUCT_DESCRIPTION_ENABLED } from '../auth/features';
 
 const HANGUL = /[가-힣]/;
 // 서버 문구 — 한국어 화면에서는 그대로, 영어 화면에서는 한국어 원문을 숨긴다
@@ -29,7 +30,7 @@ export function ProductInfo({ remote, hasOrigin, hasAbout }: { remote: Remote<Pr
   const region = shown(p.origin.region);
   const ctry = getLang() === 'ko' ? (p.origin.iso ? countryName(p.origin.iso) : '') || p.origin.country || p.origin.nameEn : p.origin.nameEn;
   const origin = [ctry, region].filter(Boolean).join(' · ');
-  const about = shown(p.description);
+  const about = PRODUCT_DESCRIPTION_ENABLED ? shown(p.description) : '';
   const facts = [style, p.vintage ? tr(`Vintage ${p.vintage}`, `빈티지 ${p.vintage}`) : '', p.abv != null && p.abvEstimated ? tr(`~${p.abv}% vol (estimated)`, `약 ${p.abv}% vol (추정)`) : ''].filter(Boolean).join(' · ');
   if (!facts && (hasOrigin || !origin) && (hasAbout || !about)) return null;
   return (

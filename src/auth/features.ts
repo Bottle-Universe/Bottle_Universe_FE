@@ -8,3 +8,8 @@ export const EMAIL_AUTH_ENABLED = false;
 //    내 리뷰 작성·수정·삭제와 MyReviewsScreen 은 이 플래그와 무관하게 유지하며,
 //    신고·차단 기능을 넣은 다음 버전에서 true 로 되돌리면 전체 리뷰 목록이 다시 열린다.
 export const PUBLIC_REVIEWS_ENABLED = false;
+
+// 3) 상품 설명(description)·출처(source) 자유 텍스트 — 외부 고객 리뷰 원문(Master of Malt,
+//    BeerAdvocate 등)이 섞여 있을 수 있어 1.0 에서는 서버 응답·번들 도감·기기에 저장된 시음 기록의
+//    설명을 앱 어디에서도 렌더링하지 않는다. 이름·생산자·지역·도수·향미 축 같은 구조화 필드는 유지한다.
+export const PRODUCT_DESCRIPTION_ENABLED = false;
