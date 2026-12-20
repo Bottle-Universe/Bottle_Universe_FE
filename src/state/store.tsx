@@ -10,9 +10,10 @@ import { countryToIso } from '../scan/match';
 import { clusterFor } from '../data/adapter';
 import { track } from '../analytics/events';
 import * as auth from '../auth';
+import { EMAIL_AUTH_ENABLED } from '../auth/features';
 import * as collection from '../collection/api';
 import { serverToDogam, serverToRecord } from '../collection/records';
-import { refreshAtlas } from '../data/atlas';
+import { clearAtlasListCache, refreshAtlas } from '../data/atlas';
 import { clearFavorites, loadFavorites } from '../collection/favorites';
 import * as Linking from 'expo-linking';
 import { Platform } from 'react-native';
@@ -29,8 +30,8 @@ export type CamErr = 'denied' | 'nocam' | 'busy' | 'unsupported' | null;
 
 export interface FltState { cl: Record<string, true> | null; abvMin: number; abvMax: number }
 // sub = 소셜 로그인 BU user UUID, provider = 로그인 수단 (db.ts 의 Profile 과 동일 스키마)
-export interface Profile { name: string; email?: string; joined: number; ghost?: boolean; sub?: string; provider?: 'google' | 'kakao' }
-export type SocialProvider = 'google' | 'kakao';
+export interface Profile { name: string; email?: string; joined: number; ghost?: boolean; sub?: string; provider?: 'google' | 'kakao' | 'apple' }
+export type SocialProvider = 'google' | 'kakao' | 'apple';
 export type AuthView = 'login' | 'signup';
 export type AuthBusy = SocialProvider | 'email' | null;
 // 이메일 인증 링크(딥링크)를 열었을 때의 진행 상태 — 결과를 전체화면 오버레이로 보여준다.
@@ -134,6 +135,7 @@ interface StoreValue {
   submitSocialNickname: () => void; // 신규 소셜 계정 판정(nickname_required) 후 닉네임 입력받아 같은 provider 로 재연동
   cancelSocialNickname: () => void;
   logout: () => void;
+  deleteAccount: () => Promise<void>;
   mode: UniMode; // uniMode ?? 'space'
   dark: boolean; // mode === 'space'
 }
@@ -194,7 +196,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
           const quick = auth.toProfile(session.user, stored);
           quick.provider = stored?.provider ?? quick.provider;
           if (!alive) return;
-          set({ profile: quick, authReady: true });
+          set({ profile: quick, authReady: true, introOn: false });
           let user = session.user;
           try {
             user = await auth.loadMe();
@@ -213,7 +215,8 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
         }
       } catch { /* 세션 복구 실패 — 로컬 폴백 */ }
       if (!alive) return;
-      set({ profile: stored && stored.name ? stored : GHOST });
+      const fallback = stored && stored.name ? stored : GHOST;
+      set({ profile: fallback, authReady: true, ...(!fallback.ghost ? { introOn: false } : null) });
     })().catch(() => { /* 위에서 모두 처리 — 예외가 나도 인트로가 멈추지 않게 */ }).finally(() => { if (alive) set({ authReady: true }); });
     return () => { alive = false; auth.setForcedLogoutHandler(null); };
   }, [set]);
@@ -519,11 +522,21 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   // 로그인 화면 "Continue with ~" 는 닉네임 없이 보내고, 백엔드가 nickname_required 로 거절하면(=신규 계정)
   // socialNicknamePrompt 를 띄워 닉네임을 받은 뒤 새 code 로 재요청한다(문서 §8).
   // nickname_already_taken / invalid_nickname 은 authError 로 표시돼, 가입 화면이든 닉네임 화면이든 그 자리에서 고쳐 재시도.
+  // Apple 최초 로그인에서만 반환되는 fullName 과, 1회 소셜 로그인에서 받은 단기 signup_token 보존
+  const pendingAppleName = useRef<string | undefined>(undefined);
+  const pendingSignupToken = useRef<string | null>(null);
+
   const socialLogin = useCallback(async (provider: SocialProvider, nickname?: string, opts: { reauth?: boolean } = {}) => {
     if (stRef.current.authBusy) return;
     set({ authBusy: provider, authError: null, authErrorCode: null });
     try {
-      const session = await auth.socialLogin(provider, nickname, opts);
+      const session = await auth.socialLogin(provider, nickname, {
+        ...opts,
+        fullName: provider === 'apple' ? pendingAppleName.current : undefined,
+        onAppleFullName: provider === 'apple' ? (n) => { pendingAppleName.current = n; } : undefined,
+      });
+      pendingAppleName.current = undefined;
+      pendingSignupToken.current = null;
       const prev = await db.getProfile().catch(() => null);
       const p = auth.toProfile(session.user, prev);
       p.provider = provider;
@@ -534,12 +547,10 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       });
     } catch (e) {
       const code = auth.errorCode(e);
-      // 닉네임 없이 보낸 "첫" 시도에서만 조용히 닉네임 화면을 띄운다. nickname 을 이미 실어 보냈는데도
-      // 다시 nickname_required 가 나오면 정상 흐름이 아니므로 아래 공용 오류 처리로 흘려보내
-      // 사용자에게 실제로 보여준다 — 조용히 멈추지 않도록.
-      // nickname_already_taken(409) / invalid_nickname(422) 도 같은 경로: socialNicknamePrompt 가 유지돼
-      // 닉네임 화면에 오류가 뜨고, 사용자가 고쳐 쓰면(onChangeText 가 오류를 지움) Continue 로 재시도한다.
+      // 닉네임 없이 보낸 "첫" 시도에서만 조용히 닉네임 화면을 띄운다.
+      // 백엔드가 signup_token 을 내려줬으면 보관해 닉네임 제출 시 재로그인 없이 POST /v1/auth/oauth/complete 로 마무리한다.
       if (code === 'nickname_required' && !nickname) {
+        pendingSignupToken.current = auth.signupTokenOf(e);
         set({ authBusy: null, authError: null, authErrorCode: null, socialNicknamePrompt: provider });
         return;
       }
@@ -550,21 +561,56 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     }
   }, [set]);
 
-  // socialNicknamePrompt 화면에서 "Continue" — 입력한 닉네임을 들고 같은 provider 로 재연동
-  // (authorization code 는 1회용이라 code 를 새로 받아야 함 — 브라우저가 다시 열림, auth/README.md 참고).
-  const submitSocialNickname = useCallback(() => {
+  // socialNicknamePrompt 화면에서 "Continue" —
+  // 1차 로그인에서 signup_token 을 받았으면 재로그인 없이 POST /v1/auth/oauth/complete 로 즉시 가입을 마친다.
+  // (구버전 서버 호환: signup_token 이 없을 때만 기존 reauth 폴백)
+  const submitSocialNickname = useCallback(async () => {
     const provider = stRef.current.socialNicknamePrompt;
     const nickname = stRef.current.authName.trim();
     if (!provider || !nickname) return;
-    // reauth: 방금 로그인한 계정을 그대로 쓰므로 계정 선택 화면을 생략 → 두 번째 창은 입력 없이 잠깐 열렸다 닫힌다.
-    socialLogin(provider, nickname, { reauth: true });
-  }, [socialLogin]);
+    const token = pendingSignupToken.current;
+    if (!token) {
+      socialLogin(provider, nickname, { reauth: true });
+      return;
+    }
+    if (stRef.current.authBusy) return;
+    set({ authBusy: provider, authError: null, authErrorCode: null });
+    try {
+      const session = await auth.completeSocialSignup(token, nickname);
+      pendingSignupToken.current = null;
+      pendingAppleName.current = undefined;
+      const prev = await db.getProfile().catch(() => null);
+      const p = auth.toProfile(session.user, prev);
+      p.provider = provider;
+      await db.setProfile(p);
+      set({
+        profile: p, authBusy: null, authError: null, authErrorCode: null, authNotice: null,
+        socialNicknamePrompt: null, authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
+      });
+    } catch (e) {
+      const code = auth.errorCode(e);
+      if (code === 'invalid_or_expired_signup_token') {
+        pendingSignupToken.current = null;
+        pendingAppleName.current = undefined;
+        set({
+          authBusy: null, socialNicknamePrompt: null, authName: '',
+          authError: auth.errorMessage(e), authErrorCode: code,
+        });
+        return;
+      }
+      set({ authBusy: null, authError: auth.errorMessage(e), authErrorCode: code });
+    }
+  }, [set, socialLogin]);
 
   const cancelSocialNickname = useCallback(() => {
+    pendingAppleName.current = undefined;
+    pendingSignupToken.current = null;
     set({ socialNicknamePrompt: null, authName: '', authError: null, authErrorCode: null });
   }, [set]);
 
   const logout = useCallback(() => {
+    pendingSignupToken.current = null;
+    pendingAppleName.current = undefined;
     // 서버 refresh 폐기(실패 무시) + 기기 토큰 제거 (문서 §7·§9.9)
     auth.logout().catch(() => { /* 로컬 정리는 auth.logout 내부에서 보장 */ });
     db.clearProfile();
@@ -575,12 +621,48 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     });
   }, [set]);
 
+  // 회원 탈퇴 (App Store 5.1.1(v)) — DELETE /v1/auth/me 성공 시 로컬 토큰·컬렉션·캐시를 모두 지우고 인트로로 이동.
+  const deleteAccount = useCallback(async () => {
+    const prof = stRef.current.profile;
+    await auth.deleteAccount();
+    pendingAppleName.current = undefined;
+    pendingSignupToken.current = null;
+    await db.clearAccountData(accountId(prof));
+    clearFavorites();
+    clearAtlasListCache();
+    BU.resetTasted([]);
+    bus.emit('bu-data-updated');
+    set((s) => ({
+      profile: null,
+      page: null,
+      backTo: null,
+      tab: 'universe',
+      uniMode: 'space',
+      sel: null,
+      focus: null,
+      country: null,
+      registered: [],
+      introOn: true,
+      authView: 'login',
+      authName: '',
+      authEmail: '',
+      authPassword: '',
+      authPasswordConfirm: '',
+      authError: null,
+      authErrorCode: null,
+      authNotice: null,
+      socialNicknamePrompt: null,
+      dataVersion: s.dataVersion + 1,
+    }));
+  }, [set]);
+
   // 이메일 인증 링크 수신 — 콜드스타트(메일 앱에서 탭해 앱이 새로 뜸)와 포그라운드(이미 실행 중) 둘 다 처리.
   // 백엔드 v0.2 §5.1 링크 형태:
   //   Android 개발  bottleuniverse://verify?token=...
   //   Expo Web      http://localhost:8081/auth/verify-email?token=...   (백엔드 EMAIL_VERIFICATION_URL 로 전달한 경로)
   //   Android 운영  https://auth.<도메인>/auth/verify-email?token=...  (App Link — app.config.js 가 intent filter 주입)
   useEffect(() => {
+    if (!EMAIL_AUTH_ENABLED) return;
     const handle = (url: string | null) => {
       if (!url) return;
       const parsed = Linking.parse(url);
@@ -606,12 +688,12 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     () => ({
       st, set, startScan, pickCandidate, closeScanResult, scanManualSearch, scanWebSearch, registerManual, registerTasting,
       goBottle, markTasted, unmarkTasted, openProduct, login, emailLogin, emailSignup, resendVerification, verifyEmailToken, dismissEmailVerify,
-      socialLogin, submitSocialNickname, cancelSocialNickname, logout, mode, dark,
+      socialLogin, submitSocialNickname, cancelSocialNickname, logout, deleteAccount, mode, dark,
     }),
     [
       st, set, startScan, pickCandidate, closeScanResult, scanManualSearch, scanWebSearch, registerManual, registerTasting,
       goBottle, markTasted, unmarkTasted, openProduct, login, emailLogin, emailSignup, resendVerification, verifyEmailToken, dismissEmailVerify,
-      socialLogin, submitSocialNickname, cancelSocialNickname, logout, mode, dark,
+      socialLogin, submitSocialNickname, cancelSocialNickname, logout, deleteAccount, mode, dark,
     ],
   );
 

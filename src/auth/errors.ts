@@ -9,6 +9,7 @@ export type AuthErrorCode =
   // ── 백엔드 v0.2 오류 계약 ──
   | 'invalid_redirect_uri' // 400 — 서버 redirect 허용 목록에 없음. provider 교환 전 거절이라 code 는 소모되지 않음
   | 'invalid_or_expired_verification_token' // 400 — 이메일 인증 링크 만료·사용됨 → 재발송
+  | 'invalid_or_expired_signup_token' // 400/401 — 소셜 가입 대기 signup_token 만료·무효 → 소셜 로그인 재시작
   | 'oauth_exchange_failed' // 401 — 새 OAuth 로그인부터 재시작. refresh 금지
   | 'invalid_credentials' // 401 — 이메일 로그인 실패. refresh 금지
   | 'missing_access_token' // 401
@@ -26,6 +27,7 @@ export type AuthErrorCode =
   | 'method_not_allowed' // 405
   | 'internal_server_error' // 500 — 무한 재시도 금지
   | 'email_delivery_failed' // 503 — 가입 계정은 이미 생겼을 수 있음 → 가입 반복 대신 재발송
+  | 'provider_revoke_failed' // 503 — Apple 탈퇴 시 /auth/revoke 실패(로컬 삭제 중단 → 재시도 안내)
   // ── 프론트 전용 ──
   | 'network_error'
   | 'cancelled' // 사용자가 브라우저에서 로그인 취소
@@ -41,12 +43,20 @@ export class AuthError extends Error {
   code: AuthErrorCode;
   status: number | null;
   fields: AuthErrorField[];
-  constructor(code: AuthErrorCode, message?: string, status: number | null = null, fields: AuthErrorField[] = []) {
+  signupToken: string | null;
+  constructor(
+    code: AuthErrorCode,
+    message?: string,
+    status: number | null = null,
+    fields: AuthErrorField[] = [],
+    signupToken: string | null = null,
+  ) {
     super(message || code);
     this.name = 'AuthError';
     this.code = code;
     this.status = status;
     this.fields = fields;
+    this.signupToken = signupToken;
   }
 }
 
@@ -69,6 +79,7 @@ const fieldNames = (fields: AuthErrorField[]): Set<string> =>
 const KNOWN: AuthErrorCode[] = [
   'invalid_redirect_uri',
   'invalid_or_expired_verification_token',
+  'invalid_or_expired_signup_token',
   'oauth_exchange_failed',
   'invalid_credentials',
   'missing_access_token',
@@ -86,27 +97,30 @@ const KNOWN: AuthErrorCode[] = [
   'method_not_allowed',
   'internal_server_error',
   'email_delivery_failed',
+  'provider_revoke_failed',
 ];
 
 const normalizeCode = (c: string): AuthErrorCode =>
   (KNOWN as string[]).includes(c) ? (c as AuthErrorCode) : 'unknown';
 
-// { code: string, message?: string, fields? } 모양인지 확인 — error 와 detail 두 봉투에 공용.
-const coded = (v: unknown): { code: string; message?: string; fields: AuthErrorField[] } | null => {
+// { code: string, message?: string, fields?, signup_token? } 모양인지 확인 — error 와 detail 두 봉투에 공용.
+const coded = (v: unknown): { code: string; message?: string; fields: AuthErrorField[]; signupToken: string | null } | null => {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
-  const d = v as { code?: unknown; message?: unknown; fields?: unknown };
+  const d = v as { code?: unknown; message?: unknown; fields?: unknown; signup_token?: unknown };
   if (typeof d.code !== 'string') return null;
-  return { code: d.code, message: typeof d.message === 'string' ? d.message : undefined, fields: toFields(d.fields, 'location') };
+  const signupToken = typeof d.signup_token === 'string' && d.signup_token.trim() ? d.signup_token.trim() : null;
+  return { code: d.code, message: typeof d.message === 'string' ? d.message : undefined, fields: toFields(d.fields, 'location'), signupToken };
 };
 
-// 오류 본문 → AuthError. 토큰/코드는 절대 담지 않는다(백엔드도 password/token/code 원문을 반환하지 않음).
+// 오류 본문 → AuthError. 토큰/코드는 메시지·로그에 절대 담지 않는다(signup_token 은 별도 필드로만 보관).
 // context: 'oauth'(기본) = /oauth,/refresh,/me,/logout, 'email' = /email/* — 본문 없는 응답(프록시 오류 등)의
 // status fallback 만 엔드포인트별로 다르다(예: 401 = 만료 토큰 vs 잘못된 비밀번호).
 export function toAuthError(status: number, body: unknown, context: 'oauth' | 'email' = 'oauth'): AuthError {
-  const payload = body as { detail?: unknown; error?: unknown } | null;
+  const payload = body as { detail?: unknown; error?: unknown; signup_token?: unknown } | null;
   const detail = payload?.detail;
+  const topSignup = typeof payload?.signup_token === 'string' && payload.signup_token.trim() ? payload.signup_token.trim() : null;
   const c = coded(payload?.error) ?? coded(detail);
-  if (c) return new AuthError(normalizeCode(c.code), c.message ?? c.code, status, c.fields);
+  if (c) return new AuthError(normalizeCode(c.code), c.message ?? c.code, status, c.fields, c.signupToken ?? topSignup);
   if (status === 422) return new AuthError('validation_error', '요청 검증 오류', status, toFields(detail, 'loc'));
   if (context === 'email') {
     if (status === 401) return new AuthError('invalid_credentials', '이메일 또는 비밀번호가 올바르지 않습니다.', status);
@@ -170,8 +184,12 @@ export function authErrorMessage(e: AuthError): string {
       return tr('This email is already registered. Log in or request a new verification email.', '이미 가입된 이메일입니다. 로그인하거나 인증 메일을 다시 받아 주세요.');
     case 'invalid_or_expired_verification_token':
       return tr('The verification link has expired or was already used. Request a new one from the login screen.', '인증 링크가 만료되었거나 이미 사용되었습니다. 로그인 화면에서 인증 메일을 다시 받아 주세요.');
+    case 'invalid_or_expired_signup_token':
+      return tr('Sign-up session expired. Please sign in again.', '가입 대기 시간이 만료되었습니다. 소셜 로그인을 다시 시도해 주세요.');
     case 'email_delivery_failed':
       return tr('We couldn’t send the verification email. Please tap Resend verification email in a moment.', '인증 메일을 보내지 못했습니다. 잠시 후 인증 메일 재발송을 눌러 주세요.');
+    case 'provider_revoke_failed':
+      return tr('Couldn’t disconnect your linked Apple account right now. Please try again shortly.', '연동된 Apple 계정 해제 중 일시적인 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.');
     case 'nickname_required':
       // 정상 흐름(첫 시도)에서는 이 메시지가 안 뜬다(SocialNicknameScreen 이 조용히 뜸) —
       // 닉네임을 이미 보냈는데도 이 코드가 다시 나온 예외적인 경우에만 노출된다.

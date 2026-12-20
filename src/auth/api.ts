@@ -16,7 +16,7 @@ import { AuthError, toAuthError } from './errors';
 const TIMEOUT_MS = 15000;
 
 interface Req {
-  method: 'GET' | 'POST';
+  method: 'GET' | 'POST' | 'DELETE';
   path: string;
   body?: unknown;
   accessToken?: string;
@@ -66,6 +66,19 @@ export const authApi = {
   oauth: (provider: Provider, payload: { code: string; redirect_uri: string; code_verifier?: string; nickname?: string }) =>
     http<LoginResponse>({ method: 'POST', path: `/v1/auth/oauth/${provider}`, body: payload }),
 
+  // App Store 4.8 — Sign in with Apple (identity_token + authorization_code + raw nonce)
+  appleOAuth: (payload: {
+    identity_token: string;
+    authorization_code: string;
+    nonce: string;
+    full_name?: string;
+    nickname?: string;
+  }) => http<LoginResponse>({ method: 'POST', path: '/v1/auth/oauth/apple', body: payload }),
+
+  // 소셜 신규 가입 완료 — 422 nickname_required 시 받은 단기 signup_token + nickname 으로 재로그인 없이 가입 마무리
+  oauthComplete: (payload: { signup_token: string; nickname: string }) =>
+    http<LoginResponse>({ method: 'POST', path: '/v1/auth/oauth/complete', body: payload }),
+
   // 문서 §7 — 내 정보 조회
   me: (accessToken: string) => http<AuthUser>({ method: 'GET', path: '/v1/auth/me', accessToken }),
 
@@ -76,6 +89,10 @@ export const authApi = {
   // 문서 §7 — 로그아웃(서버측 refresh 폐기)
   logout: (refreshToken: string) =>
     http<{ message: string }>({ method: 'POST', path: '/v1/auth/logout', body: { refresh_token: refreshToken } }),
+
+  // App Store 5.1.1(v) — 회원 탈퇴(계정·연관 데이터 삭제 및 토큰 폐기, 204 No Content)
+  deleteMe: (accessToken: string) =>
+    http<void>({ method: 'DELETE', path: '/v1/auth/me', accessToken }),
 };
 
 // 이메일 가입/로그인 (백엔드 인증 계약 v0.2 §5).

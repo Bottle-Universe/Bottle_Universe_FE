@@ -104,6 +104,7 @@ export interface CountryList { source: AtlasSource; rows: DogamBottle[]; cursor:
 const LIST_TTL_MS = 10 * 60 * 1000;
 const listCache = new Map<string, CountryList>();
 const listInflight = new Map<string, Promise<CountryList>>();
+export function clearAtlasListCache(): void { listCache.clear(); listInflight.clear(); }
 const listKey = (iso: string, cat: Cat | null, q: string) => `${iso}:${cat ?? 'all'}:${q.trim().toLowerCase()}`;
 
 // 기억해 둔 목록(10분 이내) — 없으면 null

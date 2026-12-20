@@ -181,3 +181,23 @@ export async function logoutSession(): Promise<void> {
     /* 무시 — 서버측 폐기는 best-effort, 기기 정리는 이미 끝났다 */
   }
 }
+
+// App Store 5.1.1(v) — 계정 삭제. 서버 DELETE /v1/auth/me 성공 시에만 로컬 토큰을 지운다.
+// 401 invalid_access_token 이면 1회 갱신 후 재시도, 403 user_unavailable 이면 세션을 정리한다.
+export async function deleteAccountSession(): Promise<void> {
+  const s = await ensureFreshSession();
+  const startEpoch = epoch;
+  try {
+    try {
+      await authApi.deleteMe(s.accessToken);
+    } catch (e) {
+      if (!(e instanceof AuthError && e.code === 'invalid_access_token')) throw e;
+      const r = await doRefresh();
+      await authApi.deleteMe(r.accessToken);
+    }
+  } catch (e) {
+    if (e instanceof AuthError) await endSessionIfCurrent(e, startEpoch);
+    throw e;
+  }
+  await clearSession();
+}
