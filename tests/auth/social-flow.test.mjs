@@ -12,7 +12,7 @@ process.env.EXPO_PUBLIC_AUTH_API_URL = 'http://api.test';
 process.env.EXPO_PUBLIC_AUTH_LINK_HOST = 'auth.example.com';
 process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID = 'google-web-client';
 process.env.EXPO_PUBLIC_KAKAO_CLIENT_ID = 'kakao-rest-key';
-const { socialLogin, errorMessage } = await import('../../src/auth/index.ts');
+const { socialLogin, errorMessage, errorNeedsSupport } = await import('../../src/auth/index.ts');
 const { clearSession, getSession } = await import('../../src/auth/session.ts');
 
 const KEY = 'bu.auth.session.v1';
@@ -269,9 +269,10 @@ test('Kakao reauth 는 scope 등 다른 extraParams 를 보존한다', async () 
   assert.equal(browser.requests[0].config.extraParams, undefined); // 기본 Kakao 는 extraParams 없음 → 그대로
 });
 
-test('Google/Kakao 409 account_exists_with_different_method: 세션·토큰을 저장하지 않고 기존 수단 안내를 반환한다', async () => {
+test('Android Google/Kakao 409 account_exists_with_different_method: 가용 수단(Google/Kakao)만 안내하고 Apple 전용이면 지원 안내', async () => {
   const { setLang } = await import('../../src/i18n/index.ts');
   setLang('ko');
+  Platform.OS = 'android';
   try {
     for (const provider of ['google', 'kakao']) {
       await clearSession();
@@ -279,19 +280,100 @@ test('Google/Kakao 409 account_exists_with_different_method: 세션·토큰을 �
       backend(409, {
         error: {
           code: 'account_exists_with_different_method',
-          message: 'Account already exists',
+          message: 'Account already exists (RAW)',
           existing_providers: ['apple', 'google'],
         },
       });
       await assert.rejects(socialLogin(provider), (e) => {
         assert.equal(e.code, 'account_exists_with_different_method');
+        assert.equal(e.message, 'account_exists_with_different_method');
         assert.deepEqual(e.existingProviders, ['apple', 'google']);
-        assert.equal(errorMessage(e), '이미 Apple, Google로 가입된 계정이 있어요. 기존 로그인 방식으로 다시 로그인해 주세요.');
+        // Android 에서는 Apple 버튼이 숨겨지므로 Google 만 안내한다
+        assert.equal(errorMessage(e), '이미 Google로 가입된 계정이 있어요. 기존 로그인 방식으로 다시 로그인해 주세요.');
+        assert.equal(errorNeedsSupport(e), false);
         return true;
       });
       assert.equal(getSession(), null, `${provider}: 세션 생성 금지`);
       assert.equal(secure.store.size, 0, `${provider}: 토큰 저장 금지`);
     }
+
+    // Android 에서 Apple 전용 계정과 충돌 시 지원 안내로 전환
+    backend(409, {
+      error: {
+        code: 'account_exists_with_different_method',
+        message: 'RAW_SERVER_MSG',
+        existing_providers: ['apple'],
+      },
+    });
+    await assert.rejects(socialLogin('google'), (e) => {
+      assert.equal(e.code, 'account_exists_with_different_method');
+      assert.equal(e.message, 'account_exists_with_different_method');
+      assert.equal(
+        errorMessage(e),
+        '이미 다른 방식으로 가입된 계정이 있어요. 지금 앱에서는 해당 방식으로 로그인할 수 없어요. 고객지원으로 문의해 주세요.',
+      );
+      assert.equal(errorNeedsSupport(e), true);
+      return true;
+    });
+    noSessionStored();
+  } finally {
+    setLang('en');
+  }
+});
+
+test('iOS Universal Link(preferUniversalLinks) 경로에서 Google/Kakao 409 account_exists_with_different_method 처리', async () => {
+  const { setLang } = await import('../../src/i18n/index.ts');
+  setLang('ko');
+  Platform.OS = 'ios';
+  try {
+    for (const provider of ['google', 'kakao']) {
+      await clearSession();
+      secure.__reset();
+      browser.__reset();
+      browser.control.next = consent();
+      const calls = backend(409, {
+        error: {
+          code: 'account_exists_with_different_method',
+          message: 'RAW_IOS_UL_SECRET',
+          existing_providers: ['apple', 'email'],
+        },
+      });
+      await assert.rejects(socialLogin(provider), (e) => {
+        assert.equal(e.code, 'account_exists_with_different_method');
+        assert.equal(e.message, 'account_exists_with_different_method');
+        // iOS + EMAIL_AUTH_ENABLED=false → Apple 만 안내(이메일은 제외)
+        assert.equal(errorMessage(e), '이미 Apple로 가입된 계정이 있어요. 기존 로그인 방식으로 다시 로그인해 주세요.');
+        assert.equal(errorNeedsSupport(e), false);
+        return true;
+      });
+      assert.equal(browser.requests.length, 1);
+      assert.equal(browser.requests[0].promptOptions.preferUniversalLinks, true, `${provider}: iOS Universal Link 활성화`);
+      assert.equal(calls[0].body.redirect_uri, `https://auth.example.com/oauth/${provider}/callback`);
+      assert.equal(getSession(), null, `${provider}: 세션 생성 금지`);
+      assert.equal(secure.store.size, 0, `${provider}: 토큰 저장 금지`);
+    }
+
+    // iOS Universal Link 에서 email 전용(현재 빌드 비활성) 충돌 → 지원 안내
+    browser.__reset();
+    browser.control.next = consent();
+    backend(409, {
+      error: {
+        code: 'account_exists_with_different_method',
+        message: 'RAW_EMAIL_ONLY',
+        existing_providers: ['email'],
+      },
+    });
+    await assert.rejects(socialLogin('kakao'), (e) => {
+      assert.equal(e.code, 'account_exists_with_different_method');
+      assert.equal(
+        errorMessage(e),
+        '이미 다른 방식으로 가입된 계정이 있어요. 지금 앱에서는 해당 방식으로 로그인할 수 없어요. 고객지원으로 문의해 주세요.',
+      );
+      assert.equal(errorNeedsSupport(e), true);
+      return true;
+    });
+    assert.equal(browser.requests[0].promptOptions.preferUniversalLinks, true);
+    noSessionStored();
   } finally {
     setLang('en');
   }

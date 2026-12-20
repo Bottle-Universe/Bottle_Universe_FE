@@ -43,7 +43,7 @@ export function UnconfirmedDeletionBanner({ onSignInToCheck }: { onSignInToCheck
 
   const handleSignIn = () => {
     if (locked) return;
-    set({ authView: 'login', authError: null, authErrorCode: null, authNotice: tr('Sign in with the same account to check whether deletion completed.', '같은 계정으로 로그인하면 탈퇴 완료 여부를 확인할 수 있어요.') });
+    set({ authView: 'login', authError: null, authErrorCode: null, authErrorSupport: false, authNotice: tr('Sign in with the same account to check whether deletion completed.', '같은 계정으로 로그인하면 탈퇴 완료 여부를 확인할 수 있어요.') });
     onSignInToCheck?.();
   };
 

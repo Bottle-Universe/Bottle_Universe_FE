@@ -3,7 +3,9 @@
 // 프론트는 error.code 로만 분기하고 message 문자열에 의존하지 않는다.
 // v0.1 형식 { "detail": { "code" } } 과 FastAPI 기본 검증 오류(detail 배열)도 계속 받는다(구버전 서버 대비).
 
+import { Platform } from 'react-native';
 import { tr } from '../i18n';
+import { EMAIL_AUTH_ENABLED } from './features';
 
 export type AuthErrorCode =
   // ── 백엔드 v0.2 오류 계약 ──
@@ -47,6 +49,32 @@ export interface AuthErrorField { location: (string | number)[]; type: string }
 export type ExistingAuthProvider = 'apple' | 'email' | 'google' | 'kakao';
 const KNOWN_PROVIDERS: readonly ExistingAuthProvider[] = ['apple', 'email', 'google', 'kakao'];
 
+export interface AvailableAuthMethodsOptions {
+  platformOS?: string;
+  emailAuthEnabled?: boolean;
+}
+
+// 현재 플랫폼·빌드에서 로그인 화면에 실제로 노출되는 수단 목록.
+// Apple: iOS 전용(SocialButton.tsx AppleSignInButton), Email: EMAIL_AUTH_ENABLED(features.ts), Google·Kakao: 항상 노출.
+export function availableAuthProviders(opts: AvailableAuthMethodsOptions = {}): ExistingAuthProvider[] {
+  const os = opts.platformOS ?? Platform.OS;
+  const emailOn = opts.emailAuthEnabled ?? EMAIL_AUTH_ENABLED;
+  const out: ExistingAuthProvider[] = [];
+  if (os === 'ios') out.push('apple');
+  if (emailOn) out.push('email');
+  out.push('google', 'kakao');
+  return out;
+}
+
+// 서버가 알려준 existing_providers 와 현재 앱에서 실제로 쓸 수 있는 수단의 교집합.
+export function usableExistingProviders(
+  providers: readonly ExistingAuthProvider[],
+  opts: AvailableAuthMethodsOptions = {},
+): ExistingAuthProvider[] {
+  const allowed = new Set(availableAuthProviders(opts));
+  return providers.filter((p) => allowed.has(p));
+}
+
 export class AuthError extends Error {
   code: AuthErrorCode;
   status: number | null;
@@ -61,7 +89,7 @@ export class AuthError extends Error {
     signupToken: string | null = null,
     existingProviders: ExistingAuthProvider[] = [],
   ) {
-    super(message || code);
+    super(code === 'account_exists_with_different_method' ? code : (message || code));
     this.name = 'AuthError';
     this.code = code;
     this.status = status;
@@ -163,14 +191,19 @@ const coded = (v: unknown): {
 // context: 'oauth'(기본) = /oauth,/refresh,/me,/logout, 'email' = /email/* — 본문 없는 응답(프록시 오류 등)의
 // status fallback 만 엔드포인트별로 다르다(예: 401 = 만료 토큰 vs 잘못된 비밀번호).
 export function toAuthError(status: number, body: unknown, context: 'oauth' | 'email' = 'oauth'): AuthError {
-  const payload = body as { detail?: unknown; error?: unknown; signup_token?: unknown; existing_providers?: unknown } | null;
+  const payload = body as { detail?: unknown; error?: unknown; signup_token?: unknown } | null;
   const detail = payload?.detail;
   const topSignup = typeof payload?.signup_token === 'string' && payload.signup_token.trim() ? payload.signup_token.trim() : null;
-  const topProviders = toExistingProviders(payload?.existing_providers);
-  const c = coded(payload?.error) ?? coded(detail);
+  const errObj = coded(payload?.error);
+  const c = errObj ?? coded(detail);
   if (c) {
-    const providers = c.existingProviders.length ? c.existingProviders : topProviders;
-    return new AuthError(normalizeCode(c.code), c.message ?? c.code, status, c.fields, c.signupToken ?? topSignup, providers);
+    const code = normalizeCode(c.code);
+    // account_exists_with_different_method 는 error.existing_providers 와 고정 문구만 사용하고 서버 원문 message 는 저장하지 않는다.
+    if (code === 'account_exists_with_different_method') {
+      const providers = errObj ? errObj.existingProviders : [];
+      return new AuthError(code, code, status, [], null, providers);
+    }
+    return new AuthError(code, c.message ?? c.code, status, c.fields, c.signupToken ?? topSignup);
   }
   if (status === 422) return new AuthError('validation_error', '요청 검증 오류', status, toFields(detail, 'loc'));
   if (context === 'email') {
@@ -207,23 +240,39 @@ function existingProviderLabel(p: ExistingAuthProvider): string {
   }
 }
 
-function differentMethodMessage(providers: ExistingAuthProvider[]): string {
-  const labels = providers.map(existingProviderLabel);
-  if (labels.length > 0) {
-    const joined = labels.join(', ');
+function differentMethodMessage(providers: ExistingAuthProvider[], opts?: AvailableAuthMethodsOptions): string {
+  if (providers.length === 0) {
+    return tr(
+      'An account already exists with a different sign-in method. Please sign in using your existing login method.',
+      '이미 다른 방식으로 가입된 계정이 있어요. 기존 로그인 방식으로 다시 로그인해 주세요.',
+    );
+  }
+  const usable = usableExistingProviders(providers, opts);
+  if (usable.length > 0) {
+    const joined = usable.map(existingProviderLabel).join(', ');
     return tr(
       `An account already exists with ${joined}. Please sign in using your existing login method.`,
       `이미 ${joined}로 가입된 계정이 있어요. 기존 로그인 방식으로 다시 로그인해 주세요.`,
     );
   }
   return tr(
-    'An account already exists with a different sign-in method. Please sign in using your existing login method.',
-    '이미 다른 방식으로 가입된 계정이 있어요. 기존 로그인 방식으로 다시 로그인해 주세요.',
+    'An account already exists with a different sign-in method that isn’t available in this app. Please contact support.',
+    '이미 다른 방식으로 가입된 계정이 있어요. 지금 앱에서는 해당 방식으로 로그인할 수 없어요. 고객지원으로 문의해 주세요.',
   );
 }
 
+// 현재 빌드·플랫폼에서 쓸 수 있는 로그인 수단이 없어 고객지원 안내 버튼을 함께 보여야 하는 오류인지.
+export function authErrorNeedsSupport(e: unknown, opts: AvailableAuthMethodsOptions = {}): boolean {
+  if (!(e instanceof AuthError)) return false;
+  if (e.code === 'provider_revoke_misconfigured') return true;
+  if (e.code === 'account_exists_with_different_method') {
+    return e.existingProviders.length > 0 && usableExistingProviders(e.existingProviders, opts).length === 0;
+  }
+  return false;
+}
+
 // 사용자 노출 메시지(현재 언어) — v0.2 §7 "프론트 처리" 열 기반. 백엔드 message 는 노출하지 않는다.
-export function authErrorMessage(e: AuthError): string {
+export function authErrorMessage(e: AuthError, opts?: AvailableAuthMethodsOptions): string {
   switch (e.code) {
     case 'cancelled':
       return tr('Sign-in was cancelled.', '로그인이 취소되었습니다.');
@@ -243,7 +292,7 @@ export function authErrorMessage(e: AuthError): string {
     case 'social_account_conflict':
       return tr('Something went wrong linking your account. Please try again shortly.', '계정 연결 중 문제가 발생했습니다. 잠시 후 다시 시도해 주세요.');
     case 'account_exists_with_different_method':
-      return differentMethodMessage(e.existingProviders);
+      return differentMethodMessage(e.existingProviders, opts);
     case 'validation_error':
       return validationMessage(e.fields);
     case 'not_found':

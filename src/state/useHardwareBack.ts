@@ -22,7 +22,7 @@ export function backStep(s: BUState, set: Setter, emitCountryClear: () => void):
   if (s.page === 'auth') {
     // 로그인 화면 안쪽부터: 닉네임 입력 → 가입 화면 → 로그인 화면 닫기(열기 전 화면으로)
     if (s.socialNicknamePrompt) { set({ socialNicknamePrompt: null }); return true; }
-    if (s.authView === 'signup') { set({ authView: 'login', authError: null, authErrorCode: null }); return true; }
+    if (s.authView === 'signup') { set({ authView: 'login', authError: null, authErrorCode: null, authErrorSupport: false }); return true; }
     set(closeAuthPatch(s)); return true;
   }
   if (s.page) { set({ page: s.page === 'detail' ? s.backTo ?? null : parentPage(s.page), backTo: null }); return true; }

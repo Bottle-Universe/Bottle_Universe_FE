@@ -9,7 +9,7 @@ import { Btn, Field, FormNotice, OrDivider, T } from '../components/ui';
 import { AppleSignInButton, SocialButton } from '../components/SocialButton';
 import { EMAIL_AUTH_ENABLED } from '../auth/features';
 import { Reveal } from '../components/Motion';
-import { openPrivacyPolicy } from '../legal/privacy';
+import { openPrivacyPolicy, openSupportPage } from '../legal/privacy';
 import { tr } from '../i18n';
 
 // 인증 메일 재발송 버튼을 보여줄 오류 — 미인증 로그인, 발송 실패(503), 이미 가입된 이메일(409),
@@ -53,6 +53,15 @@ export default function LoginScreen() {
 
         {st.authNotice ? <FormNotice tone="info">{st.authNotice}</FormNotice> : null}
         {st.authError ? <FormNotice tone="error">{st.authError}</FormNotice> : null}
+        {st.authError && st.authErrorSupport ? (
+          <Btn
+            kind="ghost"
+            label={tr('Contact support', '고객지원 문의')}
+            onPress={openSupportPage}
+            style={{ alignSelf: 'flex-start', minHeight: 36, paddingHorizontal: 0, paddingVertical: 4, marginTop: -8 }}
+            textStyle={{ fontSize: 13, color: C.accent700, textDecorationLine: 'underline' }}
+          />
+        ) : null}
 
         {EMAIL_AUTH_ENABLED && (
           <>
@@ -63,7 +72,7 @@ export default function LoginScreen() {
               // 재발송으로 복구하는 오류면 이메일을 고치는 동안에도 재발송 버튼을 남긴다
               // (인증 링크 실패로 넘어오면 이메일 칸이 비어 있어 여기서 입력해야 한다)
               onChangeText={(v) => set((s) => ({
-                authEmail: v, authError: null,
+                authEmail: v, authError: null, authErrorSupport: false,
                 authErrorCode: RESEND_CODES.includes(s.authErrorCode ?? '') ? s.authErrorCode : null,
               }))}
               placeholder="you@example.com"
@@ -74,7 +83,7 @@ export default function LoginScreen() {
             <Field
               label={tr('Password', '비밀번호')}
               value={st.authPassword}
-              onChangeText={(v) => set({ authPassword: v, authError: null, authErrorCode: null })}
+              onChangeText={(v) => set({ authPassword: v, authError: null, authErrorCode: null, authErrorSupport: false })}
               placeholder="••••••••"
               secureTextEntry
               autoCapitalize="none"
@@ -101,7 +110,7 @@ export default function LoginScreen() {
               <Btn
                 kind="ghost"
                 label={tr('Create an account', '계정 만들기')}
-                onPress={() => set({ authView: 'signup', authError: null, authErrorCode: null, authNotice: null })}
+                onPress={() => set({ authView: 'signup', authError: null, authErrorCode: null, authErrorSupport: false, authNotice: null })}
                 textStyle={{ fontSize: 11 }}
               />
             </View>

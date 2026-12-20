@@ -19,7 +19,7 @@ function pressUntilExit(state) {
     const handled = backStep(s, (p) => { patch = typeof p === 'function' ? p(s) : p; }, () => { cleared = true; });
     if (!handled) { steps.push('EXIT'); break; }
     if (cleared) { steps.push('country'); s = { ...s, country: null }; continue; }
-    steps.push(Object.keys(patch).filter((k) => k !== 'backTo' && k !== 'q' && k !== 'focus' && k !== 'authError' && k !== 'authErrorCode').join('+'));
+    steps.push(Object.keys(patch).filter((k) => k !== 'backTo' && k !== 'q' && k !== 'focus' && k !== 'authError' && k !== 'authErrorCode' && k !== 'authErrorSupport').join('+'));
     s = { ...s, ...patch };
   }
   return { steps, s };

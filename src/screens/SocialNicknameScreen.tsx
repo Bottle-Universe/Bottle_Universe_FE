@@ -31,7 +31,7 @@ export default function SocialNicknameScreen() {
         <Field
           label={tr('Nickname', '닉네임')}
           value={st.authName}
-          onChangeText={(v) => set({ authName: v, authError: null, authErrorCode: null })}
+          onChangeText={(v) => set({ authName: v, authError: null, authErrorCode: null, authErrorSupport: false })}
           placeholder={tr('2–20 chars · letters, numbers, _', '2~20자 · 한글, 영문, 숫자, _')}
           autoCapitalize="none"
           autoCorrect={false}

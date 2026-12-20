@@ -2,7 +2,15 @@
 // 구버전({ detail: { code } }, FastAPI detail 배열)도 계속 받는다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toAuthError, authErrorMessage, AuthError } from '../../src/auth/errors.ts';
+import {
+  toAuthError,
+  authErrorMessage,
+  authErrorNeedsSupport,
+  availableAuthProviders,
+  usableExistingProviders,
+  AuthError,
+} from '../../src/auth/errors.ts';
+import { Platform } from './stubs/react-native.mjs';
 import { setLang } from '../../src/i18n/index.ts';
 
 setLang('ko'); // 아래 문구 검사는 한국어 화면 기준
@@ -119,44 +127,122 @@ test('모양이 다른 fields 항목은 버린다(문자열·location 누락)', 
 
 // ── account_exists_with_different_method (409, existing_providers 안내) ──
 
-test('account_exists_with_different_method: existing_providers 라벨·한/영 문구·알 수 없는 값 무시·백엔드 message 비노출', () => {
+test('account_exists_with_different_method: 가용 수단 교집합·불가 수단 지원 안내·한/영 문구·엄격 파싱·원문 비노출', () => {
+  const prevOS = Platform.OS;
   try {
     setLang('ko');
+    Platform.OS = 'ios';
+
+    // 1) 현재 빌드(EMAIL_AUTH_ENABLED=false, iOS) 가용 수단: apple, google, kakao
+    assert.deepEqual(availableAuthProviders(), ['apple', 'google', 'kakao']);
+    assert.deepEqual(availableAuthProviders({ platformOS: 'android', emailAuthEnabled: false }), ['google', 'kakao']);
+    assert.deepEqual(availableAuthProviders({ platformOS: 'ios', emailAuthEnabled: true }), ['apple', 'email', 'google', 'kakao']);
+
+    // 2) 가용 수단 교집합이 있으면 그 수단만 안내 (email 은 비활성이므로 제외)
     const single = toAuthError(409, v02('account_exists_with_different_method', { existing_providers: ['google'] }));
     assert.equal(single.code, 'account_exists_with_different_method');
     assert.deepEqual(single.existingProviders, ['google']);
     assert.equal(authErrorMessage(single), '이미 Google로 가입된 계정이 있어요. 기존 로그인 방식으로 다시 로그인해 주세요.');
+    assert.equal(authErrorNeedsSupport(single), false);
 
-    const multi = toAuthError(409, v02('account_exists_with_different_method', { existing_providers: ['apple', 'email', 'google', 'kakao'] }));
-    assert.equal(authErrorMessage(multi), '이미 Apple, 이메일, Google, 카카오로 가입된 계정이 있어요. 기존 로그인 방식으로 다시 로그인해 주세요.');
+    const emailAndGoogle = toAuthError(409, v02('account_exists_with_different_method', { existing_providers: ['email', 'google'] }));
+    assert.deepEqual(usableExistingProviders(emailAndGoogle.existingProviders), ['google']);
+    assert.equal(authErrorMessage(emailAndGoogle), '이미 Google로 가입된 계정이 있어요. 기존 로그인 방식으로 다시 로그인해 주세요.');
+    assert.equal(authErrorNeedsSupport(emailAndGoogle), false);
 
-    // 알 수 없는 값·비문자열·중복은 무시하고 알려진 값만 표시
+    // iOS + email 활성 옵션이면 4종 모두 표시
+    const allFour = toAuthError(409, v02('account_exists_with_different_method', { existing_providers: ['apple', 'email', 'google', 'kakao'] }));
+    assert.equal(
+      authErrorMessage(allFour, { platformOS: 'ios', emailAuthEnabled: true }),
+      '이미 Apple, 이메일, Google, 카카오로 가입된 계정이 있어요. 기존 로그인 방식으로 다시 로그인해 주세요.',
+    );
+
+    // Android 에서는 apple 제외, 교집합인 google/kakao 만 표시
+    Platform.OS = 'android';
+    const appleAndKakao = toAuthError(409, v02('account_exists_with_different_method', { existing_providers: ['apple', 'kakao'] }));
+    assert.equal(authErrorMessage(appleAndKakao), '이미 카카오로 가입된 계정이 있어요. 기존 로그인 방식으로 다시 로그인해 주세요.');
+    assert.equal(authErrorNeedsSupport(appleAndKakao), false);
+
+    // 3) 교집합이 없는 경우(email 비활성 또는 Android 의 apple 전용) → 불가 안내 + 고객지원 버튼 필요
+    const emailOnly = toAuthError(409, v02('account_exists_with_different_method', { existing_providers: ['email'] }));
+    assert.equal(
+      authErrorMessage(emailOnly),
+      '이미 다른 방식으로 가입된 계정이 있어요. 지금 앱에서는 해당 방식으로 로그인할 수 없어요. 고객지원으로 문의해 주세요.',
+    );
+    assert.equal(authErrorNeedsSupport(emailOnly), true);
+
+    const appleOnlyAndroid = toAuthError(409, v02('account_exists_with_different_method', { existing_providers: ['apple'] }));
+    assert.equal(
+      authErrorMessage(appleOnlyAndroid),
+      '이미 다른 방식으로 가입된 계정이 있어요. 지금 앱에서는 해당 방식으로 로그인할 수 없어요. 고객지원으로 문의해 주세요.',
+    );
+    assert.equal(authErrorNeedsSupport(appleOnlyAndroid), true);
+
+    // 같은 apple 전용이라도 iOS 에서는 Apple 버튼이 보이므로 Apple 로 안내하고 지원 버튼 불필요
+    Platform.OS = 'ios';
+    assert.equal(
+      authErrorMessage(appleOnlyAndroid),
+      '이미 Apple로 가입된 계정이 있어요. 기존 로그인 방식으로 다시 로그인해 주세요.',
+    );
+    assert.equal(authErrorNeedsSupport(appleOnlyAndroid), false);
+
+    // 4) 알 수 없는 값·비문자열·중복은 무시하고 알려진 가용 값만 표시
     const mixed = toAuthError(409, v02('account_exists_with_different_method', { existing_providers: ['naver', 'kakao', 123, null, 'google', 'kakao'] }));
     assert.deepEqual(mixed.existingProviders, ['kakao', 'google']);
     assert.equal(authErrorMessage(mixed), '이미 카카오, Google로 가입된 계정이 있어요. 기존 로그인 방식으로 다시 로그인해 주세요.');
 
-    // 비었거나 알 수 없는 값만 있으면 일반 폴백 문구
+    // 5) 비었거나 알 수 없는 값만 있으면 일반 폴백 문구
     for (const raw of [[], undefined, ['github', 'naver']]) {
       const empty = toAuthError(409, v02('account_exists_with_different_method', raw === undefined ? {} : { existing_providers: raw }));
       assert.deepEqual(empty.existingProviders, []);
       assert.equal(authErrorMessage(empty), '이미 다른 방식으로 가입된 계정이 있어요. 기존 로그인 방식으로 다시 로그인해 주세요.');
+      assert.equal(authErrorNeedsSupport(empty), false);
     }
 
-    // 백엔드 message 원문 비노출
-    const secret = toAuthError(409, { error: { code: 'account_exists_with_different_method', message: 'INTERNAL_SQL_SECRET', existing_providers: ['kakao'] } });
-    assert.ok(!authErrorMessage(secret).includes('INTERNAL_SQL_SECRET'));
+    // 6) [경미 2] 최상위 existing_providers 폴백과 detail.existing_providers 는 무시하고 error.existing_providers 만 사용
+    const topLevelOnly = toAuthError(409, {
+      error: { code: 'account_exists_with_different_method', message: 'RAW_SERVER_LEAK' },
+      existing_providers: ['google'],
+    });
+    assert.deepEqual(topLevelOnly.existingProviders, []);
+    assert.equal(authErrorMessage(topLevelOnly), '이미 다른 방식으로 가입된 계정이 있어요. 기존 로그인 방식으로 다시 로그인해 주세요.');
 
-    // 영어 로케일 문구
+    const detailOnly = toAuthError(409, {
+      detail: { code: 'account_exists_with_different_method', message: 'RAW_DETAIL_LEAK', existing_providers: ['kakao'] },
+    });
+    assert.deepEqual(detailOnly.existingProviders, []);
+
+    // 7) [경미 2] 409 AuthError.message 와 사용자 문구 어디에도 서버 원문을 남기지 않는다
+    const secret = toAuthError(409, {
+      error: { code: 'account_exists_with_different_method', message: 'INTERNAL_SQL_SECRET', existing_providers: ['kakao'] },
+    });
+    assert.equal(secret.message, 'account_exists_with_different_method');
+    assert.ok(!secret.message.includes('INTERNAL_SQL_SECRET'));
+    assert.ok(!String(secret).includes('INTERNAL_SQL_SECRET'));
+    assert.ok(!authErrorMessage(secret).includes('INTERNAL_SQL_SECRET'));
+    const direct = new AuthError('account_exists_with_different_method', 'DIRECT_SECRET', 409, [], null, ['kakao']);
+    assert.equal(direct.message, 'account_exists_with_different_method');
+
+    // 8) 영어 로케일 문구 (가용 교집합 / 불가 수단 / 일반 폴백)
     setLang('en');
     assert.equal(
-      authErrorMessage(toAuthError(409, v02('account_exists_with_different_method', { existing_providers: ['apple', 'email', 'google', 'kakao'] }))),
+      authErrorMessage(allFour, { platformOS: 'ios', emailAuthEnabled: true }),
       'An account already exists with Apple, Email, Google, Kakao. Please sign in using your existing login method.',
+    );
+    assert.equal(
+      authErrorMessage(emailOnly, { platformOS: 'ios', emailAuthEnabled: false }),
+      'An account already exists with a different sign-in method that isn’t available in this app. Please contact support.',
+    );
+    assert.equal(
+      authErrorMessage(appleOnlyAndroid, { platformOS: 'android', emailAuthEnabled: false }),
+      'An account already exists with a different sign-in method that isn’t available in this app. Please contact support.',
     );
     assert.equal(
       authErrorMessage(toAuthError(409, v02('account_exists_with_different_method', { existing_providers: [] }))),
       'An account already exists with a different sign-in method. Please sign in using your existing login method.',
     );
   } finally {
+    Platform.OS = prevOS;
     setLang('ko');
   }
 });

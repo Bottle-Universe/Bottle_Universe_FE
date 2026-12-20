@@ -16,7 +16,7 @@ export function closeAuthPatch(s: BUState): Partial<BUState> {
   return {
     page: s.authReturn?.page ?? null, backTo: s.authReturn?.backTo ?? null, authReturn: null,
     authView: 'login', socialNicknamePrompt: null, authPassword: '', authPasswordConfirm: '',
-    authError: null, authErrorCode: null, authNotice: null,
+    authError: null, authErrorCode: null, authErrorSupport: false, authNotice: null,
   };
 }
 

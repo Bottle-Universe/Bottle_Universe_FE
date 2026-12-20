@@ -76,6 +76,7 @@ export interface BUState {
   authBusy: AuthBusy; // 진행 중인 로그인 수단(버튼 잠금)
   authError: string | null; // 마지막 로그인/세션 오류 메시지 (사용자 노출)
   authErrorCode: string | null; // authError 의 원인 코드 — 화면이 조건 분기(예: 인증메일 재발송 버튼)에 사용
+  authErrorSupport: boolean; // 현재 앱에서 쓸 수 없는 기존 로그인 수단 등 고객지원 페이지 열기 버튼 표시 여부
   authNotice: string | null; // 오류 아님 — 가입 후 "인증 메일을 보냈습니다" 류 안내
   socialNicknamePrompt: SocialProvider | null; // "Continue with ~" 가 신규 계정으로 판정되면(nickname_required) 그 provider — 닉네임 입력 화면 표시용
   emailVerify: EmailVerifyState | null; // 이메일 인증 딥링크 처리 중/결과 — null 이면 오버레이 숨김
@@ -100,7 +101,7 @@ const initial: BUState = {
   flt: { cl: null, abvMin: 0, abvMax: 70 }, // 70 = 도감 실데이터 최고 ABV(67.5%) 커버 (61로 잡으면 캐스크스트렝스 위스키 일부가 필터 켜자마자 사라짐)
   country: null, hintOn: false, profile: null,
   authView: 'login', authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
-  authBusy: null, authError: null, authErrorCode: null, authNotice: null,
+  authBusy: null, authError: null, authErrorCode: null, authErrorSupport: false, authNotice: null,
   socialNicknamePrompt: null, emailVerify: null,
   dataVersion: 0, introOn: true, authReady: false, authReturn: null, unconfirmedDeletionUserId: null, accountDeleting: false, reviewIntent: null,
 };
@@ -136,7 +137,7 @@ interface StoreValue {
   verifyEmailToken: (token: string) => Promise<void>; // 인증 딥링크의 token 제출
   dismissEmailVerify: () => void; // 인증 결과 오버레이 닫기
   socialLogin: (provider: SocialProvider, nickname?: string, opts?: { reauth?: boolean }) => Promise<void>; // Google/Kakao OAuth — 로그인 화면은 닉네임 없이, 가입 화면은 닉네임을 먼저 받아 호출(문서 §9-7)
-  submitSocialNickname: () => void; // 신규 소셜 계정 판정(nickname_required) 후 닉네임 입력받아 같은 provider 로 재연동
+  submitSocialNickname: () => Promise<void>; // 신규 소셜 계정 판정(nickname_required) 후 닉네임 입력받아 가입 완료 또는 재연동
   cancelSocialNickname: () => void;
   logout: () => void;
   deleteAccount: (target?: auth.DeleteAccountTarget) => Promise<void>;
@@ -230,6 +231,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       authPasswordConfirm: '',
       authError: null,
       authErrorCode: null,
+      authErrorSupport: false,
       authNotice: null,
       socialNicknamePrompt: null,
       dataVersion: s.dataVersion + 1,
@@ -246,7 +248,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       resetScanInFlight();
       void setAiConsentScope(null);
       db.clearProfile();
-      set({ profile: null, authError: auth.errorMessage(reason), authErrorCode: null });
+      set({ profile: null, authError: auth.errorMessage(reason), authErrorCode: null, authErrorSupport: false });
     });
     (async () => {
       const recovery = await auth.recoverPendingDeletion().catch(() => ({ status: 'none' as const }));
@@ -519,7 +521,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     db.setProfile(p);
     set({
       profile: p, authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
-      authError: null, authErrorCode: null, authNotice: null,
+      authError: null, authErrorCode: null, authErrorSupport: false, authNotice: null,
     });
   }, [set]);
 
@@ -529,7 +531,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     const email = s.authEmail.trim();
     const password = s.authPassword;
     if (!email || !password || s.authBusy || s.accountDeleting) return;
-    set({ authBusy: 'email', authError: null, authErrorCode: null });
+    set({ authBusy: 'email', authError: null, authErrorCode: null, authErrorSupport: false });
     try {
       const session = await auth.emailLogin(email, password);
       const clearedUnconfirmed = await auth.clearUnconfirmedDeletionForUser(session.user.id);
@@ -538,12 +540,12 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       const p = auth.toProfile(session.user, prev);
       await db.setProfile(p);
       set({
-        profile: p, authBusy: null, authError: null, authErrorCode: null, authNotice: null,
+        profile: p, authBusy: null, authError: null, authErrorCode: null, authErrorSupport: false, authNotice: null,
         authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
         ...(clearedUnconfirmed ? { unconfirmedDeletionUserId: null } : null),
       });
     } catch (e) {
-      set({ authBusy: null, authError: auth.errorMessage(e), authErrorCode: auth.errorCode(e) });
+      set({ authBusy: null, authError: auth.errorMessage(e), authErrorCode: auth.errorCode(e), authErrorSupport: auth.errorNeedsSupport(e) });
     }
   }, [set]);
 
@@ -555,14 +557,14 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     const password = s.authPassword;
     if (!nickname || !email || !password || s.authBusy) return;
     if (password !== s.authPasswordConfirm) {
-      set({ authError: tr('Passwords don’t match.', '비밀번호가 일치하지 않습니다.'), authErrorCode: null });
+      set({ authError: tr('Passwords don’t match.', '비밀번호가 일치하지 않습니다.'), authErrorCode: null, authErrorSupport: false });
       return;
     }
-    set({ authBusy: 'email', authError: null, authErrorCode: null });
+    set({ authBusy: 'email', authError: null, authErrorCode: null, authErrorSupport: false });
     try {
       await auth.emailSignup({ email, password, nickname });
       set({
-        authBusy: null, authError: null, authErrorCode: null, authView: 'login',
+        authBusy: null, authError: null, authErrorCode: null, authErrorSupport: false, authView: 'login',
         authNotice: tr(`We sent a verification email to ${email}. Open the link in it to sign in.`, `${email} 로 인증 메일을 보냈습니다. 메일의 링크를 열면 바로 로그인됩니다.`),
         authPassword: '', authPasswordConfirm: '',
       });
@@ -572,7 +574,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       // 둘 다 가입을 반복하지 않도록 로그인 화면(입력한 이메일 유지, 재발송 버튼 노출)으로 보낸다.
       const toLogin = code === 'email_delivery_failed' || code === 'email_already_registered';
       set({
-        authBusy: null, authError: auth.errorMessage(e), authErrorCode: code,
+        authBusy: null, authError: auth.errorMessage(e), authErrorCode: code, authErrorSupport: auth.errorNeedsSupport(e),
         ...(toLogin ? { authView: 'login' as const, authPassword: '', authPasswordConfirm: '' } : {}),
       });
     }
@@ -585,19 +587,19 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     if (s.authBusy) return;
     // 인증 링크에서 넘어온 경우 등 이메일 칸이 비어 있으면 조용히 무시하지 않고 입력을 요청한다(재발송 버튼은 유지)
     if (!email) {
-      set({ authError: tr('Enter the email address to send the verification email to, then tap Resend.', '인증 메일을 받을 이메일 주소를 입력한 뒤 재발송을 눌러 주세요.') });
+      set({ authError: tr('Enter the email address to send the verification email to, then tap Resend.', '인증 메일을 받을 이메일 주소를 입력한 뒤 재발송을 눌러 주세요.'), authErrorSupport: false });
       return;
     }
-    set({ authBusy: 'email', authError: null });
+    set({ authBusy: 'email', authError: null, authErrorSupport: false });
     try {
       await auth.resendVerification(email);
       // v0.2 §5 — 재발송은 대상 여부와 무관하게 같은 202 를 준다(계정 존재 여부 비노출). 새 링크가 나가면 이전 링크는 무효.
       set({
-        authBusy: null, authError: null, authErrorCode: null,
+        authBusy: null, authError: null, authErrorCode: null, authErrorSupport: false,
         authNotice: tr(`If this account needs verification, we sent a new email to ${email}. Earlier links no longer work.`, `인증이 필요한 계정이면 ${email} 로 새 인증 메일을 보냈습니다. 이전 링크는 더 이상 쓸 수 없어요.`),
       });
     } catch (e) {
-      set({ authBusy: null, authError: auth.errorMessage(e), authErrorCode: auth.errorCode(e) });
+      set({ authBusy: null, authError: auth.errorMessage(e), authErrorCode: auth.errorCode(e), authErrorSupport: auth.errorNeedsSupport(e) });
     }
   }, [set]);
 
@@ -613,7 +615,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       await db.setProfile(p);
       set({
         profile: p, emailVerify: { status: 'success', message: null },
-        authError: null, authErrorCode: null, authNotice: null,
+        authError: null, authErrorCode: null, authErrorSupport: false, authNotice: null,
         authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
         ...(clearedUnconfirmed ? { unconfirmedDeletionUserId: null } : null),
       });
@@ -622,7 +624,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       const message = auth.errorMessage(e);
       set({
         emailVerify: { status: 'error', message },
-        authView: 'login', authError: message, authErrorCode: auth.errorCode(e), authNotice: null,
+        authView: 'login', authError: message, authErrorCode: auth.errorCode(e), authErrorSupport: auth.errorNeedsSupport(e), authNotice: null,
       });
     }
   }, [set]);
@@ -645,7 +647,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       pendingAppleName.current = undefined;
       pendingSignupToken.current = null;
     }
-    set({ authBusy: provider, authError: null, authErrorCode: null });
+    set({ authBusy: provider, authError: null, authErrorCode: null, authErrorSupport: false });
     try {
       const session = await auth.socialLogin(provider, nickname, {
         ...opts,
@@ -661,7 +663,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       p.provider = provider;
       await db.setProfile(p);
       set({
-        profile: p, authBusy: null, authError: null, authErrorCode: null, authNotice: null,
+        profile: p, authBusy: null, authError: null, authErrorCode: null, authErrorSupport: false, authNotice: null,
         socialNicknamePrompt: null, authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
         ...(clearedUnconfirmed ? { unconfirmedDeletionUserId: null } : null),
       });
@@ -671,7 +673,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       // 백엔드가 signup_token 을 내려줬으면 보관해 닉네임 제출 시 재로그인 없이 POST /v1/auth/oauth/complete 로 마무리한다.
       if (code === 'nickname_required' && !nickname) {
         pendingSignupToken.current = auth.signupTokenOf(e);
-        set({ authBusy: null, authError: null, authErrorCode: null, socialNicknamePrompt: provider });
+        set({ authBusy: null, authError: null, authErrorCode: null, authErrorSupport: false, socialNicknamePrompt: provider });
         return;
       }
       // 닉네임 입력 화면의 재시도 가능 오류 외에는 Apple fullName 캐시를 즉시 폐기한다.
@@ -682,14 +684,19 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
         pendingAppleName.current = undefined;
         set({
           authBusy: null, socialNicknamePrompt: null, authName: '',
-          authError: auth.errorMessage(e), authErrorCode: code,
+          authError: auth.errorMessage(e), authErrorCode: code, authErrorSupport: auth.errorNeedsSupport(e),
         });
         return;
       }
       // 사용자가 취소한 경우엔 오류 문구를 띄우지 않는다. socialNicknamePrompt 는 건드리지 않아 —
       // 닉네임 화면에서 재시도하다 실패해도 그 화면에 남아 에러만 보이고 다시 시도할 수 있다.
       const cancelled = code === 'cancelled';
-      set({ authBusy: null, authError: cancelled ? null : auth.errorMessage(e), authErrorCode: cancelled ? null : code });
+      set({
+        authBusy: null,
+        authError: cancelled ? null : auth.errorMessage(e),
+        authErrorCode: cancelled ? null : code,
+        authErrorSupport: cancelled ? false : auth.errorNeedsSupport(e),
+      });
     }
   }, [set]);
 
@@ -702,11 +709,10 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     if (!provider || !nickname) return;
     const token = pendingSignupToken.current;
     if (!token) {
-      socialLogin(provider, nickname, { reauth: true });
-      return;
+      return socialLogin(provider, nickname, { reauth: true });
     }
     if (stRef.current.authBusy || stRef.current.accountDeleting) return;
-    set({ authBusy: provider, authError: null, authErrorCode: null });
+    set({ authBusy: provider, authError: null, authErrorCode: null, authErrorSupport: false });
     try {
       const session = await auth.completeSocialSignup(token, nickname);
       pendingSignupToken.current = null;
@@ -718,7 +724,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       p.provider = provider;
       await db.setProfile(p);
       set({
-        profile: p, authBusy: null, authError: null, authErrorCode: null, authNotice: null,
+        profile: p, authBusy: null, authError: null, authErrorCode: null, authErrorSupport: false, authNotice: null,
         socialNicknamePrompt: null, authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
         ...(clearedUnconfirmed ? { unconfirmedDeletionUserId: null } : null),
       });
@@ -729,18 +735,18 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
         pendingAppleName.current = undefined;
         set({
           authBusy: null, socialNicknamePrompt: null, authName: '',
-          authError: auth.errorMessage(e), authErrorCode: code,
+          authError: auth.errorMessage(e), authErrorCode: code, authErrorSupport: auth.errorNeedsSupport(e),
         });
         return;
       }
-      set({ authBusy: null, authError: auth.errorMessage(e), authErrorCode: code });
+      set({ authBusy: null, authError: auth.errorMessage(e), authErrorCode: code, authErrorSupport: auth.errorNeedsSupport(e) });
     }
   }, [set, socialLogin]);
 
   const cancelSocialNickname = useCallback(() => {
     pendingAppleName.current = undefined;
     pendingSignupToken.current = null;
-    set({ socialNicknamePrompt: null, authName: '', authError: null, authErrorCode: null });
+    set({ socialNicknamePrompt: null, authName: '', authError: null, authErrorCode: null, authErrorSupport: false });
   }, [set]);
 
   const logout = useCallback(() => {
@@ -756,7 +762,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     // 시음 기록은 계정 전환 effect가 새 계정(anon) 기준으로 재로드 — 별자리·지구본 초기화
     set({
       profile: null, authView: 'login', authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
-      authError: null, authErrorCode: null, authNotice: null, socialNicknamePrompt: null,
+      authError: null, authErrorCode: null, authErrorSupport: false, authNotice: null, socialNicknamePrompt: null,
     });
   }, [resetScanInFlight, set]);
 
