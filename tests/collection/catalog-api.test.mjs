@@ -119,16 +119,24 @@ const rawReview = (over = {}) => ({
   created_at: '2026-11-20T00:00:00Z', updated_at: '2026-11-21T00:00:00Z', ...over,
 });
 
-test('listForProduct: 비로그인도 된다(토큰 없이), 작성자·작성일 포함', async () => {
+test('listForProduct: 기본(PUBLIC_REVIEWS_ENABLED=false)에서는 요청 없이 빈 목록, 활성화 시 비로그인·작성자·작성일 포함', async () => {
   await S.clearSession();
+  const blockedCalls = mockFetch(async () => reply(200, { items: [rawReview()], next_cursor: 'n2' }));
+  const blocked = await reviewApi.listForProduct(PID, null, 5);
+  assert.deepEqual(blocked, { items: [], nextCursor: null });
+  assert.equal(blockedCalls.length, 0);
+
   const calls = mockFetch(async () => reply(200, { items: [rawReview()], next_cursor: 'n2' }));
-  const p = await reviewApi.listForProduct(PID, null, 5);
+  const p = await reviewApi.listForProduct(PID, null, 5, { publicReviewsEnabled: true });
   assert.equal(calls[0].headers.Authorization, undefined);
   assert.equal(calls[0].path, `/v1/products/${PID}/reviews`);
   assert.equal(new URL(calls[0].url).searchParams.get('limit'), '5');
   assert.deepEqual([p.items[0].author, p.items[0].createdAt, p.items[0].scores.sweet, p.nextCursor], ['Taster', Date.parse('2026-11-20T00:00:00Z'), 7, 'n2']);
   mockFetch(async () => reply(404, err('product_not_found')));
-  await assert.rejects(reviewApi.listForProduct('user:x'), (e) => e instanceof ReviewError && e.code === 'product_unavailable');
+  await assert.rejects(
+    reviewApi.listForProduct('user:x', null, 10, { publicReviewsEnabled: true }),
+    (e) => e instanceof ReviewError && e.code === 'product_unavailable',
+  );
 });
 
 test('listMine: GET /v1/users/me/reviews, 상품 정보 포함, 비로그인은 login_required', async () => {

@@ -24,6 +24,7 @@ import { AXIS_INFO, FLAVOR_AXES, ratedCount } from '../reviews/axes';
 import { useCollectionState } from '../collection/useCollectionState';
 import { collectionErrorMessage, isSyncableId } from '../collection/api';
 import { AiConsentModal } from '../components/AiConsentModal';
+import { PUBLIC_REVIEWS_ENABLED } from '../auth/features';
 import { setAiConsent, useAiConsent } from '../legal/aiConsent';
 
 // 섹션 오버라인 — 10px · letter-spacing .11em · uppercase · 55% 잉크 (상세 화면 로컬 규격)
@@ -318,8 +319,8 @@ export default function DetailScreen() {
           </View>
         )}
 
-        {/* 다른 사용자 리뷰 — 서버 상품만(아니면 섹션 숨김). 미시음 바틀은 이름이 가려져 있으므로 숨김 */}
-        {!masked && (
+        {/* 다른 사용자 리뷰 — PUBLIC_REVIEWS_ENABLED 가 켜진 빌드에서만 표시(1.0 에서는 가이드라인 1.2 대응으로 비노출) */}
+        {PUBLIC_REVIEWS_ENABLED && !masked && (
           <ProductReviews
             productId={d.id}
             myReviewId={my.review?.id ?? null}
