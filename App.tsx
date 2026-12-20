@@ -38,13 +38,13 @@ import type { Tab } from './src/state/store';
 import { isSignedIn } from './src/state/authNav';
 
 function Shell() {
-  const { st, set } = useBU();
+  const { st, set, cancelSocialNickname } = useBU();
   useLang(); // 언어를 바꾸면 화면 전체를 다시 그린다
   // 이미 로그인돼 있으면(저장된 세션·계정) 인트로를 건너뛰고 바로 앱으로 들어간다.
   useEffect(() => {
     if (st.introOn && st.authReady && isSignedIn(st.profile)) set({ introOn: false });
   }, [st.introOn, st.authReady, st.profile, set]);
-  useHardwareBack(st, set); // Android 뒤로가기 — 열린 것부터 닫고, 마지막엔 두 번 눌러 종료
+  useHardwareBack(st, set, cancelSocialNickname); // Android 뒤로가기 — 열린 것부터 닫고, 마지막엔 두 번 눌러 종료
   const uniVisible = st.tab === 'universe' && !st.page && !st.scanResultOn;
 
   // 안드로이드(갤럭시 등): 시스템 내비게이션 하단 바를 immersive로 숨김 — 스와이프하면 잠깐 나타났다 자동 숨김.

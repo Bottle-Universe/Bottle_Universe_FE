@@ -4,12 +4,12 @@ import { useAtlasInsets } from '../theme/useAtlasInsets';
 import { useBU } from '../state/store';
 import { isSignedIn, openAuthPatch } from '../state/authNav';
 import { C, brand } from '../theme/tokens';
-import { FormNotice, T } from '../components/ui';
+import { Btn, FormNotice, T } from '../components/ui';
 import { AppleSignInButton, SocialButton } from '../components/SocialButton';
 import { UnconfirmedDeletionBanner } from '../components/UnconfirmedDeletionBanner';
 import { LoginBackground } from '../components/LoginBackground';
 import { Reveal } from '../components/Motion';
-import { openPrivacyPolicy } from '../legal/privacy';
+import { openPrivacyPolicy, openSupportPage } from '../legal/privacy';
 import { tr } from '../i18n';
 
 // 첫 진입 랜딩 — 로그인돼 있으면 App 이 곧바로 닫아 앱으로 들어간다(이 화면은 세션 확인 동안만 비친다).
@@ -22,7 +22,7 @@ export default function IntroScreen() {
   const busy = st.authBusy;
   // 세션 확인이 끝나기 전에는 버튼을 숨긴다(로그인된 사용자에게 선택지가 잠깐 비치지 않게).
   const guest = st.authReady && !isSignedIn(st.profile);
-  const explore = () => set({ introOn: false, tab: 'universe', uniMode: 'space', authError: null, authErrorCode: null });
+  const explore = () => set({ introOn: false, tab: 'universe', uniMode: 'space', authError: null, authErrorCode: null, authErrorSupport: false });
 
   useEffect(() => {
     if (!st.socialNicknamePrompt) return;
@@ -54,7 +54,20 @@ export default function IntroScreen() {
               label={busy === 'google' ? tr('Connecting…', '연결 중…') : tr('Continue with Google', 'Google로 계속하기')}
               onPress={() => socialLogin('google')} />
             {st.authNotice ? <View style={{ alignItems: 'center' }}><FormNotice tone="info">{st.authNotice}</FormNotice></View> : null}
-            {st.authError ? <View style={{ alignItems: 'center' }}><FormNotice tone="error">{st.authError}</FormNotice></View> : null}
+            {st.authError ? (
+              <View style={{ alignItems: 'center', gap: 4 }}>
+                <FormNotice tone="error">{st.authError}</FormNotice>
+                {st.authErrorSupport ? (
+                  <Btn
+                    kind="ghost"
+                    label={tr('Contact support', '고객지원 문의')}
+                    onPress={openSupportPage}
+                    style={{ minHeight: 36, paddingVertical: 4 }}
+                    textStyle={{ fontSize: 13, color: C.accent700, textDecorationLine: 'underline' }}
+                  />
+                ) : null}
+              </View>
+            ) : null}
             <Pressable accessibilityRole="button" onPress={explore} disabled={!!busy} hitSlop={6}
               style={({ pressed }) => [styles.text, busy && { opacity: 0.45 }, pressed && { opacity: 0.6 }]}>
               <T sb style={styles.label}>{tr('Continue as guest', '게스트로 둘러보기')}</T>

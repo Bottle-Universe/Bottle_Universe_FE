@@ -458,6 +458,73 @@ test('소셜 가입 완료: 만료된 signup_token 은 invalid_or_expired_signup
   });
 });
 
+test('Apple 로그인 및 /v1/auth/oauth/complete 409 account_exists_with_different_method: 가용 수단 교집합·불가 시 지원 안내·세션/토큰 미저장', async () => {
+  const { errorNeedsSupport } = await import('../../src/auth/index.ts');
+  setLang('ko');
+  try {
+    // 1) POST /v1/auth/oauth/apple 직접 409 — EMAIL_AUTH_ENABLED=false 이므로 email 제외, 카카오만 안내
+    mockFetch(async () => reply(409, {
+      error: {
+        code: 'account_exists_with_different_method',
+        message: 'RAW_APPLE_SERVER_MSG',
+        existing_providers: ['email', 'kakao'],
+      },
+    }));
+    await assert.rejects(socialLogin('apple'), (e) => {
+      assert.equal(errorCode(e), 'account_exists_with_different_method');
+      assert.equal(e.message, 'account_exists_with_different_method');
+      assert.deepEqual(e.existingProviders, ['email', 'kakao']);
+      assert.equal(errorMessage(e), '이미 카카오로 가입된 계정이 있어요. 기존 로그인 방식으로 다시 로그인해 주세요.');
+      assert.equal(errorNeedsSupport(e), false);
+      return true;
+    });
+    assert.equal(getSession(), null);
+    assert.equal(secure.store.has(KEY), false);
+
+    // 2) POST /v1/auth/oauth/apple 직접 409 — email 전용(현재 빌드 비활성) → 지원 안내
+    mockFetch(async () => reply(409, {
+      error: {
+        code: 'account_exists_with_different_method',
+        message: 'RAW_EMAIL_ONLY_MSG',
+        existing_providers: ['email'],
+      },
+    }));
+    await assert.rejects(socialLogin('apple'), (e) => {
+      assert.equal(errorCode(e), 'account_exists_with_different_method');
+      assert.equal(e.message, 'account_exists_with_different_method');
+      assert.equal(
+        errorMessage(e),
+        '이미 다른 방식으로 가입된 계정이 있어요. 지금 앱에서는 해당 방식으로 로그인할 수 없어요. 고객지원으로 문의해 주세요.',
+      );
+      assert.equal(errorNeedsSupport(e), true);
+      return true;
+    });
+    assert.equal(getSession(), null);
+    assert.equal(secure.store.has(KEY), false);
+
+    // 3) POST /v1/auth/oauth/complete 409 (알 수 없는 값만 있는 경우 일반 폴백 문구)
+    mockFetch(async () => reply(409, {
+      error: {
+        code: 'account_exists_with_different_method',
+        message: 'already exists',
+        existing_providers: ['unknown_provider'],
+      },
+    }));
+    await assert.rejects(completeSocialSignup('SIGNUP-TOK-2', 'ValidNick'), (e) => {
+      assert.equal(errorCode(e), 'account_exists_with_different_method');
+      assert.equal(e.message, 'account_exists_with_different_method');
+      assert.deepEqual(e.existingProviders, []);
+      assert.equal(errorMessage(e), '이미 다른 방식으로 가입된 계정이 있어요. 기존 로그인 방식으로 다시 로그인해 주세요.');
+      assert.equal(errorNeedsSupport(e), false);
+      return true;
+    });
+    assert.equal(getSession(), null);
+    assert.equal(secure.store.has(KEY), false);
+  } finally {
+    setLang('en');
+  }
+});
+
 // ── 구조 단순화(원칙 A·2·3·4): 지연 SecureStore 읽기 중 B 로그인, A 배너 정리 중 B 204, local_discard vs server_confirmed ──
 
 test('[단순화 2] 지연된 SecureStore 읽기 중 B 로그인이 도착해도 직렬 큐로 순차 실행되어 B 세션·기록이 보존된다', async () => {

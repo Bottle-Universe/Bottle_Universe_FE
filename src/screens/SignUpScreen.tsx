@@ -15,7 +15,7 @@ import { Btn, Field, FormNotice, OrDivider, T } from '../components/ui';
 import { AppleSignInButton } from '../components/SocialButton';
 import { isValidNickname } from '../auth/nickname';
 import { isValidEmail } from '../auth/email';
-import { openPrivacyPolicy } from '../legal/privacy';
+import { openPrivacyPolicy, openSupportPage } from '../legal/privacy';
 import { tr } from '../i18n';
 
 const MIN_PASSWORD = 10;
@@ -38,7 +38,7 @@ export default function SignUpScreen() {
         <Field
           label={tr('Nickname', '닉네임')}
           value={st.authName}
-          onChangeText={(v) => set({ authName: v, authError: null, authErrorCode: null })}
+          onChangeText={(v) => set({ authName: v, authError: null, authErrorCode: null, authErrorSupport: false })}
           placeholder={tr('2–20 chars · letters, numbers, _', '2~20자 · 한글, 영문, 숫자, _')}
           autoCapitalize="none"
           autoCorrect={false}
@@ -47,7 +47,7 @@ export default function SignUpScreen() {
         <Field
           label={tr('Email', '이메일')}
           value={st.authEmail}
-          onChangeText={(v) => set({ authEmail: v, authError: null, authErrorCode: null })}
+          onChangeText={(v) => set({ authEmail: v, authError: null, authErrorCode: null, authErrorSupport: false })}
           placeholder="you@example.com"
           keyboardType="email-address"
           autoCapitalize="none"
@@ -59,7 +59,7 @@ export default function SignUpScreen() {
         <Field
           label={tr('Password', '비밀번호')}
           value={st.authPassword}
-          onChangeText={(v) => set({ authPassword: v, authError: null, authErrorCode: null })}
+          onChangeText={(v) => set({ authPassword: v, authError: null, authErrorCode: null, authErrorSupport: false })}
           placeholder={tr(`At least ${MIN_PASSWORD} characters`, `${MIN_PASSWORD}자 이상`)}
           secureTextEntry
           autoCapitalize="none"
@@ -68,7 +68,7 @@ export default function SignUpScreen() {
         <Field
           label={tr('Confirm password', '비밀번호 확인')}
           value={st.authPasswordConfirm}
-          onChangeText={(v) => set({ authPasswordConfirm: v, authError: null, authErrorCode: null })}
+          onChangeText={(v) => set({ authPasswordConfirm: v, authError: null, authErrorCode: null, authErrorSupport: false })}
           placeholder={tr('Re-enter password', '비밀번호를 다시 입력')}
           secureTextEntry
           autoCapitalize="none"
@@ -76,6 +76,15 @@ export default function SignUpScreen() {
         />
 
         {st.authError ? <FormNotice tone="error">{st.authError}</FormNotice> : null}
+        {st.authError && st.authErrorSupport ? (
+          <Btn
+            kind="ghost"
+            label={tr('Contact support', '고객지원 문의')}
+            onPress={openSupportPage}
+            style={{ alignSelf: 'flex-start', minHeight: 36, paddingHorizontal: 0, paddingVertical: 4, marginTop: -8 }}
+            textStyle={{ fontSize: 13, color: C.accent700, textDecorationLine: 'underline' }}
+          />
+        ) : null}
 
         <Btn
           kind="primary"
@@ -93,7 +102,7 @@ export default function SignUpScreen() {
           <Btn
             kind="ghost"
             label={tr('Log in', '로그인')}
-            onPress={() => set({ authView: 'login', authError: null, authErrorCode: null, authNotice: null })}
+            onPress={() => set({ authView: 'login', authError: null, authErrorCode: null, authErrorSupport: false, authNotice: null })}
             textStyle={{ fontSize: 11 }}
           />
         </View>

@@ -2,7 +2,15 @@
 // 구버전({ detail: { code } }, FastAPI detail 배열)도 계속 받는다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toAuthError, authErrorMessage, AuthError } from '../../src/auth/errors.ts';
+import {
+  toAuthError,
+  authErrorMessage,
+  authErrorNeedsSupport,
+  availableAuthProviders,
+  usableExistingProviders,
+  AuthError,
+} from '../../src/auth/errors.ts';
+import { Platform } from './stubs/react-native.mjs';
 import { setLang } from '../../src/i18n/index.ts';
 
 setLang('ko'); // 아래 문구 검사는 한국어 화면 기준
@@ -22,6 +30,7 @@ test('v0.2 오류 표 전체 — error.code 그대로 매핑', () => {
     [403, 'email_not_verified'],
     [403, 'user_unavailable'],
     [409, 'email_already_registered'],
+    [409, 'account_exists_with_different_method'],
     [409, 'nickname_already_taken'],
     [409, 'social_account_conflict'],
     [422, 'nickname_required'],
@@ -31,6 +40,7 @@ test('v0.2 오류 표 전체 — error.code 그대로 매핑', () => {
     [405, 'method_not_allowed'],
     [500, 'internal_server_error'],
     [500, 'provider_revoke_misconfigured'],
+    [503, 'auth_temporarily_unavailable'],
     [503, 'email_delivery_failed'],
     [503, 'provider_revoke_failed'],
   ];
@@ -50,7 +60,7 @@ test('구버전 { detail: { code } } 와 FastAPI 검증 오류(detail 배열)도
   assert.equal(code(422, { detail: [{ loc: ['body', 'code'], msg: 'field required', type: 'missing' }] }), 'validation_error');
 });
 
-test('본문이 없거나 모르는 코드는 안전한 fallback', () => {
+test('본문이 없거나 모르는 코드는 안전한 fallback (미등록 5xx 코드는 서버 일시 오류)', () => {
   assert.equal(code(409, null), 'social_account_conflict');
   assert.equal(code(401, null), 'invalid_access_token');
   assert.equal(code(403, null), 'user_unavailable');
@@ -58,6 +68,48 @@ test('본문이 없거나 모르는 코드는 안전한 fallback', () => {
   assert.equal(code(401, null, 'email'), 'invalid_credentials');
   assert.equal(code(502, 'not json'), 'internal_server_error');
   assert.equal(code(400, { error: { code: 'something_new' } }), 'unknown');
+  // HTTP 5xx 에서 미등록 코드가 오면 unknown 대신 서버 일시 오류(internal_server_error)로 폴백
+  for (const status of [500, 502, 503]) {
+    const e = toAuthError(status, { error: { code: 'unregistered_future_code', message: 'raw' } });
+    assert.equal(e.code, 'internal_server_error', `HTTP ${status}`);
+    assert.equal(authErrorMessage(e), '서버에 일시적인 문제가 있습니다. 잠시 후 다시 시도해 주세요.');
+  }
+  assert.equal(
+    authErrorMessage(new AuthError('unknown', 'raw', 503)),
+    '서버에 일시적인 문제가 있습니다. 잠시 후 다시 시도해 주세요.',
+  );
+});
+
+test('503 auth_temporarily_unavailable 및 로그인 경로 provider_revoke_failed 과도기 호환 (탈퇴 경로는 유지)', () => {
+  try {
+    setLang('ko');
+    const temp = toAuthError(503, v02('auth_temporarily_unavailable'));
+    assert.equal(temp.code, 'auth_temporarily_unavailable');
+    assert.equal(authErrorMessage(temp), '로그인 처리가 일시적으로 지연되고 있어요. 잠시 후 다시 시도해 주세요.');
+    assert.equal(authErrorNeedsSupport(temp), false);
+
+    // 로그인 경로(flow: 'login')에서 provider_revoke_failed 를 받아도 탈퇴 문구가 아닌 일반 일시 오류를 표시
+    const revoke = toAuthError(503, v02('provider_revoke_failed'));
+    assert.equal(authErrorMessage(revoke, { flow: 'login' }), '로그인 처리가 일시적으로 지연되고 있어요. 잠시 후 다시 시도해 주세요.');
+    assert.ok(!authErrorMessage(revoke, { flow: 'login' }).includes('해제'));
+    assert.ok(!authErrorMessage(revoke, { flow: 'login' }).includes('보존'));
+
+    // 탈퇴 경로(기본 flow)는 기존 provider_revoke_failed 문구를 그대로 유지
+    assert.match(authErrorMessage(revoke), /연결된 로그인 서비스 해제 중 일시적인 오류/);
+    assert.match(authErrorMessage(revoke), /계정은 그대로 보존/);
+
+    // 영어 로케일 확인
+    setLang('en');
+    assert.equal(authErrorMessage(temp), 'Sign-in is temporarily unavailable. Please try again shortly.');
+    assert.equal(authErrorMessage(revoke, { flow: 'login' }), 'Sign-in is temporarily unavailable. Please try again shortly.');
+    assert.match(authErrorMessage(revoke), /disconnecting your linked sign-in service/);
+    assert.equal(
+      authErrorMessage(toAuthError(503, { error: { code: 'future_lock_timeout' } })),
+      'The server is having a temporary problem. Please try again shortly.',
+    );
+  } finally {
+    setLang('ko');
+  }
 });
 
 test('AuthError 는 status 를 보존한다', () => {
@@ -114,4 +166,126 @@ test('구버전 FastAPI detail 배열의 loc 도 필드로 읽는다', () => {
 test('모양이 다른 fields 항목은 버린다(문자열·location 누락)', () => {
   const e = toAuthError(422, v02('validation_error', { fields: ['email', { type: 'x' }, { location: ['body', 'email'], type: 'value_error' }] }));
   assert.equal(e.fields.length, 1);
+});
+
+// ── account_exists_with_different_method (409, existing_providers 안내) ──
+
+test('account_exists_with_different_method: 가용 수단 교집합·불가 수단 지원 안내·한/영 문구·엄격 파싱·원문 비노출', () => {
+  const prevOS = Platform.OS;
+  try {
+    setLang('ko');
+    Platform.OS = 'ios';
+
+    // 1) 현재 빌드(EMAIL_AUTH_ENABLED=false, iOS) 가용 수단: apple, google, kakao
+    assert.deepEqual(availableAuthProviders(), ['apple', 'google', 'kakao']);
+    assert.deepEqual(availableAuthProviders({ platformOS: 'android', emailAuthEnabled: false }), ['google', 'kakao']);
+    assert.deepEqual(availableAuthProviders({ platformOS: 'ios', emailAuthEnabled: true }), ['apple', 'email', 'google', 'kakao']);
+
+    // 2) 가용 수단 교집합이 있으면 그 수단만 안내 (email 은 비활성이므로 제외)
+    const single = toAuthError(409, v02('account_exists_with_different_method', { existing_providers: ['google'] }));
+    assert.equal(single.code, 'account_exists_with_different_method');
+    assert.deepEqual(single.existingProviders, ['google']);
+    assert.equal(authErrorMessage(single), '이미 Google로 가입된 계정이 있어요. 기존 로그인 방식으로 다시 로그인해 주세요.');
+    assert.equal(authErrorNeedsSupport(single), false);
+
+    const emailAndGoogle = toAuthError(409, v02('account_exists_with_different_method', { existing_providers: ['email', 'google'] }));
+    assert.deepEqual(usableExistingProviders(emailAndGoogle.existingProviders), ['google']);
+    assert.equal(authErrorMessage(emailAndGoogle), '이미 Google로 가입된 계정이 있어요. 기존 로그인 방식으로 다시 로그인해 주세요.');
+    assert.equal(authErrorNeedsSupport(emailAndGoogle), false);
+
+    // iOS + email 활성 옵션이면 4종 모두 표시
+    const allFour = toAuthError(409, v02('account_exists_with_different_method', { existing_providers: ['apple', 'email', 'google', 'kakao'] }));
+    assert.equal(
+      authErrorMessage(allFour, { platformOS: 'ios', emailAuthEnabled: true }),
+      '이미 Apple, 이메일, Google, 카카오로 가입된 계정이 있어요. 기존 로그인 방식으로 다시 로그인해 주세요.',
+    );
+
+    // Android 에서는 apple 제외, 교집합인 google/kakao 만 표시
+    Platform.OS = 'android';
+    const appleAndKakao = toAuthError(409, v02('account_exists_with_different_method', { existing_providers: ['apple', 'kakao'] }));
+    assert.equal(authErrorMessage(appleAndKakao), '이미 카카오로 가입된 계정이 있어요. 기존 로그인 방식으로 다시 로그인해 주세요.');
+    assert.equal(authErrorNeedsSupport(appleAndKakao), false);
+
+    // 3) 교집합이 없는 경우(email 비활성 또는 Android 의 apple 전용) → 불가 안내 + 고객지원 버튼 필요
+    const emailOnly = toAuthError(409, v02('account_exists_with_different_method', { existing_providers: ['email'] }));
+    assert.equal(
+      authErrorMessage(emailOnly),
+      '이미 다른 방식으로 가입된 계정이 있어요. 지금 앱에서는 해당 방식으로 로그인할 수 없어요. 고객지원으로 문의해 주세요.',
+    );
+    assert.equal(authErrorNeedsSupport(emailOnly), true);
+
+    const appleOnlyAndroid = toAuthError(409, v02('account_exists_with_different_method', { existing_providers: ['apple'] }));
+    assert.equal(
+      authErrorMessage(appleOnlyAndroid),
+      '이미 다른 방식으로 가입된 계정이 있어요. 지금 앱에서는 해당 방식으로 로그인할 수 없어요. 고객지원으로 문의해 주세요.',
+    );
+    assert.equal(authErrorNeedsSupport(appleOnlyAndroid), true);
+
+    // 같은 apple 전용이라도 iOS 에서는 Apple 버튼이 보이므로 Apple 로 안내하고 지원 버튼 불필요
+    Platform.OS = 'ios';
+    assert.equal(
+      authErrorMessage(appleOnlyAndroid),
+      '이미 Apple로 가입된 계정이 있어요. 기존 로그인 방식으로 다시 로그인해 주세요.',
+    );
+    assert.equal(authErrorNeedsSupport(appleOnlyAndroid), false);
+
+    // 4) 알 수 없는 값·비문자열·중복은 무시하고 알려진 가용 값만 표시
+    const mixed = toAuthError(409, v02('account_exists_with_different_method', { existing_providers: ['naver', 'kakao', 123, null, 'google', 'kakao'] }));
+    assert.deepEqual(mixed.existingProviders, ['kakao', 'google']);
+    assert.equal(authErrorMessage(mixed), '이미 카카오, Google로 가입된 계정이 있어요. 기존 로그인 방식으로 다시 로그인해 주세요.');
+
+    // 5) 비었거나 알 수 없는 값만 있으면 일반 폴백 문구
+    for (const raw of [[], undefined, ['github', 'naver']]) {
+      const empty = toAuthError(409, v02('account_exists_with_different_method', raw === undefined ? {} : { existing_providers: raw }));
+      assert.deepEqual(empty.existingProviders, []);
+      assert.equal(authErrorMessage(empty), '이미 다른 방식으로 가입된 계정이 있어요. 기존 로그인 방식으로 다시 로그인해 주세요.');
+      assert.equal(authErrorNeedsSupport(empty), false);
+    }
+
+    // 6) [경미 2] 최상위 existing_providers 폴백과 detail.existing_providers 는 무시하고 error.existing_providers 만 사용
+    const topLevelOnly = toAuthError(409, {
+      error: { code: 'account_exists_with_different_method', message: 'RAW_SERVER_LEAK' },
+      existing_providers: ['google'],
+    });
+    assert.deepEqual(topLevelOnly.existingProviders, []);
+    assert.equal(authErrorMessage(topLevelOnly), '이미 다른 방식으로 가입된 계정이 있어요. 기존 로그인 방식으로 다시 로그인해 주세요.');
+
+    const detailOnly = toAuthError(409, {
+      detail: { code: 'account_exists_with_different_method', message: 'RAW_DETAIL_LEAK', existing_providers: ['kakao'] },
+    });
+    assert.deepEqual(detailOnly.existingProviders, []);
+
+    // 7) [경미 2] 409 AuthError.message 와 사용자 문구 어디에도 서버 원문을 남기지 않는다
+    const secret = toAuthError(409, {
+      error: { code: 'account_exists_with_different_method', message: 'INTERNAL_SQL_SECRET', existing_providers: ['kakao'] },
+    });
+    assert.equal(secret.message, 'account_exists_with_different_method');
+    assert.ok(!secret.message.includes('INTERNAL_SQL_SECRET'));
+    assert.ok(!String(secret).includes('INTERNAL_SQL_SECRET'));
+    assert.ok(!authErrorMessage(secret).includes('INTERNAL_SQL_SECRET'));
+    const direct = new AuthError('account_exists_with_different_method', 'DIRECT_SECRET', 409, [], null, ['kakao']);
+    assert.equal(direct.message, 'account_exists_with_different_method');
+
+    // 8) 영어 로케일 문구 (가용 교집합 / 불가 수단 / 일반 폴백)
+    setLang('en');
+    assert.equal(
+      authErrorMessage(allFour, { platformOS: 'ios', emailAuthEnabled: true }),
+      'An account already exists with Apple, Email, Google, Kakao. Please sign in using your existing login method.',
+    );
+    assert.equal(
+      authErrorMessage(emailOnly, { platformOS: 'ios', emailAuthEnabled: false }),
+      'An account already exists with a different sign-in method that isn’t available in this app. Please contact support.',
+    );
+    assert.equal(
+      authErrorMessage(appleOnlyAndroid, { platformOS: 'android', emailAuthEnabled: false }),
+      'An account already exists with a different sign-in method that isn’t available in this app. Please contact support.',
+    );
+    assert.equal(
+      authErrorMessage(toAuthError(409, v02('account_exists_with_different_method', { existing_providers: [] }))),
+      'An account already exists with a different sign-in method. Please sign in using your existing login method.',
+    );
+  } finally {
+    Platform.OS = prevOS;
+    setLang('ko');
+  }
 });
