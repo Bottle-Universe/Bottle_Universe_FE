@@ -106,76 +106,96 @@ const mergeUris = (...lists: Array<string[] | undefined>): string[] => {
   return [...out];
 };
 
+// 탈퇴 실패 오류에 따라 화면에 보여 줄 후속 액션(503=재시도, 500 설정 오류=고객센터 문의, 그 외=안내만).
+export type DeleteAccountErrorAction = 'retry' | 'support' | 'none';
+
+export function deleteAccountErrorAction(e: unknown): DeleteAccountErrorAction {
+  if (!(e instanceof AuthError)) return 'none';
+  if (e.code === 'provider_revoke_failed') return 'retry';
+  if (e.code === 'provider_revoke_misconfigured') return 'support';
+  return 'none';
+}
+
+// 강제 로그아웃 핸들러와 재시도 경로가 동시에 cleanup 을 실행해도 충돌하지 않도록 직렬화한다.
+let cleanupInFlight: Promise<AccountCleanupResult> | null = null;
+
 // 탈퇴가 서버에서 확정된 뒤 기기의 모든 관련 데이터를 엄격하게 정리한다.
 // 어느 한 단계라도 실패하면 stage='cleanup' 을 유지해 다음 앱 실행 때 재시도한다.
 export async function finalizeAccountCleanup(
   record: PendingDeletionRecord,
   opts?: { targetEpoch?: number },
 ): Promise<AccountCleanupResult> {
-  const errors: unknown[] = [];
-  let clearedActiveSession = false;
+  if (cleanupInFlight) return cleanupInFlight;
+  const run = (async (): Promise<AccountCleanupResult> => {
+    const errors: unknown[] = [];
+    let clearedActiveSession = false;
 
-  // 1) 인증 토큰(SecureStore) — 삭제 대상 계정의 세션일 때만 지운다(다른 계정으로 전환됐으면 건드리지 않음)
-  try {
-    const active = getSession();
-    if (active && active.user.id === record.userId) {
-      if (opts?.targetEpoch === undefined || getSessionEpoch() === opts.targetEpoch) {
-        clearedActiveSession = await clearSession({
-          strict: true,
-          expectedUserId: record.userId,
-          expectedEpoch: opts?.targetEpoch,
-        });
+    // 1) 인증 토큰(SecureStore) — 삭제 대상 계정의 세션일 때만 지운다(다른 계정으로 전환됐으면 건드리지 않음)
+    try {
+      const active = getSession();
+      if (active && active.user.id === record.userId) {
+        if (opts?.targetEpoch === undefined || getSessionEpoch() === opts.targetEpoch) {
+          clearedActiveSession = await clearSession({
+            strict: true,
+            expectedUserId: record.userId,
+            expectedEpoch: opts?.targetEpoch,
+          });
+        }
+      } else if (!active) {
+        const stored = await loadStoredSession();
+        if (stored && stored.user.id === record.userId) {
+          await clearStoredSessionStrict();
+        }
       }
-    } else if (!active) {
-      const stored = await loadStoredSession();
-      if (stored && stored.user.id === record.userId) {
-        await clearStoredSessionStrict();
-      }
+    } catch (e) {
+      errors.push(e);
     }
-  } catch (e) {
-    errors.push(e);
-  }
 
-  // 2) 로컬 DB(프로필·시음 기록·동기화 큐·추천 피드백)
-  try {
-    await db.clearAccountData(record.accountId);
-  } catch (e) {
-    errors.push(e);
-  }
+    // 2) 로컬 DB(프로필·시음 기록·동기화 큐·추천 피드백)
+    try {
+      await db.clearAccountData(record.accountId);
+    } catch (e) {
+      errors.push(e);
+    }
 
-  // 3) 활동 이벤트 저장소
-  try {
-    await clearEvents({ strict: true });
-  } catch (e) {
-    errors.push(e);
-  }
+    // 3) 활동 이벤트 저장소
+    try {
+      await clearEvents({ strict: true });
+    } catch (e) {
+      errors.push(e);
+    }
 
-  // 4) 외부 AI 전송 동의 상태
-  try {
-    await clearAiConsent({ strict: true });
-  } catch (e) {
-    errors.push(e);
-  }
+    // 4) 외부 AI 전송 동의 상태
+    try {
+      await clearAiConsent({ strict: true });
+    } catch (e) {
+      errors.push(e);
+    }
 
-  // 5) 앱이 만든 임시 파일(촬영·선택 사진)
-  const urisToDelete = mergeUris(record.fileUris, getTrackedTempFiles());
-  const fileOut = await deleteTempFiles(urisToDelete);
-  if (fileOut.firstError) errors.push(fileOut.firstError);
+    // 5) 앱이 만든 임시 파일(촬영·선택 사진)
+    const urisToDelete = mergeUris(record.fileUris, getTrackedTempFiles());
+    const fileOut = await deleteTempFiles(urisToDelete);
+    if (fileOut.firstError) errors.push(fileOut.firstError);
 
-  if (errors.length === 0 && fileOut.failedUris.length === 0) {
-    clearTrackedTempFiles(urisToDelete);
-    await clearPendingDeletion();
-    return { complete: true, clearedActiveSession, error: null };
-  }
+    if (errors.length === 0 && fileOut.failedUris.length === 0) {
+      clearTrackedTempFiles(urisToDelete);
+      await clearPendingDeletion();
+      return { complete: true, clearedActiveSession, error: null };
+    }
 
-  // 하나라도 실패하면 cleanup 미완료 상태를 남겨 다음 실행에서 마저 정리한다.
-  await savePendingDeletion({
-    ...record,
-    stage: 'cleanup',
-    hadUncertainDeleteAttempt: true,
-    fileUris: fileOut.failedUris,
-  });
-  return { complete: false, clearedActiveSession, error: errors[0] ?? fileOut.firstError };
+    // 하나라도 실패하면 cleanup 미완료 상태를 남겨 다음 실행에서 마저 정리한다.
+    await savePendingDeletion({
+      ...record,
+      stage: 'cleanup',
+      hadUncertainDeleteAttempt: true,
+      fileUris: fileOut.failedUris,
+    });
+    return { complete: false, clearedActiveSession, error: errors[0] ?? fileOut.firstError };
+  })();
+  cleanupInFlight = run;
+  const release = () => { if (cleanupInFlight === run) cleanupInFlight = null; };
+  run.then(release, release);
+  return run;
 }
 
 // 사용자가 탈퇴를 확인했을 때 실행하는 전체 탈퇴 파이프라인.

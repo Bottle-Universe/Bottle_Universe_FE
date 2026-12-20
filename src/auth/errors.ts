@@ -27,7 +27,8 @@ export type AuthErrorCode =
   | 'method_not_allowed' // 405
   | 'internal_server_error' // 500 — 무한 재시도 금지
   | 'email_delivery_failed' // 503 — 가입 계정은 이미 생겼을 수 있음 → 가입 반복 대신 재발송
-  | 'provider_revoke_failed' // 503 — Apple 탈퇴 시 /auth/revoke 실패(로컬 삭제 중단 → 재시도 안내)
+  | 'provider_revoke_failed' // 503 — Apple 탈퇴 시 /auth/revoke 일시 실패(로컬 삭제 중단 → 재시도 안내, 계정 보존)
+  | 'provider_revoke_misconfigured' // 500 — 서버 Apple revoke 설정 오류(자동 재시도 금지 → 고객센터 안내, 계정 보존)
   // ── 프론트 전용 ──
   | 'network_error'
   | 'cancelled' // 사용자가 브라우저에서 로그인 취소
@@ -99,6 +100,7 @@ const KNOWN: AuthErrorCode[] = [
   'internal_server_error',
   'email_delivery_failed',
   'provider_revoke_failed',
+  'provider_revoke_misconfigured',
 ];
 
 const normalizeCode = (c: string): AuthErrorCode =>
@@ -190,7 +192,15 @@ export function authErrorMessage(e: AuthError): string {
     case 'email_delivery_failed':
       return tr('We couldn’t send the verification email. Please tap Resend verification email in a moment.', '인증 메일을 보내지 못했습니다. 잠시 후 인증 메일 재발송을 눌러 주세요.');
     case 'provider_revoke_failed':
-      return tr('Couldn’t disconnect your linked Apple account right now. Please try again shortly.', '연동된 Apple 계정 해제 중 일시적인 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.');
+      return tr(
+        'A temporary error occurred while disconnecting your Apple account. Your account has been kept safe — please try again.',
+        '연동된 Apple 계정 해제 중 일시적인 오류가 발생했어요. 계정은 그대로 보존되었으니 잠시 후 다시 시도해 주세요.',
+      );
+    case 'provider_revoke_misconfigured':
+      return tr(
+        'Account deletion is temporarily unavailable due to a server configuration issue. Your account has been kept safe — please contact support.',
+        '서버 설정 오류로 지금 회원 탈퇴를 처리할 수 없어요. 계정은 그대로 보존되었으니 고객센터로 문의해 주세요.',
+      );
     case 'session_changed':
       return tr('Your account session changed, so the request was cancelled.', '계정 세션이 변경되어 요청이 중단되었어요.');
     case 'nickname_required':

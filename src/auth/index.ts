@@ -33,12 +33,14 @@ export type { SessionSnapshot, DeleteAccountTarget, DeleteAccountSessionResult }
 export {
   loadPendingDeletion,
   clearPendingDeletion,
+  deleteAccountErrorAction,
   finalizeAccountCleanup,
   runAccountDeletion,
   handleForcedLogoutDuringPendingDeletion,
   recoverPendingDeletion,
 } from './deletion';
 export type {
+  DeleteAccountErrorAction,
   PendingDeletionRecord,
   AccountCleanupResult,
   RunAccountDeletionResult,

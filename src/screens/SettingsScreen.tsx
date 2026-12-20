@@ -98,14 +98,40 @@ export default function SettingsScreen() {
   const runDelete = async (target: auth.DeleteAccountTarget) => {
     if (deleting) return;
     setDeleting(true);
+    let err: unknown = null;
     try {
       await deleteAccount(target);
     } catch (e) {
-      const msg = auth.errorMessage(e);
-      if (Platform.OS === 'web') window.alert(msg);
-      else Alert.alert(tr('Couldn’t delete account', '회원 탈퇴에 실패했어요'), msg);
+      err = e;
     } finally {
       setDeleting(false);
+    }
+    if (!err) return;
+    const msg = auth.errorMessage(err);
+    const action = auth.deleteAccountErrorAction(err);
+    const title = tr('Couldn’t delete account', '회원 탈퇴에 실패했어요');
+    if (Platform.OS === 'web') {
+      if (action === 'retry') {
+        if (window.confirm(`${title}\n\n${msg}\n\n${tr('Try again now?', '지금 다시 시도할까요?')}`)) void runDelete(target);
+      } else if (action === 'support') {
+        if (window.confirm(`${title}\n\n${msg}\n\n${tr('Open support page?', '고객센터 페이지를 열까요?')}`)) void openSupportPage();
+      } else {
+        window.alert(msg);
+      }
+      return;
+    }
+    if (action === 'retry') {
+      Alert.alert(title, msg, [
+        { text: tr('Cancel', '취소'), style: 'cancel' },
+        { text: tr('Try again', '다시 시도'), onPress: () => { void runDelete(target); } },
+      ]);
+    } else if (action === 'support') {
+      Alert.alert(title, msg, [
+        { text: tr('Close', '닫기'), style: 'cancel' },
+        { text: tr('Contact support', '고객센터 문의'), onPress: () => { void openSupportPage(); } },
+      ]);
+    } else {
+      Alert.alert(title, msg);
     }
   };
   const confirmDelete = () => {

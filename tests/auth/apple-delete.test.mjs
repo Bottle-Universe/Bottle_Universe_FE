@@ -15,6 +15,7 @@ const {
   socialLogin,
   completeSocialSignup,
   deleteAccount,
+  deleteAccountErrorAction,
   runAccountDeletion,
   recoverPendingDeletion,
   loadPendingDeletion,
@@ -30,6 +31,7 @@ const { clearSession, getSession, setSession } = await import('../../src/auth/se
 const { db } = await import('../../src/data/db.ts');
 const { track, readEvents, clearEvents } = await import('../../src/analytics/events.ts');
 const { setAiConsent, getAiConsent, __resetAiConsentForTest } = await import('../../src/legal/aiConsent.ts');
+const { setLang } = await import('../../src/i18n/index.ts');
 
 const KEY = 'bu.auth.session.v1';
 
@@ -159,17 +161,70 @@ test('계정 삭제: 401 invalid_access_token 시 1회 refresh 후 재시도 성
   assert.equal(getSession(), null);
 });
 
-test('계정 삭제: 503 provider_revoke_failed 시 로컬 세션을 유지하고 pending 을 해제해 재시도 가능', async () => {
+test('계정 삭제: 503 provider_revoke_failed 시 로컬 세션을 유지하고 재시도 액션·한/영 문구를 제공한다', async () => {
   await setSession(loginBody());
-  mockFetch(async () => reply(503, { error: { code: 'provider_revoke_failed' } }));
+  const calls = mockFetch(async () => reply(503, { error: { code: 'provider_revoke_failed' } }));
   const snap = getSessionSnapshot();
   await assert.rejects(runAccountDeletion(snap, { accountId: snap.userId }), (e) => {
     assert.equal(errorCode(e), 'provider_revoke_failed');
-    assert.ok(errorMessage(e).length > 0);
+    assert.equal(deleteAccountErrorAction(e), 'retry');
+    setLang('ko');
+    assert.match(errorMessage(e), /다시 시도/);
+    setLang('en');
+    assert.match(errorMessage(e), /try again/i);
     return true;
   });
+  assert.equal(calls.length, 1, '자동 재시도 없이 사용자 재시도 버튼으로 진행');
   assert.equal(getSession()?.accessToken, 'ACCESS-1');
   assert.equal(secure.store.has(KEY), true);
+  assert.equal(await loadPendingDeletion(), null);
+});
+
+test('계정 삭제: 500 provider_revoke_misconfigured 시 자동 재시도 없이 고객센터 액션·한/영 문구를 제공하고 계정을 보존한다', async () => {
+  const uid = 'user-misconfig';
+  await setSession(loginBody({ user: { id: uid, email: 'm@b.com', nickname: 'Misconfig' } }));
+  await db.setTasted(uid, [{ id: 'beer_0290', iso: '276', cat: 'beer', cl: 'belgian', abv: 12, n: 'Aventinus' }]);
+  const calls = mockFetch(async () => reply(500, { error: { code: 'provider_revoke_misconfigured', message: 'missing key' } }));
+  const snap = getSessionSnapshot();
+  await assert.rejects(runAccountDeletion(snap, { accountId: uid }), (e) => {
+    assert.equal(errorCode(e), 'provider_revoke_misconfigured');
+    assert.equal(deleteAccountErrorAction(e), 'support');
+    setLang('ko');
+    assert.match(errorMessage(e), /고객센터/);
+    setLang('en');
+    assert.match(errorMessage(e), /contact support/i);
+    return true;
+  });
+  assert.equal(calls.length, 1, '서버 설정 오류 시 자동 재시도 금지');
+  assert.equal(getSession()?.user.id, uid);
+  assert.equal(secure.store.has(KEY), true);
+  assert.equal((await db.getTasted(uid)).length, 1, '계정 데이터 보존');
+  assert.equal(await loadPendingDeletion(), null);
+});
+
+test('계정 삭제: 204 유실 후 재요청에서 401 invalid_access_token 이 반복돼도 로컬 전체 정리를 완료한다', async () => {
+  const uid = 'user-lost204-401';
+  await setSession(loginBody({ access_token: 'ACC-1', refresh_token: 'REF-1', user: { id: uid, email: 'x@b.com', nickname: 'Lost401' } }));
+  await db.setProfile({ name: 'Lost401', joined: 1, sub: uid });
+  await db.setTasted(uid, [{ id: 'beer_0290', iso: '276', cat: 'beer', cl: 'belgian', abv: 12, n: 'Aventinus' }]);
+  await setAiConsent('granted');
+
+  // 1차 시도: 응답 유실
+  mockFetch(async () => new TypeError('connection reset'));
+  await assert.rejects(runAccountDeletion(getSessionSnapshot(), { accountId: uid }), (e) => errorCode(e) === 'network_error');
+
+  // 2차 시도: DELETE 가 401 invalid_access_token 을 반환(refresh 가 401 invalid_access_token 또는 재시도 DELETE 가 401 인 경우 포함)
+  mockFetch(async (req) => {
+    if (req.path === '/v1/auth/refresh') return reply(200, loginBody({ access_token: 'ACC-2', refresh_token: 'REF-2', user: { id: uid, email: 'x@b.com', nickname: 'Lost401' } }));
+    return reply(401, { error: { code: 'invalid_access_token' } });
+  });
+  const res = await runAccountDeletion(getSessionSnapshot(), { accountId: uid });
+  assert.equal(res.cleanupComplete, true);
+  assert.equal(getSession(), null);
+  assert.equal(secure.store.has(KEY), false);
+  assert.equal(await db.getProfile(), null);
+  assert.deepEqual(await db.getTasted(uid), []);
+  assert.equal(getAiConsent(), 'unset');
   assert.equal(await loadPendingDeletion(), null);
 });
 
