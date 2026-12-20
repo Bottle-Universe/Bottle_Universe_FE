@@ -1,7 +1,7 @@
 // Bottle Universe — 앱 셸: 폰트 로드 + 레이어 구조 (우주 3D 최하층 상시 마운트)
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Platform, View } from 'react-native';
+import { ActivityIndicator, Animated, Modal, Platform, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import {
   useFonts,
@@ -9,7 +9,8 @@ import {
   SpaceGrotesk_500Medium,
   SpaceGrotesk_700Bold,
 } from '@expo-google-fonts/space-grotesk';
-import { C } from './src/theme/tokens';
+import { C, paper, radius } from './src/theme/tokens';
+import { T } from './src/components/ui';
 import { BUProvider, useBU } from './src/state/store';
 import AtlasScreen from './src/screens/AtlasScreen';
 import { Cosmos } from './src/components/Cosmos';
@@ -30,7 +31,7 @@ import AuthScreen from './src/screens/AuthScreen';
 import IntroScreen from './src/screens/IntroScreen';
 import EmailVerifyScreen from './src/screens/EmailVerifyScreen';
 import { EMAIL_AUTH_ENABLED } from './src/auth/features';
-import { loadLang, useLang } from './src/i18n';
+import { loadLang, tr, useLang } from './src/i18n';
 import { loadAiConsent } from './src/legal/aiConsent';
 import { FadePresence, SheetIn, ease, motionReduced } from './src/components/Motion';
 import type { Tab } from './src/state/store';
@@ -137,6 +138,33 @@ function Shell() {
           <EmailVerifyScreen />
         </View>
       )}
+
+      {/* z8 — 회원 탈퇴·기기 데이터 정리 진행 중 전체 화면 조작 차단 오버레이(원칙 B) */}
+      <Modal visible={st.accountDeleting} transparent animationType="fade" onRequestClose={() => {}}>
+        <View style={{ flex: 1, backgroundColor: paper(82), alignItems: 'center', justifyContent: 'center', padding: 28 }}>
+          <View
+            style={{
+              backgroundColor: C.sheet,
+              borderRadius: radius,
+              borderWidth: 1,
+              borderColor: C.neutral200,
+              paddingHorizontal: 24,
+              paddingVertical: 22,
+              alignItems: 'center',
+              gap: 12,
+              minWidth: 220,
+            }}
+          >
+            <ActivityIndicator size="large" color={C.accent} />
+            <T sb style={{ fontSize: 15, textAlign: 'center' }}>
+              {tr('Processing account deletion…', '회원 탈퇴를 처리하고 있어요…')}
+            </T>
+            <T style={{ fontSize: 12, color: C.muted, textAlign: 'center' }}>
+              {tr('Please wait until this finishes.', '완료될 때까지 잠시만 기다려 주세요.')}
+            </T>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 

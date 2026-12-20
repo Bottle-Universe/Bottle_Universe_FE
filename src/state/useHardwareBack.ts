@@ -16,6 +16,7 @@ const EXIT_WINDOW_MS = 2000;
 
 // 한 단계 뒤로 — 처리했으면 true. 순수 함수라 테스트하기 쉽게 상태와 동작만 받는다.
 export function backStep(s: BUState, set: Setter, emitCountryClear: () => void): boolean {
+  if (s.accountDeleting) return true;
   if (s.emailVerify) { set({ emailVerify: null }); return true; }
   if (s.scanResultOn) { set({ scanResultOn: false }); return true; }
   if (s.page === 'auth') {

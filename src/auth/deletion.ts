@@ -1,24 +1,23 @@
-// auth/deletion.ts — 회원 탈퇴(DELETE /v1/auth/me) 상태 영속화·정확히 204 기반 로컬 정리 오케스트레이션.
-// 원칙:
-// 1) 확인한 userId + session epoch 를 전 구간에 바인딩한다.
-// 2) 탈퇴 진행 상태 저장에 실패하면 DELETE 를 보내지 않고 storage_error 를 반환한다.
-// 3) 로컬 전체 정리는 서버가 정확히 HTTP 204 를 돌려줬을 때(또는 이미 204 가 확정된 cleanup 미완료 재시도)만 실행한다.
-//    401/403 등 인증 오류나 네트워크 오류는 절대 "삭제 완료"로 추정하지 않고 로컬 데이터를 보존한다.
-// 4) 늦게 도착한 204 는 해당 계정 소유 데이터만 정리하며, 이미 다른 계정으로 전환된 경우
-//    새 계정의 세션·화면·공용 자원(활동 이벤트 등)을 절대 건드리지 않는다.
+// auth/deletion.ts — 회원 탈퇴(DELETE /v1/auth/me) 및 로컬 정리 오케스트레이션.
+// 모든 진입점은 전역 직렬 큐(runAuthExclusive) 안에서만 실행되어 로그인·로그아웃·탈퇴·배너 정리가 절대 겹치지 않는다.
+// 보류 기록 종류:
+// - unconfirmed: DELETE 응답 미확인(네트워크 오류). 로컬 데이터 보존, 재로그인 시 해제.
+// - server_confirmed: 서버가 정확히 HTTP 204 를 돌려준 뒤 로컬 정리 미완료. 재시도 시 DELETE 를 생략하고 정리만 마저 실행.
+// - local_discard: 사용자가 기기 데이터만 직접 삭제한 뒤 정리 미완료. 서버 삭제가 아니므로 재로그인 시 해제하고, 재탈퇴 시 서버 DELETE 를 정상 호출한다.
 import { storage } from '../data/storage';
 import { db } from '../data/db';
 import { clearEvents } from '../analytics/events';
-import { clearAiConsent } from '../legal/aiConsent';
+import { _clearAiConsentUnsafe } from '../legal/aiConsent';
 import { AuthError } from './errors';
+import { runAuthExclusive } from './mutex';
 import {
-  clearSession,
-  deleteAccountSession,
+  _clearSessionUnsafe,
+  _deleteAccountSessionUnsafe,
+  _loadMeUnsafe,
+  _restoreSessionUnsafe,
   getSession,
   getSessionEpoch,
   getSessionSnapshot,
-  loadMe,
-  restoreSession,
 } from './session';
 import type { DeleteAccountTarget } from './session';
 import { clearStoredSessionStrict, loadStoredSession } from './storage';
@@ -26,12 +25,12 @@ import { deleteTempFilesForAccount } from './tempFiles';
 
 const PENDING_DELETION_KEY = 'bu:pending-account-deletion:v1';
 
+export type PendingDeletionStage = 'unconfirmed' | 'server_confirmed' | 'local_discard';
+
 export interface PendingDeletionRecord {
   userId: string;
   accountId: string;
-  // unconfirmed: DELETE 요청을 시작했으나 204 를 아직 확인하지 못함(로컬 데이터 보존)
-  // cleanup: 서버 204 확정 후 로컬 정리 진행 중(일부 저장소 삭제 실패 시 다음 실행에서 재시도)
-  stage: 'unconfirmed' | 'cleanup';
+  stage: PendingDeletionStage;
   startedAt: number;
 }
 
@@ -70,7 +69,7 @@ export async function loadPendingDeletion(): Promise<PendingDeletionRecord | nul
     if (!raw) return null;
     const p = JSON.parse(raw) as Partial<PendingDeletionRecord> | null;
     if (!p || typeof p.userId !== 'string' || !p.userId || typeof p.accountId !== 'string' || !p.accountId) return null;
-    if (p.stage !== 'unconfirmed' && p.stage !== 'cleanup') return null;
+    if (p.stage !== 'unconfirmed' && p.stage !== 'server_confirmed' && p.stage !== 'local_discard') return null;
     return {
       userId: p.userId,
       accountId: p.accountId,
@@ -94,229 +93,216 @@ export async function clearPendingDeletion(): Promise<void> {
   }
 }
 
-// 같은 계정으로 다시 로그인되거나 /v1/auth/me 가 성공하면 서버 계정이 살아 있으므로 unconfirmed 상태를 해제한다.
-export async function clearUnconfirmedDeletionForUser(userId: string): Promise<boolean> {
-  const pending = await loadPendingDeletion();
-  if (!pending || pending.stage !== 'unconfirmed' || pending.userId !== userId) return false;
-  await clearPendingDeletion();
-  return true;
+// 같은 계정으로 다시 로그인하거나 /v1/auth/me 가 200 성공하면 서버 계정이 살아 있으므로
+// server_confirmed 가 아닌 보류 기록(unconfirmed, local_discard)을 해제한다.
+export function clearUnconfirmedDeletionForUser(userId: string): Promise<boolean> {
+  return runAuthExclusive(async () => {
+    const pending = await loadPendingDeletion();
+    if (!pending || pending.userId !== userId) return false;
+    if (pending.stage !== 'unconfirmed' && pending.stage !== 'local_discard') return false;
+    await clearPendingDeletion();
+    return true;
+  });
 }
 
-// 동시 cleanup 호출이 충돌하지 않도록 직렬화한다.
-let cleanupInFlight: Promise<AccountCleanupResult> | null = null;
-
-// 서버 204 확정(또는 사용자가 직접 기기 데이터 삭제를 선택한 경우) 뒤 해당 계정 데이터를 엄격하게 정리한다.
-// 현재 세션이 다른 계정으로 전환된 상태라면 해당 삭제 계정의 소유 데이터(DB·AI 동의·임시 파일)만 지우고,
-// 다른 계정의 세션·화면·공용 자원(활동 이벤트)은 건드리지 않는다.
-export async function finalizeAccountCleanup(
+// runAuthExclusive 내부 전용 정리 실행기 — 직렬화 덕분에 실행 중 다른 로그인·정리가 끼어들 수 없다.
+async function _finalizeAccountCleanupUnsafe(
   record: PendingDeletionRecord,
   opts?: { targetEpoch?: number; extraFileUris?: string[] },
 ): Promise<AccountCleanupResult> {
-  if (cleanupInFlight) return cleanupInFlight;
-  const run = (async (): Promise<AccountCleanupResult> => {
-    const errors: unknown[] = [];
-    let clearedActiveSession = false;
+  const errors: unknown[] = [];
+  let clearedActiveSession = false;
 
-    const isStillTargetSession = (): boolean => {
-      const cur = getSession();
-      if (!cur || cur.user.id !== record.userId) return false;
-      if (opts?.targetEpoch !== undefined && getSessionEpoch() !== opts.targetEpoch) return false;
-      return true;
-    };
-    const isOtherUserNow = async (): Promise<boolean> => {
-      const cur = getSession();
-      if (cur) return cur.user.id !== record.userId || (opts?.targetEpoch !== undefined && getSessionEpoch() !== opts.targetEpoch);
-      const s = await loadStoredSession();
-      return !!s && s.user.id !== record.userId;
-    };
+  const active = getSession();
+  const isTargetActive =
+    !!active &&
+    active.user.id === record.userId &&
+    (opts?.targetEpoch === undefined || getSessionEpoch() === opts.targetEpoch);
+  const stored = !active ? await loadStoredSession() : null;
+  const isOtherUser =
+    (!!active && !isTargetActive) ||
+    (!active && !!stored && stored.user.id !== record.userId);
 
-    // 1) 인증 토큰(SecureStore) — 지우기 직전 활성 세션을 확인해 삭제 대상 계정일 때만 삭제한다.
-    try {
-      if (isStillTargetSession()) {
-        clearedActiveSession = await clearSession({
-          strict: true,
-          expectedUserId: record.userId,
-          expectedEpoch: opts?.targetEpoch,
-        });
-      } else if (!getSession()) {
-        const stored = await loadStoredSession();
-        if (stored && stored.user.id === record.userId) {
-          await clearStoredSessionStrict();
-        }
-      }
-    } catch (e) {
-      errors.push(e);
-    }
-
-    // 2) 삭제 대상 계정의 로컬 DB(타 계정 프로필은 건드리지 않음)
-    try {
-      await db.clearAccountData(record.accountId);
-    } catch (e) {
-      errors.push(e);
-    }
-
-    // 3) 삭제 대상 계정의 AI 동의 상태(사용자별 키)
-    try {
-      await clearAiConsent(record.userId, { strict: true });
-    } catch (e) {
-      errors.push(e);
-    }
-
-    // 4) 삭제 대상 계정 소유의 임시 파일(계정별 영속 목록)
-    const otherBeforeFiles = await isOtherUserNow();
-    const fileOut = await deleteTempFilesForAccount(record.accountId, otherBeforeFiles ? [] : (opts?.extraFileUris ?? []));
-    if (fileOut.firstError) errors.push(fileOut.firstError);
-
-    // 5) 공용 활동 이벤트 저장소 — 지우기 직전에 활성/저장 세션을 다시 확인해 다른 계정이 로그인했으면 건너뛴다.
-    const otherBeforeEvents = await isOtherUserNow();
-    if (!otherBeforeEvents) {
-      try {
-        await clearEvents({ strict: true });
-      } catch (e) {
-        errors.push(e);
-      }
-    }
-
-    // 정리 도중 다른 계정이 새로 로그인했다면 호출부가 새 계정의 화면을 초기화하지 않도록 false 를 돌려준다.
-    const otherAtEnd = await isOtherUserNow();
-    const finalClearedActive = clearedActiveSession && !otherAtEnd && !getSession();
-
-    if (errors.length === 0 && fileOut.failedUris.length === 0) {
-      await clearPendingDeletion();
-      return { complete: true, clearedActiveSession: finalClearedActive, error: null };
-    }
-
-    // 하나라도 실패하면 cleanup 미완료 상태를 남겨 다음 실행에서 마저 정리한다.
-    try {
-      await savePendingDeletionStrict({ ...record, stage: 'cleanup' });
-    } catch {
-      /* noop */
-    }
-    return { complete: false, clearedActiveSession: finalClearedActive, error: errors[0] ?? fileOut.firstError };
-  })();
-  cleanupInFlight = run;
-  const release = () => { if (cleanupInFlight === run) cleanupInFlight = null; };
-  run.then(release, release);
-  return run;
-}
-
-// 사용자가 탈퇴를 확인했을 때 실행하는 전체 탈퇴 파이프라인.
-export async function runAccountDeletion(
-  target?: DeleteAccountTarget,
-  opts?: { accountId?: string; extraFileUris?: string[] },
-): Promise<RunAccountDeletionResult> {
-  const snap = getSessionSnapshot();
-  if (!snap) throw new AuthError('missing_access_token', 'no session');
-
-  const targetUserId = target?.userId ?? snap.userId;
-  const targetEpoch = target?.epoch ?? snap.epoch;
-  if (snap.userId !== targetUserId || snap.epoch !== targetEpoch) {
-    throw new AuthError('session_changed', 'session changed before account deletion');
-  }
-
-  const targetAccountId = opts?.accountId || targetUserId;
-  const existing = await loadPendingDeletion();
-
-  // 이전 204 확정 후 로컬 정리만 미완료였던 경우 서버 재호출 없이 마저 정리한다.
-  if (existing && existing.userId === targetUserId && existing.stage === 'cleanup') {
-    const clean = await finalizeAccountCleanup(existing, { targetEpoch, extraFileUris: opts?.extraFileUris });
-    return {
-      deletedUserId: targetUserId,
-      clearedActiveSession: clean.clearedActiveSession,
-      cleanupComplete: clean.complete,
-    };
-  }
-
-  // 탈퇴 진행 상태 저장이 실패하면 DELETE 를 보내지 않고 오류로 중단한다.
-  const pending: PendingDeletionRecord = {
-    userId: targetUserId,
-    accountId: targetAccountId,
-    stage: 'unconfirmed',
-    startedAt: Date.now(),
-  };
+  // 1) 인증 토큰(SecureStore) — 대상 계정 세션일 때만 삭제
   try {
-    await savePendingDeletionStrict(pending);
+    if (isTargetActive) {
+      clearedActiveSession = await _clearSessionUnsafe({
+        strict: true,
+        expectedUserId: record.userId,
+        expectedEpoch: opts?.targetEpoch,
+      });
+    } else if (!active && stored && stored.user.id === record.userId) {
+      await clearStoredSessionStrict();
+    }
   } catch (e) {
-    throw new AuthError('storage_error', (e as Error)?.message || 'failed to persist pending deletion');
+    errors.push(e);
   }
 
+  // 2) 대상 계정 소유 로컬 DB(타 계정 프로필은 건드리지 않음)
   try {
-    await deleteAccountSession({ userId: targetUserId, epoch: targetEpoch }, { skipLocalClear: true });
+    await db.clearAccountData(record.accountId);
   } catch (e) {
-    const code = e instanceof AuthError ? e.code : 'unknown';
+    errors.push(e);
+  }
 
-    if (code === 'network_error') {
-      // 응답을 확인하지 못함 — 로컬 데이터는 그대로 보존하고 재로그인 확인을 안내한다.
-      throw new AuthError('deletion_unconfirmed', (e as Error)?.message || 'delete response unconfirmed');
+  // 3) 대상 계정 소유 AI 동의 상태(사용자별 키)
+  try {
+    await _clearAiConsentUnsafe(record.userId, { strict: true });
+  } catch (e) {
+    errors.push(e);
+  }
+
+  // 4) 대상 계정 소유 임시 파일(계정별 영속 목록)
+  const fileOut = await deleteTempFilesForAccount(record.accountId, isOtherUser ? [] : (opts?.extraFileUris ?? []));
+  if (fileOut.firstError) errors.push(fileOut.firstError);
+
+  // 5) 공용 활동 이벤트 저장소 — 다른 계정이 활성/저장 상태면 건드리지 않는다.
+  if (!isOtherUser) {
+    try {
+      await clearEvents({ strict: true });
+    } catch (e) {
+      errors.push(e);
     }
+  }
 
-    // 401/403/500/503/session_changed 등 비-204 응답 — 절대 삭제 완료로 추정하지 않고 pending 해제 후 오류 전파
+  if (errors.length === 0 && fileOut.failedUris.length === 0) {
     await clearPendingDeletion();
-    throw e;
+    return { complete: true, clearedActiveSession, error: null };
   }
 
-  // 정확히 HTTP 204 를 수신한 경우에만 cleanup 으로 전이해 로컬 전체 정리 실행
-  const cleanupRec: PendingDeletionRecord = { ...pending, stage: 'cleanup' };
-  try {
-    await savePendingDeletionStrict(cleanupRec);
-  } catch {
-    /* 서버 204 는 이미 확정됐으므로 정리를 시도한다 */
-  }
-  const clean = await finalizeAccountCleanup(cleanupRec, { targetEpoch, extraFileUris: opts?.extraFileUris });
-  return {
-    deletedUserId: targetUserId,
-    clearedActiveSession: clean.clearedActiveSession,
-    cleanupComplete: clean.complete,
-  };
-}
-
-// 응답 미확인 상태에서 사용자가 직접 "기기 데이터 삭제"를 선택한 경우에만 로컬 데이터를 정리한다.
-export async function discardUnconfirmedLocalData(
-  userId: string,
-  opts?: { targetEpoch?: number; extraFileUris?: string[] },
-): Promise<AccountCleanupResult> {
-  const pending = await loadPendingDeletion();
-  const record: PendingDeletionRecord =
-    pending && pending.userId === userId
-      ? { ...pending, stage: 'cleanup' }
-      : { userId, accountId: userId, stage: 'cleanup', startedAt: Date.now() };
+  // 실패 시 원래 보류 종류(server_confirmed 또는 local_discard)를 그대로 유지해 다음 실행에서 재시도한다.
   try {
     await savePendingDeletionStrict(record);
   } catch {
     /* noop */
   }
-  return finalizeAccountCleanup(record, opts);
+  return { complete: false, clearedActiveSession, error: errors[0] ?? fileOut.firstError };
 }
 
-// 앱 시작 시 미완료된 탈퇴를 확인한다.
-// - stage === 'cleanup' (204 확정 후 정리 미완료): 로컬 정리를 이어서 완료한다.
-// - stage === 'unconfirmed' (응답 미확인): 401/403 등을 절대 삭제 완료로 해석하지 않고 로컬 데이터를 보존한다.
-//   단, 같은 계정으로 /v1/auth/me 가 200 성공하면 서버 계정이 살아 있으므로 unconfirmed 상태를 해제한다.
-export async function recoverPendingDeletion(): Promise<PendingDeletionRecoveryResult> {
-  const pending = await loadPendingDeletion();
-  if (!pending) return { status: 'none' };
+export function finalizeAccountCleanup(
+  record: PendingDeletionRecord,
+  opts?: { targetEpoch?: number; extraFileUris?: string[] },
+): Promise<AccountCleanupResult> {
+  return runAuthExclusive(() => _finalizeAccountCleanupUnsafe(record, opts));
+}
 
-  if (pending.stage === 'cleanup') {
-    const stored = await loadStoredSession();
-    const otherUser = !!stored && stored.user.id !== pending.userId;
-    const clean = await finalizeAccountCleanup(pending);
-    return { status: otherUser ? 'cleaned_other' : 'cleaned', userId: pending.userId, cleanupComplete: clean.complete };
-  }
+// 사용자가 탈퇴를 확인했을 때 실행하는 전체 탈퇴 파이프라인(runAuthExclusive 로 직렬화).
+export function runAccountDeletion(
+  target?: DeleteAccountTarget,
+  opts?: { accountId?: string; extraFileUris?: string[] },
+): Promise<RunAccountDeletionResult> {
+  return runAuthExclusive(async () => {
+    const snap = getSessionSnapshot();
+    if (!snap) throw new AuthError('missing_access_token', 'no session');
 
-  // stage === 'unconfirmed'
-  const stored = await loadStoredSession();
-  if (stored && stored.user.id === pending.userId) {
-    await restoreSession();
-    try {
-      await loadMe();
-      // 서버에 계정이 살아 있음 → unconfirmed 해제, 정상 로그인 유지
-      await clearPendingDeletion();
-      return { status: 'still_active', userId: pending.userId };
-    } catch {
-      // 인증 오류(401/403)든 네트워크 오류든 절대 삭제 완료로 추정하지 않고 로컬 데이터를 보존한다.
-      return { status: 'unconfirmed', userId: pending.userId };
+    const targetUserId = target?.userId ?? snap.userId;
+    const targetEpoch = target?.epoch ?? snap.epoch;
+    if (snap.userId !== targetUserId || snap.epoch !== targetEpoch) {
+      throw new AuthError('session_changed', 'session changed before account deletion');
     }
-  }
 
-  return { status: 'unconfirmed', userId: pending.userId };
+    const targetAccountId = opts?.accountId || targetUserId;
+    const existing = await loadPendingDeletion();
+
+    // 서버 204 가 이미 확정된(server_confirmed) 정리 미완료 건만 DELETE 를 건너뛰고 로컬 정리를 마저 실행한다.
+    // local_discard 는 서버 삭제가 아니므로 건너뛰지 않고 실제 DELETE 를 보낸다.
+    if (existing && existing.userId === targetUserId && existing.stage === 'server_confirmed') {
+      const clean = await _finalizeAccountCleanupUnsafe(existing, { targetEpoch, extraFileUris: opts?.extraFileUris });
+      return {
+        deletedUserId: targetUserId,
+        clearedActiveSession: clean.clearedActiveSession,
+        cleanupComplete: clean.complete,
+      };
+    }
+
+    // 탈퇴 진행 상태 저장이 실패하면 DELETE 를 보내지 않고 오류로 중단한다.
+    const pending: PendingDeletionRecord = {
+      userId: targetUserId,
+      accountId: targetAccountId,
+      stage: 'unconfirmed',
+      startedAt: Date.now(),
+    };
+    try {
+      await savePendingDeletionStrict(pending);
+    } catch (e) {
+      throw new AuthError('storage_error', (e as Error)?.message || 'failed to persist pending deletion');
+    }
+
+    try {
+      await _deleteAccountSessionUnsafe({ userId: targetUserId, epoch: targetEpoch }, { skipLocalClear: true });
+    } catch (e) {
+      const code = e instanceof AuthError ? e.code : 'unknown';
+      if (code === 'network_error') {
+        throw new AuthError('deletion_unconfirmed', (e as Error)?.message || 'delete response unconfirmed');
+      }
+      await clearPendingDeletion();
+      throw e;
+    }
+
+    // 정확히 HTTP 204 를 수신한 경우에만 server_confirmed 로 기록하고 로컬 전체 정리를 실행한다.
+    const confirmed: PendingDeletionRecord = { ...pending, stage: 'server_confirmed' };
+    try {
+      await savePendingDeletionStrict(confirmed);
+    } catch {
+      /* 서버 204 는 이미 확정됐으므로 정리를 시도한다 */
+    }
+    const clean = await _finalizeAccountCleanupUnsafe(confirmed, { targetEpoch, extraFileUris: opts?.extraFileUris });
+    return {
+      deletedUserId: targetUserId,
+      clearedActiveSession: clean.clearedActiveSession,
+      cleanupComplete: clean.complete,
+    };
+  });
+}
+
+// 응답 미확인 상태에서 사용자가 직접 "기기 데이터 삭제"를 선택한 경우 local_discard 로 기록하고 로컬 데이터만 정리한다.
+export function discardUnconfirmedLocalData(
+  userId: string,
+  opts?: { targetEpoch?: number; extraFileUris?: string[] },
+): Promise<AccountCleanupResult> {
+  return runAuthExclusive(async () => {
+    const pending = await loadPendingDeletion();
+    const record: PendingDeletionRecord = {
+      userId,
+      accountId: pending && pending.userId === userId ? pending.accountId : userId,
+      stage: 'local_discard',
+      startedAt: pending && pending.userId === userId ? pending.startedAt : Date.now(),
+    };
+    try {
+      await savePendingDeletionStrict(record);
+    } catch {
+      /* noop */
+    }
+    return _finalizeAccountCleanupUnsafe(record, opts);
+  });
+}
+
+// 앱 시작 시 미완료 보류 기록을 확인한다(runAuthExclusive 로 직렬화).
+export function recoverPendingDeletion(): Promise<PendingDeletionRecoveryResult> {
+  return runAuthExclusive(async () => {
+    const pending = await loadPendingDeletion();
+    if (!pending) return { status: 'none' };
+
+    if (pending.stage === 'server_confirmed' || pending.stage === 'local_discard') {
+      const stored = await loadStoredSession();
+      const otherUser = !!stored && stored.user.id !== pending.userId;
+      const clean = await _finalizeAccountCleanupUnsafe(pending);
+      return { status: otherUser ? 'cleaned_other' : 'cleaned', userId: pending.userId, cleanupComplete: clean.complete };
+    }
+
+    // stage === 'unconfirmed'
+    const stored = await loadStoredSession();
+    if (stored && stored.user.id === pending.userId) {
+      await _restoreSessionUnsafe();
+      try {
+        await _loadMeUnsafe();
+        await clearPendingDeletion();
+        return { status: 'still_active', userId: pending.userId };
+      } catch {
+        return { status: 'unconfirmed', userId: pending.userId };
+      }
+    }
+
+    return { status: 'unconfirmed', userId: pending.userId };
+  });
 }

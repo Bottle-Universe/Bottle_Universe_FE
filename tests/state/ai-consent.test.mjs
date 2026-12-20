@@ -218,9 +218,9 @@ test('recognizeImage: 동의(granted) 후에는 /scan_base64로 전송하고, �
   assert.equal(textCalls[0].path, '/lookup');
 });
 
-// ── 최종 라운드 1번: AI 동의 철회 후 이전 허용값 부활 방지 ──
+// ── 최종 라운드 1번 & 구조 단순화 1번: AI 동의 철회 동기 반영·쓰기 버전·저장 중 읽기·저장 실패 ──
 
-test('[최종 1a] 저장소 읽기가 끝나기 전에 철회하면 늦게 끝난 읽기가 메모리를 granted 로 덮어쓰지 못한다', async () => {
+test('[최종 1a] 저장소 읽기가 끝나기 전에 철회하면 동기적으로 denied 가 되고 늦게 끝난 읽기가 덮어쓰지 못한다', async () => {
   asyncStore.store.set('bu:ai-consent:v2:user:user-race', 'granted');
   const g = gate();
   asyncStore.hooks.onGet = async (k) => {
@@ -228,14 +228,38 @@ test('[최종 1a] 저장소 읽기가 끝나기 전에 철회하면 늦게 끝�
   };
 
   const loadPromise = setAiConsentScope('user-race');
-  // 저장소 읽기가 완료되기 전에 사용자가 철회
-  await setAiConsent('denied');
+  // 저장소 읽기가 완료되기 전에 사용자가 철회 → await 전 동기적으로 메모리 상태가 denied 로 바뀐다
+  const revokePromise = setAiConsent('denied');
   assert.equal(getAiConsent(), 'denied');
+  assert.equal(hasAiConsent(), false);
 
-  // 늦게 도착한 저장소 읽기('granted') 완료
+  // 늦게 도착한 저장소 읽기('granted') 완료 후 이어서 철회 저장 완료
   g.open();
-  await loadPromise;
+  await Promise.all([loadPromise, revokePromise]);
   assert.equal(getAiConsent(), 'denied', '늦은 읽기가 철회를 덮어쓰면 안 됨');
+  assert.equal(hasAiConsent(), false);
+});
+
+test('[단순화 1] 철회 저장이 진행 중일 때 시작된 읽기가 이전 granted 를 되살리지 못한다', async () => {
+  await setAiConsentScope('user-write-read');
+  await setAiConsent('granted');
+  assert.equal(asyncStore.store.get('bu:ai-consent:v2:user:user-write-read'), 'granted');
+
+  const g = gate();
+  asyncStore.hooks.onSet = async (k) => {
+    if (k === 'bu:ai-consent:v2:user:user-write-read') await g.promise;
+  };
+
+  // 철회 시작 — storage.setItem 이 아직 끝나지 않아 저장소엔 'granted' 가 남아 있음
+  const revokePromise = setAiConsent('denied');
+  assert.equal(getAiConsent(), 'denied', 'await 전 동기적으로 denied');
+  assert.equal(hasAiConsent(), false);
+
+  // 철회 저장이 진행 중인 상태에서 읽기 시작
+  const readPromise = loadAiConsent();
+  g.open();
+  await Promise.all([revokePromise, readPromise]);
+  assert.equal(getAiConsent(), 'denied');
   assert.equal(hasAiConsent(), false);
 });
 

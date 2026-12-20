@@ -36,6 +36,13 @@ test('상세에서 돌아갈 곳이 있으면 그 화면으로', () => {
   assert.deepEqual(patch, { page: 'report', backTo: null });
 });
 
+test('[원칙 B] 탈퇴 진행 중(accountDeleting=true)에는 Android 뒤로가기를 막는다', () => {
+  let touched = false;
+  const handled = backStep({ ...base, page: 'settings', accountDeleting: true }, () => { touched = true; }, () => { touched = true; });
+  assert.equal(handled, true);
+  assert.equal(touched, false);
+});
+
 test('설정에서 연 인사이트 콘솔 → 설정 → 탭 화면 → 첫 탭 → 종료', () => {
   const { steps, s } = pressUntilExit({ tab: 'acct', page: 'insights' });
   assert.deepEqual(steps, ['page', 'page', 'tab', 'EXIT']);

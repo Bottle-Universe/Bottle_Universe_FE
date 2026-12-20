@@ -16,6 +16,7 @@ export { isProviderConfigured } from './config';
 export type { AuthUser, LoginResponse, StoredSession } from './types';
 export { AuthError } from './errors';
 export type { AuthErrorCode } from './errors';
+export { runAuthExclusive } from './mutex';
 export {
   restoreSession,
   getSession,

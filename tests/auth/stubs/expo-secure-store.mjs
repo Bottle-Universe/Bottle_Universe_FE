@@ -1,11 +1,12 @@
-// 메모리 SecureStore — 호출 이력(calls)과 옵션(keychainService), 삭제 실패 시뮬레이션을 지원한다.
+// 메모리 SecureStore — 호출 이력(calls), 삭제 실패, getItemAsync 지연(hook) 시뮬레이션을 지원한다.
 export const store = new Map();
 export const calls = [];
-export const control = { failDelete: false };
-export const __reset = () => { store.clear(); calls.length = 0; control.failDelete = false; };
+export const control = { failDelete: false, onGet: null };
+export const __reset = () => { store.clear(); calls.length = 0; control.failDelete = false; control.onGet = null; };
 
 export async function getItemAsync(key, options) {
   calls.push({ op: 'get', key, options });
+  if (control.onGet) await control.onGet(key);
   return store.has(key) ? store.get(key) : null;
 }
 export async function setItemAsync(key, value, options) {

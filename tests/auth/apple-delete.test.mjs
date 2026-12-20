@@ -308,7 +308,7 @@ test('[2차 2번] 확인 후 다른 계정으로 전환되면 DELETE 를 전송�
   assert.equal(getSession()?.user.id, 'user-B');
 });
 
-test('[2차 2번] A 의 DELETE 응답 대기 중 B 로 전환되면, 뒤늦은 204 는 A 소유 데이터만 지우고 B 세션·공용 이벤트·B AI동의·B 임시파일은 보존한다', async () => {
+test('[2차 2번 + 원칙 A] A 의 DELETE 진행 중 B 로그인이 도착하면 직렬 큐로 순차 실행되어 A 정리 후 B 세션·기록이 보존된다', async () => {
   await setSession(loginBody({ access_token: 'ACC-A', user: { id: 'user-A', email: 'a@b.com', nickname: 'UserA' } }));
   await setAiConsentScope('user-A');
   await setAiConsent('granted');
@@ -330,27 +330,16 @@ test('[2차 2번] A 의 DELETE 응답 대기 중 B 로 전환되면, 뒤늦은 2
   const delPromise = runAccountDeletion(confirmedA, { accountId: 'user-A' });
   await new Promise((r) => setTimeout(r, 10));
 
-  // B 계정으로 전환 + B 의 동의·임시파일·활동 이벤트 생성
-  await clearSession();
-  await setSession(loginBody({ access_token: 'ACC-B', user: { id: 'user-B', email: 'b@b.com', nickname: 'UserB' } }));
-  await setAiConsentScope('user-B');
-  await setAiConsent('granted');
-  await db.setProfile({ name: 'UserB', joined: 2, sub: 'user-B' });
-  fsStub.files.add('file:///tmp/b-photo.jpg');
-  await trackTempFileUri('user-B', 'file:///tmp/b-photo.jpg');
-  track('scan_start', { hasImage: true });
-  await new Promise((r) => setTimeout(r, 10));
+  // DELETE 가 직렬 큐를 잡은 상태에서 B 로그인 요청이 도착 → A 완료 뒤 순차 실행
+  const loginB = setSession(loginBody({ access_token: 'ACC-B', user: { id: 'user-B', email: 'b@b.com', nickname: 'UserB' } }));
+  const consentB = setAiConsentScope('user-B').then(() => setAiConsent('granted'));
 
   g.open();
-  const res = await delPromise;
+  const [res] = await Promise.all([delPromise, loginB, consentB]);
   assert.equal(res.deletedUserId, 'user-A');
-  assert.equal(res.clearedActiveSession, false, '실제로 세션을 지우지 않았으므로 false');
-  assert.equal(getSession()?.user.id, 'user-B');
-  assert.equal((await db.getProfile())?.sub, 'user-B', 'B 프로필 보존');
-  assert.equal(getAiConsent(), 'granted', 'B 의 AI 동의 보존');
-  assert.equal(fsStub.files.has('file:///tmp/b-photo.jpg'), true, 'B 의 임시 파일 보존');
-  assert.ok((await readEvents()).length > 0, '타 계정 전환 후 공용 이벤트 보존');
-  // A 소유 데이터만 정확히 삭제
+  assert.equal(res.clearedActiveSession, true);
+  assert.equal(getSession()?.user.id, 'user-B', '직렬 실행 후 B 세션 보존');
+  assert.equal(getAiConsent(), 'granted', '직렬 실행 후 B AI 동의 보존');
   assert.deepEqual(await db.getTasted('user-A'), []);
   assert.equal(fsStub.files.has('file:///tmp/a-photo.jpg'), false);
   assert.equal(asyncStore.store.has('bu:ai-consent:v2:user:user-A'), false);
@@ -390,7 +379,7 @@ test('[2차 3번] 204 이후 저장소/임시파일 삭제 실패 시 cleanup �
   mockFetch(async () => new Response(null, { status: 204 }));
   const res = await runAccountDeletion(getSessionSnapshot(), { accountId: uid });
   assert.equal(res.cleanupComplete, false);
-  assert.equal((await loadPendingDeletion())?.stage, 'cleanup');
+  assert.equal((await loadPendingDeletion())?.stage, 'server_confirmed');
 
   // 앱 재시작 시뮬레이션: 메모리 임시파일 캐시 비워도 AsyncStorage 의 계정별 목록으로 복구 정리
   clearTrackedTempFilesMemory();
@@ -466,32 +455,106 @@ test('소셜 가입 완료: 만료된 signup_token 은 invalid_or_expired_signup
   });
 });
 
-// ── 최종 라운드 2번: 탈퇴 정리 도중 다른 계정이 로그인하면 공용 이벤트·화면을 건드리지 않는다 ──
+// ── 구조 단순화(원칙 A·2·3·4): 지연 SecureStore 읽기 중 B 로그인, A 배너 정리 중 B 204, local_discard vs server_confirmed ──
 
-test('[최종 2번] 탈퇴 cleanup 도중(세션 삭제 후, DB 삭제 중) B 계정이 로그인하면 B 의 활동 이벤트와 화면을 지우지 않는다', async () => {
+test('[단순화 2] 지연된 SecureStore 읽기 중 B 로그인이 도착해도 직렬 큐로 순차 실행되어 B 세션·기록이 보존된다', async () => {
+  // A 의 server_confirmed 보류 기록 + A 데이터만 남아 있고, 메모리 세션은 비어 있음(재시작 직후)
   await setSession(loginBody({ access_token: 'ACC-A', user: { id: 'user-A', email: 'a@b.com', nickname: 'UserA' } }));
-  await db.setProfile({ name: 'UserA', joined: 1, sub: 'user-A' });
   await db.setTasted('user-A', [{ id: 'beer_0290', iso: '276', cat: 'beer', cl: 'belgian', abv: 12, n: 'Aventinus' }]);
+  secure.control.failDelete = true;
+  mockFetch(async () => new Response(null, { status: 204 }));
+  const first = await runAccountDeletion(getSessionSnapshot(), { accountId: 'user-A' });
+  assert.equal(first.cleanupComplete, false);
+  assert.equal((await loadPendingDeletion())?.stage, 'server_confirmed');
+
+  // 재시작 시뮬레이션: SecureStore 읽기가 지연되는 동안 B 로그인 도착
+  secure.control.failDelete = false;
+  const g = gate();
+  secure.control.onGet = async () => { await g.promise; };
+
+  const recoverPromise = recoverPendingDeletion();
+  await new Promise((r) => setTimeout(r, 10));
+
+  // B 로그인과 B 시음 기록이 동시에 도착 → 직렬 큐로 recoverPromise 완료 뒤에 실행됨
+  const loginB = setSession(loginBody({ access_token: 'ACC-B', user: { id: 'user-B', email: 'b@b.com', nickname: 'UserB' } }));
+  g.open();
+  const [rec] = await Promise.all([recoverPromise, loginB]);
+  await db.setTasted('user-B', [{ id: 'whisky_1260', iso: '826', cat: 'whisky', cl: 'light', abv: 40, n: 'Glen' }]);
+  track('detail_view', { id: 'whisky_1260' });
+  await new Promise((r) => setTimeout(r, 10));
+
+  assert.equal(rec.status, 'cleaned');
+  assert.equal(getSession()?.user.id, 'user-B', 'B 세션 보존');
+  assert.equal(secure.store.has(KEY), true, 'B 의 SecureStore 세션 보존');
+  assert.equal((await db.getTasted('user-B')).length, 1);
+  assert.ok((await readEvents()).some((e) => e.t === 'detail_view'));
+  assert.deepEqual(await db.getTasted('user-A'), []);
+});
+
+test('[단순화 3] A 배너 정리 중 B 의 탈퇴(204)가 도착해도 직렬 실행되어 서로 간섭하지 않는다', async () => {
+  await db.setTasted('user-A', [{ id: 'beer_0290', iso: '276', cat: 'beer', cl: 'belgian', abv: 12, n: 'Aventinus' }]);
+  await setSession(loginBody({ access_token: 'ACC-B', user: { id: 'user-B', email: 'b@b.com', nickname: 'UserB' } }));
+  await db.setProfile({ name: 'UserB', joined: 2, sub: 'user-B' });
+  await db.setTasted('user-B', [{ id: 'whisky_1260', iso: '826', cat: 'whisky', cl: 'light', abv: 40, n: 'Glen' }]);
+  const snapB = getSessionSnapshot();
 
   const g = gate();
   asyncStore.hooks.onRemove = async (k) => {
     if (k === 'bu:tasted:user-A') await g.promise;
   };
-  mockFetch(async () => new Response(null, { status: 204 }));
+  mockFetch(async (req) => {
+    if (req.method === 'DELETE' && req.path === '/v1/auth/me' && req.headers.Authorization === 'Bearer ACC-B') {
+      return new Response(null, { status: 204 });
+    }
+    return reply(500, {});
+  });
 
-  const delPromise = runAccountDeletion(getSessionSnapshot(), { accountId: 'user-A' });
+  // A 배너 정리 시작(지연) + 동시에 B 탈퇴 요청
+  const bannerA = discardUnconfirmedLocalData('user-A');
   await new Promise((r) => setTimeout(r, 10));
-
-  // step 1(clearSession) 이후, step 2(db.clearAccountData) 대기 중에 B 계정 로그인 + 활동 이벤트 생성
-  await setSession(loginBody({ access_token: 'ACC-B', user: { id: 'user-B', email: 'b@b.com', nickname: 'UserB' } }));
-  track('detail_view', { id: 'beer_0290' });
-  await new Promise((r) => setTimeout(r, 10));
+  const deleteB = runAccountDeletion(snapB, { accountId: 'user-B' });
 
   g.open();
-  const res = await delPromise;
-  assert.equal(res.clearedActiveSession, false, '정리 도중 B 가 로그인했으므로 호출부 화면 초기화를 막아야 함');
-  assert.equal(getSession()?.user.id, 'user-B');
-  assert.ok((await readEvents()).some((e) => e.t === 'detail_view'), 'B 의 활동 이벤트 보존');
+  const [resA, resB] = await Promise.all([bannerA, deleteB]);
+  assert.equal(resA.complete, true);
+  assert.equal(resA.clearedActiveSession, false, 'A 배너 정리는 B 세션을 지우지 않음');
+  assert.equal(resB.deletedUserId, 'user-B');
+  assert.equal(resB.clearedActiveSession, true);
+  assert.equal(resB.cleanupComplete, true);
+  assert.deepEqual(await db.getTasted('user-A'), []);
+  assert.deepEqual(await db.getTasted('user-B'), []);
+  assert.equal(getSession(), null);
+  assert.equal(await loadPendingDeletion(), null);
+});
+
+test('[단순화 4] 기기 데이터만 정리한 local_discard 는 서버 삭제 완료(server_confirmed)로 오인하지 않고 재탈퇴 시 DELETE 를 호출한다', async () => {
+  const uid = 'user-local-discard';
+  await setSession(loginBody({ access_token: 'ACC-L', user: { id: uid, email: 'l@b.com', nickname: 'Local' } }));
+  await db.setTasted(uid, [{ id: 'beer_0290', iso: '276', cat: 'beer', cl: 'belgian', abv: 12, n: 'Aventinus' }]);
+
+  // 배너의 [기기 데이터 삭제] 실행 중 저장소 오류로 일부 미완료 → local_discard 로 남아야 함
+  asyncStore.failRemoveKeys.add(`bu:tasted:${uid}`);
+  const disc = await discardUnconfirmedLocalData(uid);
+  assert.equal(disc.complete, false);
+  assert.equal((await loadPendingDeletion())?.stage, 'local_discard');
+
+  // 1) local_discard 가 남아 있는 상태에서 같은 계정으로 다시 탈퇴를 눌러도 서버 DELETE 를 건너뛰면 안 됨
+  asyncStore.failRemoveKeys.clear();
+  await setSession(loginBody({ access_token: 'ACC-L2', user: { id: uid, email: 'l@b.com', nickname: 'Local' } }));
+  const calls = mockFetch(async () => new Response(null, { status: 204 }));
+  const del = await runAccountDeletion(getSessionSnapshot(), { accountId: uid });
+  assert.equal(calls.length, 1, 'local_discard 는 서버 DELETE 를 생략하면 안 됨');
+  assert.equal(calls[0].method, 'DELETE');
+  assert.equal(calls[0].path, '/v1/auth/me');
+  assert.equal(del.cleanupComplete, true);
+
+  // 2) 같은 계정으로 다시 로그인 시 clearUnconfirmedDeletionForUser 가 local_discard 도 해제한다
+  asyncStore.failRemoveKeys.add(`bu:tasted:${uid}`);
+  await discardUnconfirmedLocalData(uid);
+  assert.equal((await loadPendingDeletion())?.stage, 'local_discard');
+  asyncStore.failRemoveKeys.clear();
+  assert.equal(await clearUnconfirmedDeletionForUser(uid), true);
+  assert.equal(await loadPendingDeletion(), null);
 });
 
 // ── 최종 라운드 3번: 재시작 시 보류 탈퇴 배너에서 해당 계정 데이터만 안전하게 삭제 ──
@@ -540,7 +603,7 @@ test('[최종 5번] 임시 사진 목록 저장소 읽기가 실패하면 목록
 
   const res = await runAccountDeletion(getSessionSnapshot(), { accountId: uid });
   assert.equal(res.cleanupComplete, false, '목록 읽기 실패는 정리 실패로 전달해야 함');
-  assert.equal((await loadPendingDeletion())?.stage, 'cleanup');
+  assert.equal((await loadPendingDeletion())?.stage, 'server_confirmed');
   assert.equal(asyncStore.store.has(`bu:temp-files:v1:${uid}`), true, '목록 키를 지우면 안 됨');
   assert.equal(fsStub.files.has('file:///tmp/unreadable-list-photo.jpg'), true);
 
