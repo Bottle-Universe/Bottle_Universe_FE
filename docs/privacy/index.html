@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Bottle Universe — 개인정보처리방침 &amp; 지원 / Privacy Policy &amp; Support</title>
+  <style>
+    :root {
+      color-scheme: dark light;
+      --bg: #08090f;
+      --card: #12141e;
+      --border: rgba(245, 243, 255, 0.12);
+      --text: #f7f6fb;
+      --muted: #b3b2c0;
+      --accent: #ffe3c4;
+      --link: #86d5e8;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f6f6fa;
+        --card: #ffffff;
+        --border: rgba(15, 20, 40, 0.1);
+        --text: #141624;
+        --muted: #55586d;
+        --accent: #7a4b1f;
+        --link: #0b6b84;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.68;
+      -webkit-font-smoothing: antialiased;
+    }
+    .wrap { max-width: 760px; margin: 0 auto; padding: 36px 20px 64px; }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+    .brand { font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); }
+    h1 { margin: 6px 0 0; font-size: 28px; letter-spacing: -0.02em; }
+    .lang-toggle { display: inline-flex; gap: 6px; padding: 4px; border-radius: 12px; background: var(--card); border: 1px solid var(--border); }
+    .lang-toggle button {
+      border: 0; background: transparent; color: var(--muted); cursor: pointer;
+      padding: 6px 12px; border-radius: 8px; font-size: 13px; font-weight: 600;
+    }
+    .lang-toggle button.active { background: var(--accent); color: #08090f; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 22px 22px;
+      margin-bottom: 16px;
+    }
+    h2 { margin: 0 0 10px; font-size: 18px; letter-spacing: -0.01em; color: var(--accent); }
+    p { margin: 0 0 10px; color: var(--text); font-size: 15px; }
+    p:last-child, ul:last-child { margin-bottom: 0; }
+    ul { margin: 0 0 10px; padding-left: 20px; color: var(--text); font-size: 15px; }
+    li { margin-bottom: 6px; }
+    .muted { color: var(--muted); font-size: 13.5px; }
+    a { color: var(--link); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .hidden { display: none; }
+    footer { margin-top: 28px; text-align: center; color: var(--muted); font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <div class="brand">&#10022; Bottle Universe</div>
+        <h1 id="page-title">개인정보처리방침 및 지원</h1>
+      </div>
+      <div class="lang-toggle" role="tablist" aria-label="Language">
+        <button id="btn-ko" class="active" type="button" onclick="setLang('ko')">한국어</button>
+        <button id="btn-en" type="button" onclick="setLang('en')">English</button>
+      </div>
+    </header>
+
+    <main id="content-ko">
+      <div class="card">
+        <p class="muted">시행일: 2026년 12월 19일 &middot; 대상 앱: Bottle Universe (<code>com.bottleuniverse.app</code>)</p>
+        <p>Bottle Universe(이하 "서비스")는 이용자의 개인정보를 중요하게 생각하며 관련 법령을 준수합니다. 본 방침은 서비스 이용 과정에서 수집되는 개인정보 항목, 이용 목적, 보관 기간, 파기 절차 및 문의처를 안내합니다.</p>
+      </div>
+
+      <section class="card">
+        <h2>1. 수집하는 개인정보 항목</h2>
+        <ul>
+          <li><strong>계정 및 소셜 로그인 정보</strong>: 내부 사용자 식별자(UUID), 닉네임, 표시 이름(선택), 이메일 주소(선택 &mdash; Apple 비공개 이메일 릴레이 포함, 미제공 가능), 소셜 계정 식별자(Google / Kakao / Apple; Apple 연동 해제용 토큰 포함)</li>
+          <li><strong>사용자 활동 기록</strong>: 시음 기록(시음 바틀·시음 일시·관심 바틀), 스캔 기록(라벨에서 추출된 텍스트 속성, 매칭 후보 상품 ID·점수, 스캔 시각), 리뷰 및 향미 평가(15축 향미 점수, 리뷰 본문, AI 추출 향미 점수)</li>
+          <li><strong>라벨 사진(이미지)</strong>: 카메라 촬영 또는 사진 보관함에서 선택한 라벨 이미지는 AI 라벨 인식을 위해 서버 메모리에서만 일시적으로 처리되며, <strong>응답 직후 메모리에서 즉시 폐기됩니다(서버 DB·디스크·스토리지에 저장하지 않음)</strong>.</li>
+        </ul>
+        <p class="muted">서비스는 광고 식별자(IDFA)를 수집하지 않으며, 타사 앱·웹사이트를 넘나드는 광고 추적을 수행하지 않습니다.</p>
+      </section>
+
+      <section class="card">
+        <h2>2. 개인정보의 이용 목적</h2>
+        <ul>
+          <li>소셜 로그인 기반 회원 식별 및 로그인 세션 유지</li>
+          <li>개인 바틀 도감, 3D 우주 시각화, 시음 기록·배지·취향 리포트 및 리뷰 기능 제공</li>
+          <li>촬영한 주류 라벨의 AI 텍스트 인식·상품 매칭 및 리뷰 향미 분석</li>
+          <li>서비스 안정성 확보, 오류 대응 및 부정 이용 방지</li>
+        </ul>
+      </section>
+
+      <section class="card">
+        <h2>3. 보관 기간 및 회원 탈퇴 시 파기</h2>
+        <ul>
+          <li>이용자의 개인정보는 <strong>회원 탈퇴 시까지</strong> 보관합니다.</li>
+          <li>이용자는 언제든지 앱 내 <strong>나 탭 &rarr; 정보 및 계정 &rarr; 회원 탈퇴</strong> (또는 <strong>설정 &rarr; 회원 탈퇴</strong>)에서 직접 계정을 삭제할 수 있습니다.</li>
+          <li>회원 탈퇴 요청 시 계정 정보, 소셜 연동 정보, 시음 기록, 관심 바틀, 스캔 기록, 리뷰·향미 데이터 및 모든 인증 토큰을 <strong>즉시 영구 삭제</strong>하며, Apple 로그인 계정은 Apple 토큰 해제(Revoke)를 함께 수행합니다.</li>
+          <li>인프라 복구용 데이터베이스 자동 백업 스냅샷은 최대 7일 경과 후 순차 만료되며, 보안·장애 분석용 서버 접근 로그는 인증 토큰 등 민감 정보를 마스킹한 상태로 최대 90일 이내 파기합니다.</li>
+        </ul>
+      </section>
+
+      <section class="card">
+        <h2>4. 개인정보 처리위탁 및 국외 이전</h2>
+        <p>원활한 서비스 제공을 위해 아래와 같이 외부 인프라 및 인증·AI 서비스를 이용합니다.</p>
+        <ul>
+          <li><strong>Amazon Web Services (AWS 서울 리전, ap-northeast-2)</strong>: 서버·데이터베이스 호스팅 및 백업</li>
+          <li><strong>Anthropic PBC (미국, BizRouter 게이트웨이 경유 가능)</strong>: 라벨 사진 AI 텍스트 추출(즉시 폐기) 및 긴 리뷰 향미 분석</li>
+          <li><strong>Apple Inc., Google LLC, Kakao Corp.</strong>: 소셜 로그인 OAuth 인증 처리</li>
+        </ul>
+        <p class="muted">이 외에 법령상 의무가 있는 경우를 제외하고 이용자의 개인정보를 제3자에게 제공하지 않습니다.</p>
+      </section>
+
+      <section class="card">
+        <h2>5. 연령 안내</h2>
+        <p>본 서비스는 위스키·와인·맥주·사케 등 주류 정보를 다루며, 대한민국 기준 만 19세 이상(또는 거주 국가의 법적 음주 가능 연령 이상) 이용자를 대상으로 합니다.</p>
+      </section>
+
+      <section class="card" id="support">
+        <h2>6. 지원 및 개인정보 문의처</h2>
+        <p>개인정보 열람·정정·삭제 요청, 계정 탈퇴 지원, 앱 이용 중 문의나 오류 제보는 아래 창구로 연락해 주세요.</p>
+        <ul>
+          <li>이메일: <a href="mailto:immigrationgue@soongsil.ac.kr">immigrationgue@soongsil.ac.kr</a></li>
+          <li>지원 페이지 (GitHub Issues): <a href="https://github.com/Bottle-Universe/Bottle_Universe_FE/issues" target="_blank" rel="noopener">github.com/Bottle-Universe/Bottle_Universe_FE/issues</a></li>
+        </ul>
+      </section>
+    </main>
+
+    <main id="content-en" class="hidden">
+      <div class="card">
+        <p class="muted">Effective Date: December 19, 2026 &middot; App: Bottle Universe (<code>com.bottleuniverse.app</code>)</p>
+        <p>Bottle Universe ("we", "the Service") values your privacy. This policy explains what information we collect, how we use and store it, how you can delete your account and data, and how to contact support.</p>
+      </div>
+
+      <section class="card">
+        <h2>1. Information We Collect</h2>
+        <ul>
+          <li><strong>Account &amp; Sign-in Data</strong>: Internal user ID (UUID), nickname, optional display name, optional email address (including Apple Private Relay emails), and social sign-in identifiers (Apple / Google / Kakao, including a revocation token for Sign in with Apple).</li>
+          <li><strong>User Activity</strong>: Tasting records (bottles tasted, timestamps, saved/favorite bottles), label scan history (extracted label text attributes, matched candidate product IDs/scores, timestamps), and reviews/flavor ratings (15-axis flavor scores, written notes, and AI-extracted flavor scores).</li>
+          <li><strong>Label Photos</strong>: Photos taken with the camera or selected from your library are processed transiently in server memory for AI label recognition and <strong>immediately discarded after the response</strong>. Label images are never stored in our database, disk, or object storage.</li>
+        </ul>
+        <p class="muted">We do not collect advertising identifiers (IDFA) and do not track you across other apps or websites.</p>
+      </section>
+
+      <section class="card">
+        <h2>2. How We Use Information</h2>
+        <ul>
+          <li>Authenticate your account and maintain sign-in sessions</li>
+          <li>Provide your personal bottle atlas, 3D constellation/globe view, tasting logs, badges, taste reports, and reviews</li>
+          <li>Perform AI label text extraction, catalog matching, and review flavor analysis</li>
+          <li>Maintain service reliability, troubleshoot issues, and prevent abuse</li>
+        </ul>
+      </section>
+
+      <section class="card">
+        <h2>3. Data Retention &amp; Account Deletion</h2>
+        <ul>
+          <li>We retain your account data until you delete your account.</li>
+          <li>You can permanently delete your account at any time in the app via <strong>Me tab &rarr; Info &amp; account &rarr; Delete account</strong> (or <strong>Settings &rarr; Delete account</strong>).</li>
+          <li>When you delete your account, we immediately and permanently delete your profile, linked social accounts, tasting records, favorites, scan history, reviews/flavor data, and all session tokens. For Sign in with Apple accounts, we also revoke the Apple authorization token.</li>
+          <li>Automated encrypted database backups expire on a rolling 7-day cycle, and server access logs (with authentication tokens masked) are retained for up to 90 days for security and diagnostics.</li>
+        </ul>
+      </section>
+
+      <section class="card">
+        <h2>4. Service Providers &amp; International Transfers</h2>
+        <ul>
+          <li><strong>Amazon Web Services (AWS Seoul, ap-northeast-2)</strong>: Application hosting, database, and backups</li>
+          <li><strong>Anthropic PBC (United States, optionally via BizRouter gateway)</strong>: Transient AI label text extraction and written review flavor analysis</li>
+          <li><strong>Apple Inc., Google LLC, Kakao Corp.</strong>: Social sign-in OAuth authentication</li>
+        </ul>
+        <p class="muted">We do not sell your personal information or share it with third parties for marketing purposes.</p>
+      </section>
+
+      <section class="card">
+        <h2>5. Age Requirement</h2>
+        <p>Bottle Universe contains alcohol-related catalog and tasting information and is intended only for users of legal drinking age in their jurisdiction (19+ in South Korea / 18+).</p>
+      </section>
+
+      <section class="card" id="support-en">
+        <h2>6. Support &amp; Contact</h2>
+        <p>For privacy inquiries, data deletion assistance, or app support, please contact us:</p>
+        <ul>
+          <li>Email: <a href="mailto:immigrationgue@soongsil.ac.kr">immigrationgue@soongsil.ac.kr</a></li>
+          <li>Support Tracker (GitHub Issues): <a href="https://github.com/Bottle-Universe/Bottle_Universe_FE/issues" target="_blank" rel="noopener">github.com/Bottle-Universe/Bottle_Universe_FE/issues</a></li>
+        </ul>
+      </section>
+    </main>
+
+    <footer>&copy; 2026 Bottle Universe</footer>
+  </div>
+  <script>
+    function setLang(lang) {
+      var ko = lang !== 'en';
+      document.documentElement.lang = ko ? 'ko' : 'en';
+      document.getElementById('content-ko').classList.toggle('hidden', !ko);
+      document.getElementById('content-en').classList.toggle('hidden', ko);
+      document.getElementById('btn-ko').classList.toggle('active', ko);
+      document.getElementById('btn-en').classList.toggle('active', !ko);
+      document.getElementById('page-title').textContent = ko ? '개인정보처리방침 및 지원' : 'Privacy Policy & Support';
+    }
+    if ((navigator.language || '').toLowerCase().startsWith('en')) setLang('en');
+  </script>
+</body>
+</html>
