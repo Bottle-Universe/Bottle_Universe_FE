@@ -22,6 +22,7 @@ test('v0.2 오류 표 전체 — error.code 그대로 매핑', () => {
     [403, 'email_not_verified'],
     [403, 'user_unavailable'],
     [409, 'email_already_registered'],
+    [409, 'account_exists_with_different_method'],
     [409, 'nickname_already_taken'],
     [409, 'social_account_conflict'],
     [422, 'nickname_required'],
@@ -114,4 +115,48 @@ test('구버전 FastAPI detail 배열의 loc 도 필드로 읽는다', () => {
 test('모양이 다른 fields 항목은 버린다(문자열·location 누락)', () => {
   const e = toAuthError(422, v02('validation_error', { fields: ['email', { type: 'x' }, { location: ['body', 'email'], type: 'value_error' }] }));
   assert.equal(e.fields.length, 1);
+});
+
+// ── account_exists_with_different_method (409, existing_providers 안내) ──
+
+test('account_exists_with_different_method: existing_providers 라벨·한/영 문구·알 수 없는 값 무시·백엔드 message 비노출', () => {
+  try {
+    setLang('ko');
+    const single = toAuthError(409, v02('account_exists_with_different_method', { existing_providers: ['google'] }));
+    assert.equal(single.code, 'account_exists_with_different_method');
+    assert.deepEqual(single.existingProviders, ['google']);
+    assert.equal(authErrorMessage(single), '이미 Google로 가입된 계정이 있어요. 기존 로그인 방식으로 다시 로그인해 주세요.');
+
+    const multi = toAuthError(409, v02('account_exists_with_different_method', { existing_providers: ['apple', 'email', 'google', 'kakao'] }));
+    assert.equal(authErrorMessage(multi), '이미 Apple, 이메일, Google, 카카오로 가입된 계정이 있어요. 기존 로그인 방식으로 다시 로그인해 주세요.');
+
+    // 알 수 없는 값·비문자열·중복은 무시하고 알려진 값만 표시
+    const mixed = toAuthError(409, v02('account_exists_with_different_method', { existing_providers: ['naver', 'kakao', 123, null, 'google', 'kakao'] }));
+    assert.deepEqual(mixed.existingProviders, ['kakao', 'google']);
+    assert.equal(authErrorMessage(mixed), '이미 카카오, Google로 가입된 계정이 있어요. 기존 로그인 방식으로 다시 로그인해 주세요.');
+
+    // 비었거나 알 수 없는 값만 있으면 일반 폴백 문구
+    for (const raw of [[], undefined, ['github', 'naver']]) {
+      const empty = toAuthError(409, v02('account_exists_with_different_method', raw === undefined ? {} : { existing_providers: raw }));
+      assert.deepEqual(empty.existingProviders, []);
+      assert.equal(authErrorMessage(empty), '이미 다른 방식으로 가입된 계정이 있어요. 기존 로그인 방식으로 다시 로그인해 주세요.');
+    }
+
+    // 백엔드 message 원문 비노출
+    const secret = toAuthError(409, { error: { code: 'account_exists_with_different_method', message: 'INTERNAL_SQL_SECRET', existing_providers: ['kakao'] } });
+    assert.ok(!authErrorMessage(secret).includes('INTERNAL_SQL_SECRET'));
+
+    // 영어 로케일 문구
+    setLang('en');
+    assert.equal(
+      authErrorMessage(toAuthError(409, v02('account_exists_with_different_method', { existing_providers: ['apple', 'email', 'google', 'kakao'] }))),
+      'An account already exists with Apple, Email, Google, Kakao. Please sign in using your existing login method.',
+    );
+    assert.equal(
+      authErrorMessage(toAuthError(409, v02('account_exists_with_different_method', { existing_providers: [] }))),
+      'An account already exists with a different sign-in method. Please sign in using your existing login method.',
+    );
+  } finally {
+    setLang('ko');
+  }
 });

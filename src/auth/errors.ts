@@ -18,6 +18,7 @@ export type AuthErrorCode =
   | 'email_not_verified' // 403
   | 'user_unavailable' // 403 — 토큰 삭제, 자동 갱신 중단
   | 'email_already_registered' // 409 — 로그인 또는 인증 메일 재발송 안내
+  | 'account_exists_with_different_method' // 409 — 같은 이메일의 기존 계정 존재(자동 연결 차단, existing_providers 안내)
   | 'nickname_already_taken' // 409 — NFKC·대소문자 무시 전체 고유
   | 'social_account_conflict' // 409
   | 'nickname_required' // 422 — 신규 소셜 가입. 닉네임 입력 후 "새 code 로" 재시도
@@ -43,17 +44,22 @@ export type AuthErrorCode =
 // 입력 원문은 서버가 돌려주지 않는다.
 export interface AuthErrorField { location: (string | number)[]; type: string }
 
+export type ExistingAuthProvider = 'apple' | 'email' | 'google' | 'kakao';
+const KNOWN_PROVIDERS: readonly ExistingAuthProvider[] = ['apple', 'email', 'google', 'kakao'];
+
 export class AuthError extends Error {
   code: AuthErrorCode;
   status: number | null;
   fields: AuthErrorField[];
   signupToken: string | null;
+  existingProviders: ExistingAuthProvider[];
   constructor(
     code: AuthErrorCode,
     message?: string,
     status: number | null = null,
     fields: AuthErrorField[] = [],
     signupToken: string | null = null,
+    existingProviders: ExistingAuthProvider[] = [],
   ) {
     super(message || code);
     this.name = 'AuthError';
@@ -61,7 +67,24 @@ export class AuthError extends Error {
     this.status = status;
     this.fields = fields;
     this.signupToken = signupToken;
+    this.existingProviders = existingProviders;
   }
+}
+
+// error.existing_providers 에서 알려진 로그인 수단만 추출한다(알 수 없는 값·비문자열은 무시, 중복 제거).
+function toExistingProviders(v: unknown): ExistingAuthProvider[] {
+  if (!Array.isArray(v)) return [];
+  const seen = new Set<ExistingAuthProvider>();
+  const out: ExistingAuthProvider[] = [];
+  for (const item of v) {
+    if (typeof item !== 'string') continue;
+    const normalized = item.trim().toLowerCase() as ExistingAuthProvider;
+    if ((KNOWN_PROVIDERS as readonly string[]).includes(normalized) && !seen.has(normalized)) {
+      seen.add(normalized);
+      out.push(normalized);
+    }
+  }
+  return out;
 }
 
 // error.fields(v0.2) 또는 FastAPI 기본 detail 배열([{loc, type}])에서 필드 목록을 꺼낸다. 모양이 다르면 버린다.
@@ -92,6 +115,7 @@ const KNOWN: AuthErrorCode[] = [
   'email_not_verified',
   'user_unavailable',
   'email_already_registered',
+  'account_exists_with_different_method',
   'nickname_already_taken',
   'social_account_conflict',
   'nickname_required',
@@ -108,24 +132,46 @@ const KNOWN: AuthErrorCode[] = [
 const normalizeCode = (c: string): AuthErrorCode =>
   (KNOWN as string[]).includes(c) ? (c as AuthErrorCode) : 'unknown';
 
-// { code: string, message?: string, fields?, signup_token? } 모양인지 확인 — error 와 detail 두 봉투에 공용.
-const coded = (v: unknown): { code: string; message?: string; fields: AuthErrorField[]; signupToken: string | null } | null => {
+// { code: string, message?: string, fields?, signup_token?, existing_providers? } 모양인지 확인 — error 와 detail 두 봉투에 공용.
+const coded = (v: unknown): {
+  code: string;
+  message?: string;
+  fields: AuthErrorField[];
+  signupToken: string | null;
+  existingProviders: ExistingAuthProvider[];
+} | null => {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
-  const d = v as { code?: unknown; message?: unknown; fields?: unknown; signup_token?: unknown };
+  const d = v as {
+    code?: unknown;
+    message?: unknown;
+    fields?: unknown;
+    signup_token?: unknown;
+    existing_providers?: unknown;
+  };
   if (typeof d.code !== 'string') return null;
   const signupToken = typeof d.signup_token === 'string' && d.signup_token.trim() ? d.signup_token.trim() : null;
-  return { code: d.code, message: typeof d.message === 'string' ? d.message : undefined, fields: toFields(d.fields, 'location'), signupToken };
+  return {
+    code: d.code,
+    message: typeof d.message === 'string' ? d.message : undefined,
+    fields: toFields(d.fields, 'location'),
+    signupToken,
+    existingProviders: toExistingProviders(d.existing_providers),
+  };
 };
 
 // 오류 본문 → AuthError. 토큰/코드는 메시지·로그에 절대 담지 않는다(signup_token 은 별도 필드로만 보관).
 // context: 'oauth'(기본) = /oauth,/refresh,/me,/logout, 'email' = /email/* — 본문 없는 응답(프록시 오류 등)의
 // status fallback 만 엔드포인트별로 다르다(예: 401 = 만료 토큰 vs 잘못된 비밀번호).
 export function toAuthError(status: number, body: unknown, context: 'oauth' | 'email' = 'oauth'): AuthError {
-  const payload = body as { detail?: unknown; error?: unknown; signup_token?: unknown } | null;
+  const payload = body as { detail?: unknown; error?: unknown; signup_token?: unknown; existing_providers?: unknown } | null;
   const detail = payload?.detail;
   const topSignup = typeof payload?.signup_token === 'string' && payload.signup_token.trim() ? payload.signup_token.trim() : null;
+  const topProviders = toExistingProviders(payload?.existing_providers);
   const c = coded(payload?.error) ?? coded(detail);
-  if (c) return new AuthError(normalizeCode(c.code), c.message ?? c.code, status, c.fields, c.signupToken ?? topSignup);
+  if (c) {
+    const providers = c.existingProviders.length ? c.existingProviders : topProviders;
+    return new AuthError(normalizeCode(c.code), c.message ?? c.code, status, c.fields, c.signupToken ?? topSignup, providers);
+  }
   if (status === 422) return new AuthError('validation_error', '요청 검증 오류', status, toFields(detail, 'loc'));
   if (context === 'email') {
     if (status === 401) return new AuthError('invalid_credentials', '이메일 또는 비밀번호가 올바르지 않습니다.', status);
@@ -152,6 +198,30 @@ function validationMessage(fields: AuthErrorField[]): string {
   return tr('We couldn’t process your input. Please check what you entered.', '입력값을 처리하지 못했습니다. 입력 내용을 확인해 주세요.');
 }
 
+function existingProviderLabel(p: ExistingAuthProvider): string {
+  switch (p) {
+    case 'email': return tr('Email', '이메일');
+    case 'google': return 'Google';
+    case 'kakao': return tr('Kakao', '카카오');
+    case 'apple': return 'Apple';
+  }
+}
+
+function differentMethodMessage(providers: ExistingAuthProvider[]): string {
+  const labels = providers.map(existingProviderLabel);
+  if (labels.length > 0) {
+    const joined = labels.join(', ');
+    return tr(
+      `An account already exists with ${joined}. Please sign in using your existing login method.`,
+      `이미 ${joined}로 가입된 계정이 있어요. 기존 로그인 방식으로 다시 로그인해 주세요.`,
+    );
+  }
+  return tr(
+    'An account already exists with a different sign-in method. Please sign in using your existing login method.',
+    '이미 다른 방식으로 가입된 계정이 있어요. 기존 로그인 방식으로 다시 로그인해 주세요.',
+  );
+}
+
 // 사용자 노출 메시지(현재 언어) — v0.2 §7 "프론트 처리" 열 기반. 백엔드 message 는 노출하지 않는다.
 export function authErrorMessage(e: AuthError): string {
   switch (e.code) {
@@ -172,6 +242,8 @@ export function authErrorMessage(e: AuthError): string {
       return tr('This account is currently unavailable.', '현재 사용할 수 없는 계정입니다.');
     case 'social_account_conflict':
       return tr('Something went wrong linking your account. Please try again shortly.', '계정 연결 중 문제가 발생했습니다. 잠시 후 다시 시도해 주세요.');
+    case 'account_exists_with_different_method':
+      return differentMethodMessage(e.existingProviders);
     case 'validation_error':
       return validationMessage(e.fields);
     case 'not_found':

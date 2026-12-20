@@ -12,7 +12,7 @@ process.env.EXPO_PUBLIC_AUTH_API_URL = 'http://api.test';
 process.env.EXPO_PUBLIC_AUTH_LINK_HOST = 'auth.example.com';
 process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID = 'google-web-client';
 process.env.EXPO_PUBLIC_KAKAO_CLIENT_ID = 'kakao-rest-key';
-const { socialLogin } = await import('../../src/auth/index.ts');
+const { socialLogin, errorMessage } = await import('../../src/auth/index.ts');
 const { clearSession, getSession } = await import('../../src/auth/session.ts');
 
 const KEY = 'bu.auth.session.v1';
@@ -267,4 +267,32 @@ test('Kakao reauth 는 scope 등 다른 extraParams 를 보존한다', async () 
   backend(200, loginBody());
   await socialLogin('kakao', 'BottleFriend', { reauth: true });
   assert.equal(browser.requests[0].config.extraParams, undefined); // 기본 Kakao 는 extraParams 없음 → 그대로
+});
+
+test('Google/Kakao 409 account_exists_with_different_method: 세션·토큰을 저장하지 않고 기존 수단 안내를 반환한다', async () => {
+  const { setLang } = await import('../../src/i18n/index.ts');
+  setLang('ko');
+  try {
+    for (const provider of ['google', 'kakao']) {
+      await clearSession();
+      secure.__reset();
+      backend(409, {
+        error: {
+          code: 'account_exists_with_different_method',
+          message: 'Account already exists',
+          existing_providers: ['apple', 'google'],
+        },
+      });
+      await assert.rejects(socialLogin(provider), (e) => {
+        assert.equal(e.code, 'account_exists_with_different_method');
+        assert.deepEqual(e.existingProviders, ['apple', 'google']);
+        assert.equal(errorMessage(e), '이미 Apple, Google로 가입된 계정이 있어요. 기존 로그인 방식으로 다시 로그인해 주세요.');
+        return true;
+      });
+      assert.equal(getSession(), null, `${provider}: 세션 생성 금지`);
+      assert.equal(secure.store.size, 0, `${provider}: 토큰 저장 금지`);
+    }
+  } finally {
+    setLang('en');
+  }
 });

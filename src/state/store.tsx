@@ -677,6 +677,15 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       // 닉네임 입력 화면의 재시도 가능 오류 외에는 Apple fullName 캐시를 즉시 폐기한다.
       const keepRetryCache = opts.reauth && (code === 'nickname_already_taken' || code === 'invalid_nickname');
       if (!keepRetryCache) pendingAppleName.current = undefined;
+      if (code === 'account_exists_with_different_method') {
+        pendingSignupToken.current = null;
+        pendingAppleName.current = undefined;
+        set({
+          authBusy: null, socialNicknamePrompt: null, authName: '',
+          authError: auth.errorMessage(e), authErrorCode: code,
+        });
+        return;
+      }
       // 사용자가 취소한 경우엔 오류 문구를 띄우지 않는다. socialNicknamePrompt 는 건드리지 않아 —
       // 닉네임 화면에서 재시도하다 실패해도 그 화면에 남아 에러만 보이고 다시 시도할 수 있다.
       const cancelled = code === 'cancelled';
@@ -715,7 +724,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       });
     } catch (e) {
       const code = auth.errorCode(e);
-      if (code === 'invalid_or_expired_signup_token') {
+      if (code === 'invalid_or_expired_signup_token' || code === 'account_exists_with_different_method') {
         pendingSignupToken.current = null;
         pendingAppleName.current = undefined;
         set({
