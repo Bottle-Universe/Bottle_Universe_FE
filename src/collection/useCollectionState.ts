@@ -1,7 +1,7 @@
 // useCollectionState — 상세 화면의 "내 보관함 상태"(관심·마셔 봄). GET /v1/users/me/products/{id}.
 // 서버 상품이 아니면(product_not_found) available=false → 관심 버튼을 숨긴다.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CollectionState, canSync, getState, setFavorite } from './api';
+import { CollectionState, canSync, getState, isSyncableId, setFavorite } from './api';
 import { markFavorite } from './favorites';
 
 export interface CollectionStateHook {
@@ -24,7 +24,7 @@ export function useCollectionState(productId: string | null, enabled: boolean): 
 
   useEffect(() => {
     setState(null); setAvailable(false); setError(null); setBusy(false);
-    if (!productId || !enabled || !signedIn) return;
+    if (!productId || !isSyncableId(productId) || !enabled || !signedIn) return;
     const mySeq = ++seq.current;
     setLoading(true);
     getState(productId)
@@ -37,7 +37,7 @@ export function useCollectionState(productId: string | null, enabled: boolean): 
   }, [productId, enabled, signedIn]);
 
   const toggleFavorite = useCallback(() => {
-    if (!productId || !state || busy) return;
+    if (!productId || !isSyncableId(productId) || !state || busy) return;
     const next = !state.isFavorite;
     const mySeq = seq.current;
     setBusy(true); setError(null);

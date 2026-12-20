@@ -3,6 +3,7 @@
 // (분석 중 본문을 고치면 이전 버전의 늦은 분석 결과는 백엔드가 content_version 으로 폐기한다.)
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Review, ReviewError, canReview, reviewApi } from './api';
+import { isSyncableId } from '../collection/api';
 
 const POLL_MS = 4000;
 const POLL_MAX = 30; // 약 2분 — 이후엔 수동 새로고침(재진입)으로 확인
@@ -18,6 +19,7 @@ export interface MyReviewState {
 
 export function useMyReview(productId: string | null, enabled: boolean): MyReviewState {
   const signedIn = canReview();
+  const syncable = isSyncableId(productId);
   const [review, setReview] = useState<Review | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -32,7 +34,8 @@ export function useMyReview(productId: string | null, enabled: boolean): MyRevie
   useEffect(() => {
     setReview(null);
     setError(null);
-    if (!productId || !enabled || !signedIn) return;
+    setLoading(false);
+    if (!productId || !syncable || !enabled || !signedIn) return;
     const mySeq = ++seq.current;
     let alive = true;
     setLoading(true);
@@ -41,14 +44,14 @@ export function useMyReview(productId: string | null, enabled: boolean): MyRevie
       .catch((e) => { if (alive && mySeq === seq.current) setError(e); })
       .finally(() => { if (alive && mySeq === seq.current) setLoading(false); });
     return () => { alive = false; };
-  }, [productId, enabled, signedIn, tick, accept]);
+  }, [productId, syncable, enabled, signedIn, tick, accept]);
 
   // 긴 리뷰 분석 대기 중이면 폴링
   const waiting = !!review && review.type === 'long'
     && (review.analysis.status === 'pending' || review.analysis.status === 'processing');
   const waitKey = review ? `${review.id}:${review.updatedAt ?? ''}` : '';
   useEffect(() => {
-    if (!waiting || !productId) return;
+    if (!waiting || !productId || !syncable) return;
     let n = 0;
     let alive = true;
     const iv = setInterval(() => {

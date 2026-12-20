@@ -12,6 +12,7 @@
 import { AUTH_API_URL } from '../auth/config';
 import { tr } from '../i18n';
 import { AuthError, authorizedFetch, getSession } from '../auth';
+import { isSyncableId } from '../collection/api';
 import { FLAVOR_AXES } from '../reviews/axes';
 import type { FlavorAxis } from '../reviews/axes';
 
@@ -132,6 +133,7 @@ const axisList = (a: unknown) => (Array.isArray(a) ? a : []).map((x) => (typeof 
 
 // ── API ──
 export async function getProduct(id: string): Promise<ProductDetail> {
+  if (!isSyncableId(id)) throw new CatalogError('unavailable', 404, 'product_not_found');
   const r = await get(`/v1/products/${encodeURIComponent(id)}`, false);
   if (!ok(r)) fail(r);
   const o = r.data as O;
@@ -149,6 +151,7 @@ export async function getProduct(id: string): Promise<ProductDetail> {
 }
 
 export async function getFlavor(id: string): Promise<ProductFlavor> {
+  if (!isSyncableId(id)) throw new CatalogError('unavailable', 404, 'product_not_found');
   const r = await get(`/v1/products/${encodeURIComponent(id)}/flavor`, false);
   if (!ok(r)) fail(r);
   const o = r.data as O;
@@ -162,6 +165,7 @@ export async function getFlavor(id: string): Promise<ProductFlavor> {
 }
 
 export async function getRecommendations(id: string, limit = 5): Promise<Recommendations> {
+  if (!isSyncableId(id)) throw new CatalogError('unavailable', 404, 'product_not_found');
   const r = await get(`/v1/products/${encodeURIComponent(id)}/recommendations?limit=${limit}`, false);
   if (!ok(r)) fail(r);
   const o = r.data as O;

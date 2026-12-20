@@ -136,9 +136,25 @@ test('listForProduct: 플래그 false 에서는 요청 없이 빈 목록, 플래
   assert.deepEqual([p.items[0].author, p.items[0].createdAt, p.items[0].scores.sweet, p.nextCursor], ['Taster', Date.parse('2026-11-20T00:00:00Z'), 7, 'n2']);
   mockFetch(async () => reply(404, err('product_not_found')));
   await assert.rejects(
-    reviewApiPubOn.listForProduct('user:x', null, 10),
+    reviewApiPubOn.listForProduct('missing_prod_id', null, 10),
     (e) => e instanceof ReviewErrorPubOn && e.code === 'product_unavailable',
   );
+  const localCalls = mockFetch(async () => reply(200, { items: [rawReview()], next_cursor: null }));
+  await assert.rejects(
+    reviewApiPubOn.listForProduct('user:web_abcdef1234', null, 10),
+    (e) => e instanceof ReviewErrorPubOn && e.code === 'product_unavailable',
+  );
+  assert.equal(localCalls.length, 0, 'user:web_* 는 공개 리뷰 요청도 보내지 않음');
+});
+
+test('카탈로그 상세·향미·추천 API 는 user:web_* 등 로컬 전용 id 로 네트워크 요청을 보내지 않는다', async () => {
+  const calls = mockFetch(async () => reply(200, {}));
+  for (const id of ['user:web_9f86d081884c7d659a2feaa0c55ad015', 'user:manual']) {
+    await assert.rejects(K.getProduct(id), (e) => e instanceof K.CatalogError && e.kind === 'unavailable');
+    await assert.rejects(K.getFlavor(id), (e) => e instanceof K.CatalogError && e.kind === 'unavailable');
+    await assert.rejects(K.getRecommendations(id, 5), (e) => e instanceof K.CatalogError && e.kind === 'unavailable');
+  }
+  assert.equal(calls.length, 0);
 });
 
 test('listMine: GET /v1/users/me/reviews, 상품 정보 포함, 비로그인은 login_required', async () => {

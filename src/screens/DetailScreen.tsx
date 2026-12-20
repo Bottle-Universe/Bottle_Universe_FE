@@ -83,9 +83,10 @@ export default function DetailScreen() {
     }
   }, [st.detailId]);
 
-  // 내 리뷰 — 시음(마스킹 해제)한 바틀에서만. 게스트(로컬 데모)는 세션이 없어 로그인 안내.
+  // 내 리뷰 — 시음(마스킹 해제)한 서버 상품에서만. 로컬 전용(user:*) 바틀은 요청을 보내지 않고 중립 안내만 표시한다.
   const [reviewOn, setReviewOn] = useState(false);
-  const my = useMyReview(d ? d.id : null, !!d && !masked && !!st.profile && !st.profile.ghost);
+  const syncable = !!d && isSyncableId(d.id);
+  const my = useMyReview(d && syncable ? d.id : null, !!d && syncable && !masked && !!st.profile && !st.profile.ghost);
   useEffect(() => { setReviewOn(false); }, [st.detailId]);
 
   // 다른 화면(스캔 후 선택 카드)에서 "리뷰로 바로" 요청 — 내 리뷰를 불러온 뒤 처리하고 비운다.
@@ -95,13 +96,14 @@ export default function DetailScreen() {
     if (!st.reviewIntent || !d || masked || my.loading) return;
     const intent = st.reviewIntent;
     set({ reviewIntent: null });
+    if (!syncable) return;
     if (intent === 'add' && my.signedIn && !my.error) { setReviewOn(true); return; }
     setTimeout(() => scrollRef.current?.scrollTo({ y: Math.max(0, reviewY.current - 24), animated: true }), 350);
-  }, [st.reviewIntent, d, masked, my.loading, my.signedIn, my.error, set]);
+  }, [st.reviewIntent, d, masked, syncable, my.loading, my.signedIn, my.error, set]);
 
   // 내 보관함 상태(관심) — 로그인 계정 + 서버 상품일 때만. 시음 취소 확인 단계.
   const signedIn = !!st.profile && !st.profile.ghost;
-  const col = useCollectionState(d ? d.id : null, !!d && signedIn);
+  const col = useCollectionState(d && syncable ? d.id : null, !!d && syncable && signedIn);
   const [confirmRm, setConfirmRm] = useState(false);
   useEffect(() => { setConfirmRm(false); }, [st.detailId]);
 
@@ -306,20 +308,21 @@ export default function DetailScreen() {
         </>
         )}
 
-        {/* 내 리뷰 — 향미 강도 평가(짧은 리뷰) 또는 장문(긴 리뷰). 시음한 바틀만 */}
+        {/* 내 리뷰 — 향미 강도 평가(짧은 리뷰) 또는 장문(긴 리뷰). 시음한 바틀만(로컬 전용 바틀은 중립 안내) */}
         {!masked && (
           <View onLayout={(e) => { reviewY.current = e.nativeEvent.layout.y; }}>
             <MyReviewSection
               productId={d.id}
+              localOnly={!syncable}
               state={my}
-              onOpen={() => setReviewOn(true)}
+              onOpen={() => { if (syncable) setReviewOn(true); }}
               onSignIn={() => set(openAuthPatch)}
             />
           </View>
         )}
 
-        {/* 다른 사용자 리뷰 — PUBLIC_REVIEWS_ENABLED 가 켜진 빌드에서만 표시(1.0 에서는 가이드라인 1.2 대응으로 비노출) */}
-        {PUBLIC_REVIEWS_ENABLED && !masked && (
+        {/* 다른 사용자 리뷰 — PUBLIC_REVIEWS_ENABLED 가 켜진 빌드 + 서버 상품에서만 표시(1.0 에서는 가이드라인 1.2 대응으로 비노출) */}
+        {PUBLIC_REVIEWS_ENABLED && !masked && syncable && (
           <ProductReviews
             productId={d.id}
             myReviewId={my.review?.id ?? null}
@@ -349,7 +352,7 @@ export default function DetailScreen() {
             {confirmRm ? (
               <>
                 <T style={{ fontSize: 11.5, color: ink(70), lineHeight: 17 }}>
-                  {signedIn ? tr('Remove this bottle from your tastings on all your devices?', '모든 기기의 시음 기록에서 이 바틀을 지울까요?') : tr('Remove this bottle from your tastings?', '시음 기록에서 이 바틀을 지울까요?')}
+                  {signedIn && syncable ? tr('Remove this bottle from your tastings on all your devices?', '모든 기기의 시음 기록에서 이 바틀을 지울까요?') : tr('Remove this bottle from your tastings?', '시음 기록에서 이 바틀을 지울까요?')}
                 </T>
                 <View style={{ flexDirection: 'row', gap: 4, marginTop: 4, marginLeft: -5 }}>
                   <Btn kind="ghost" label={tr('Remove', '지우기')} onPress={removeTasted} textStyle={{ fontSize: 12, color: C.accent2_700 }} />
@@ -363,7 +366,7 @@ export default function DetailScreen() {
         )}
       </ScrollView>
 
-      {reviewOn && (
+      {reviewOn && syncable && (
         <ReviewSheet
           productId={d.id}
           name={d.ko}
@@ -378,9 +381,10 @@ export default function DetailScreen() {
 
 // 내 리뷰 요약 + 작성/수정/삭제. 집계(항목별 평균)는 서버가 하므로 여기선 내 점수만 보여준다.
 function MyReviewSection({
-  productId, state, onOpen, onSignIn,
+  productId, localOnly, state, onOpen, onSignIn,
 }: {
   productId: string;
+  localOnly: boolean;
   state: ReturnType<typeof useMyReview>;
   onOpen: () => void;
   onSignIn: () => void;
@@ -422,7 +426,16 @@ function MyReviewSection({
   };
 
   let content: React.ReactNode;
-  if (!signedIn) {
+  if (localOnly) {
+    content = (
+      <T style={{ fontSize: 12, lineHeight: 18, color: ink(60), marginTop: 6 }}>
+        {tr(
+          'Saved on this device only. Account sync and reviews aren’t available for this bottle.',
+          '이 바틀은 이 기기에만 저장돼요. 계정 동기화와 리뷰는 지원하지 않아요.',
+        )}
+      </T>
+    );
+  } else if (!signedIn) {
     content = (
       <>
         <T style={{ fontSize: 12, lineHeight: 18, color: ink(60), marginTop: 6 }}>
