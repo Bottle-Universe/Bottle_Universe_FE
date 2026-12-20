@@ -19,6 +19,8 @@ export type { AuthErrorCode } from './errors';
 export {
   restoreSession,
   getSession,
+  getSessionEpoch,
+  getSessionSnapshot,
   ensureFreshSession,
   getValidAccessToken,
   loadMe,
@@ -27,23 +29,48 @@ export {
   deleteAccountSession as deleteAccount,
   setForcedLogoutHandler,
 } from './session';
+export type { SessionSnapshot, DeleteAccountTarget, DeleteAccountSessionResult } from './session';
+export {
+  loadPendingDeletion,
+  clearPendingDeletion,
+  finalizeAccountCleanup,
+  runAccountDeletion,
+  handleForcedLogoutDuringPendingDeletion,
+  recoverPendingDeletion,
+} from './deletion';
+export type {
+  PendingDeletionRecord,
+  AccountCleanupResult,
+  RunAccountDeletionResult,
+  PendingDeletionRecoveryResult,
+} from './deletion';
+export { trackTempFileUri, getTrackedTempFiles, clearTrackedTempFiles, deleteTempFiles } from './tempFiles';
 
 // 소셜 로그인 전체 흐름: 브라우저에서 code 받기 → 백엔드 교환 → 세션 저장.
 // nickname 은 요청 JSON 최상위 필드(백엔드 확정) — 신규 소셜 가입에는 필수, 기존 계정이면 생략 가능.
 // 닉네임 없이 보낸 신규 가입은 422 nickname_required 로 거절되는데, 그 시점에 authorization code 는 이미
 // 소모돼(1회용, 문서 §8) 닉네임을 받은 뒤 브라우저 로그인을 처음부터 다시 해서 새 code 를 받아야 한다.
 // 그 재연동은 opts.reauth 로 호출해 계정 선택 화면을 생략한다(social.ts AuthorizeOptions).
+export interface AppleFullNameCache {
+  user: string; // Apple cred.user(sub)
+  fullName: string;
+}
+
 export interface SocialLoginOptions extends AuthorizeOptions {
-  fullName?: string; // Apple 재시도(nickname_required 이후) 시 첫 인증에서 받은 fullName 보존용
-  onAppleFullName?: (fullName: string) => void;
+  appleFullName?: AppleFullNameCache; // 현재 가입 재시도(reauth) + 동일 Apple 사용자(user/sub)일 때만 폴백
+  onAppleFullName?: (cache: AppleFullNameCache) => void;
 }
 
 export async function socialLogin(provider: SocialProvider, nickname?: string, opts: SocialLoginOptions = {}): Promise<StoredSession> {
   const trimmedNickname = nickname?.trim();
   if (provider === 'apple') {
     const res = await authorizeApple();
-    if (res.fullName) opts.onAppleFullName?.(res.fullName);
-    const fullName = res.fullName || opts.fullName?.trim();
+    if (res.fullName && res.user) opts.onAppleFullName?.({ user: res.user, fullName: res.fullName });
+    // Apple 은 최초 인증 1회에만 fullName 을 돌려준다 — 현재 가입 재시도(reauth)이면서 동일 Apple 사용자(user)일 때만 폴백한다.
+    const sameUserFallback = opts.reauth && opts.appleFullName && opts.appleFullName.user === res.user
+      ? opts.appleFullName.fullName.trim()
+      : undefined;
+    const fullName = res.fullName || sameUserFallback;
     const payload: {
       identity_token: string;
       authorization_code: string;

@@ -15,7 +15,6 @@ import * as collection from '../collection/api';
 import { serverToDogam, serverToRecord } from '../collection/records';
 import { clearAtlasListCache, refreshAtlas } from '../data/atlas';
 import { clearFavorites, loadFavorites } from '../collection/favorites';
-import { clearAiConsent } from '../legal/aiConsent';
 import * as Linking from 'expo-linking';
 import { Platform } from 'react-native';
 import { tr } from '../i18n';
@@ -136,7 +135,7 @@ interface StoreValue {
   submitSocialNickname: () => void; // 신규 소셜 계정 판정(nickname_required) 후 닉네임 입력받아 같은 provider 로 재연동
   cancelSocialNickname: () => void;
   logout: () => void;
-  deleteAccount: () => Promise<void>;
+  deleteAccount: (target?: auth.DeleteAccountTarget) => Promise<void>;
   mode: UniMode; // uniMode ?? 'space'
   dark: boolean; // mode === 'space'
 }
@@ -179,15 +178,69 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     return () => { off1(); off2(); };
   }, [set]);
 
-  // 프로필 로드 — ① 저장된 소셜 세션 복구(+토큰 검증) ② 없으면 로컬 프로필 ③ 그것도 없으면 고스트 데모.
+  // 탈퇴 완료 시 메모리·화면·스캔 상태를 초기 상태로 되돌린다.
+  const resetSignedOutAfterDelete = useCallback(() => {
+    timers.current.forEach(clearTimeout);
+    timers.current = [];
+    clearFavorites();
+    clearAtlasListCache();
+    BU.resetTasted([]);
+    bus.emit('bu-data-updated');
+    set((s) => ({
+      profile: null,
+      page: null,
+      backTo: null,
+      tab: 'universe',
+      uniMode: 'space',
+      sel: null,
+      focus: null,
+      country: null,
+      registered: [],
+      scanning: false,
+      step: 0,
+      photo: null,
+      capture: null,
+      scanResult: null,
+      scanResultOn: false,
+      introOn: true,
+      authReady: true,
+      authView: 'login',
+      authName: '',
+      authEmail: '',
+      authPassword: '',
+      authPasswordConfirm: '',
+      authError: null,
+      authErrorCode: null,
+      authNotice: null,
+      socialNicknamePrompt: null,
+      dataVersion: s.dataVersion + 1,
+    }));
+  }, [set]);
+
+  // 프로필 로드 — ① 미완료 탈퇴 복구 ② 저장된 소셜 세션 복구(+토큰 검증) ③ 없으면 로컬 프로필 ④ 그것도 없으면 고스트 데모.
   useEffect(() => {
     let alive = true;
-    // 서버가 세션을 끊으면(refresh 폐기 / 사용 불가 계정) 로컬 프로필도 비우고 사유별로 안내 (문서 §8)
+    // 서버가 세션을 끊으면(refresh 폐기 / 사용 불가 계정) 로컬 프로필도 비우고 사유별로 안내 (문서 §8).
+    // 직전에 탈퇴 요청이 네트워크 오류로 불확실했다면 단순 로그아웃 대신 로컬 전체 정리를 이어서 완료한다.
     auth.setForcedLogoutHandler((reason) => {
-      db.clearProfile();
-      set({ profile: null, authError: auth.errorMessage(reason), authErrorCode: null });
+      const uid = stRef.current.profile?.sub;
+      void auth.handleForcedLogoutDuringPendingDeletion(uid).then((cleaned) => {
+        if (!alive) return;
+        if (cleaned) {
+          resetSignedOutAfterDelete();
+          return;
+        }
+        db.clearProfile();
+        set({ profile: null, authError: auth.errorMessage(reason), authErrorCode: null });
+      });
     });
     (async () => {
+      const recovery = await auth.recoverPendingDeletion().catch(() => ({ status: 'none' as const }));
+      if (!alive) return;
+      if (recovery.status === 'cleaned') {
+        resetSignedOutAfterDelete();
+        return;
+      }
       const stored = await db.getProfile().catch(() => null);
       try {
         const session = await auth.restoreSession();
@@ -220,7 +273,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       set({ profile: fallback, authReady: true, ...(!fallback.ghost ? { introOn: false } : null) });
     })().catch(() => { /* 위에서 모두 처리 — 예외가 나도 인트로가 멈추지 않게 */ }).finally(() => { if (alive) set({ authReady: true }); });
     return () => { alive = false; auth.setForcedLogoutHandler(null); };
-  }, [set]);
+  }, [resetSignedOutAfterDelete, set]);
 
   // 계정별 시음 기록 로드 — 계정이 바뀌면 그 계정의 기록으로 교체(첫 접속=빈 기록→별자리·지구본 텅 빔)
   const acct = accountId(st.profile);
@@ -523,18 +576,23 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   // 로그인 화면 "Continue with ~" 는 닉네임 없이 보내고, 백엔드가 nickname_required 로 거절하면(=신규 계정)
   // socialNicknamePrompt 를 띄워 닉네임을 받은 뒤 새 code 로 재요청한다(문서 §8).
   // nickname_already_taken / invalid_nickname 은 authError 로 표시돼, 가입 화면이든 닉네임 화면이든 그 자리에서 고쳐 재시도.
-  // Apple 최초 로그인에서만 반환되는 fullName 과, 1회 소셜 로그인에서 받은 단기 signup_token 보존
-  const pendingAppleName = useRef<string | undefined>(undefined);
+  // Apple 최초 로그인에서만 반환되는 fullName(동일 Apple user/sub + 현재 가입 재시도에만 한정)과 단기 signup_token 보존
+  const pendingAppleName = useRef<auth.AppleFullNameCache | undefined>(undefined);
   const pendingSignupToken = useRef<string | null>(null);
 
   const socialLogin = useCallback(async (provider: SocialProvider, nickname?: string, opts: { reauth?: boolean } = {}) => {
     if (stRef.current.authBusy) return;
+    // 새 로그인 시도가 시작되면 이전 시도의 Apple fullName/signup_token 캐시를 비운다(reauth 재시도만 유지).
+    if (!opts.reauth) {
+      pendingAppleName.current = undefined;
+      pendingSignupToken.current = null;
+    }
     set({ authBusy: provider, authError: null, authErrorCode: null });
     try {
       const session = await auth.socialLogin(provider, nickname, {
         ...opts,
-        fullName: provider === 'apple' ? pendingAppleName.current : undefined,
-        onAppleFullName: provider === 'apple' ? (n) => { pendingAppleName.current = n; } : undefined,
+        appleFullName: provider === 'apple' && opts.reauth ? pendingAppleName.current : undefined,
+        onAppleFullName: provider === 'apple' ? (cache) => { pendingAppleName.current = cache; } : undefined,
       });
       pendingAppleName.current = undefined;
       pendingSignupToken.current = null;
@@ -555,6 +613,9 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
         set({ authBusy: null, authError: null, authErrorCode: null, socialNicknamePrompt: provider });
         return;
       }
+      // 닉네임 입력 화면의 재시도 가능 오류 외에는 Apple fullName 캐시를 즉시 폐기한다.
+      const keepRetryCache = opts.reauth && (code === 'nickname_already_taken' || code === 'invalid_nickname');
+      if (!keepRetryCache) pendingAppleName.current = undefined;
       // 사용자가 취소한 경우엔 오류 문구를 띄우지 않는다. socialNicknamePrompt 는 건드리지 않아 —
       // 닉네임 화면에서 재시도하다 실패해도 그 화면에 남아 에러만 보이고 다시 시도할 수 있다.
       const cancelled = code === 'cancelled';
@@ -622,41 +683,25 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     });
   }, [set]);
 
-  // 회원 탈퇴 (App Store 5.1.1(v)) — DELETE /v1/auth/me 성공 시 로컬 토큰·컬렉션·캐시를 모두 지우고 인트로로 이동.
-  const deleteAccount = useCallback(async () => {
-    const prof = stRef.current.profile;
-    await auth.deleteAccount();
-    pendingAppleName.current = undefined;
-    pendingSignupToken.current = null;
-    await db.clearAccountData(accountId(prof));
-    await clearAiConsent();
-    clearFavorites();
-    clearAtlasListCache();
-    BU.resetTasted([]);
-    bus.emit('bu-data-updated');
-    set((s) => ({
-      profile: null,
-      page: null,
-      backTo: null,
-      tab: 'universe',
-      uniMode: 'space',
-      sel: null,
-      focus: null,
-      country: null,
-      registered: [],
-      introOn: true,
-      authView: 'login',
-      authName: '',
-      authEmail: '',
-      authPassword: '',
-      authPasswordConfirm: '',
-      authError: null,
-      authErrorCode: null,
-      authNotice: null,
-      socialNicknamePrompt: null,
-      dataVersion: s.dataVersion + 1,
-    }));
-  }, [set]);
+  // 회원 탈퇴 (App Store 5.1.1(v)) — 확인한 계정(userId + epoch)을 끝까지 바인딩하고,
+  // 204 유실·저장소 실패 시에도 다음 실행에서 이어서 정리되도록 pending 상태를 관리한다.
+  const deleteAccount = useCallback(async (target?: auth.DeleteAccountTarget) => {
+    const cur = stRef.current;
+    const snap = auth.getSessionSnapshot();
+    const expected: auth.DeleteAccountTarget = {
+      userId: target?.userId ?? snap?.userId ?? cur.profile?.sub,
+      epoch: target?.epoch ?? snap?.epoch,
+    };
+    const extraFileUris = [cur.photo, cur.capture].filter((u): u is string => typeof u === 'string' && u.length > 0);
+    const targetAcctId = expected.userId || accountId(cur.profile);
+    const res = await auth.runAccountDeletion(expected, { accountId: targetAcctId, extraFileUris });
+    // 응답 대기 중 다른 계정으로 전환되지 않은 경우에만 현재 화면/세션 상태를 초기화한다.
+    if (res.clearedActiveSession) {
+      pendingAppleName.current = undefined;
+      pendingSignupToken.current = null;
+      resetSignedOutAfterDelete();
+    }
+  }, [resetSignedOutAfterDelete]);
 
   // 이메일 인증 링크 수신 — 콜드스타트(메일 앱에서 탭해 앱이 새로 뜸)와 포그라운드(이미 실행 중) 둘 다 처리.
   // 백엔드 v0.2 §5.1 링크 형태:

@@ -95,11 +95,11 @@ export default function SettingsScreen() {
       { text: tr('Log out', '로그아웃'), style: 'destructive', onPress: logout },
     ]);
   };
-  const runDelete = async () => {
+  const runDelete = async (target: auth.DeleteAccountTarget) => {
     if (deleting) return;
     setDeleting(true);
     try {
-      await deleteAccount();
+      await deleteAccount(target);
     } catch (e) {
       const msg = auth.errorMessage(e);
       if (Platform.OS === 'web') window.alert(msg);
@@ -110,18 +110,23 @@ export default function SettingsScreen() {
   };
   const confirmDelete = () => {
     if (deleting) return;
+    const snap = auth.getSessionSnapshot();
+    const target: auth.DeleteAccountTarget = {
+      userId: snap?.userId ?? prof?.sub,
+      epoch: snap?.epoch,
+    };
     const title = tr('Delete account?', '회원 탈퇴할까요?');
     const body = tr(
       'This permanently deletes your account, tasting records, reviews, and scan history. This action cannot be undone.',
       '계정과 시음 기록, 리뷰, 스캔 기록이 모두 영구 삭제되며 되돌릴 수 없어요.',
     );
     if (Platform.OS === 'web') {
-      if (window.confirm(`${title}\n\n${body}`)) void runDelete();
+      if (window.confirm(`${title}\n\n${body}`)) void runDelete(target);
       return;
     }
     Alert.alert(title, body, [
       { text: tr('Cancel', '취소'), style: 'cancel' },
-      { text: tr('Delete account', '회원 탈퇴'), style: 'destructive', onPress: () => { void runDelete(); } },
+      { text: tr('Delete account', '회원 탈퇴'), style: 'destructive', onPress: () => { void runDelete(target); } },
     ]);
   };
   // 서버 계정(sub)이면 로그인 수단, 아니면 이 기기에만 있는 로컬 계정

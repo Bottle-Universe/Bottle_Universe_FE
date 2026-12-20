@@ -48,3 +48,8 @@ export async function clearStoredSession(): Promise<void> {
     /* noop */
   }
 }
+
+// 탈퇴 정리용 엄격 삭제 — SecureStore/AsyncStorage 삭제 실패를 호출자에게 전파해 다음 실행에서 재시도하게 한다.
+export async function clearStoredSessionStrict(): Promise<void> {
+  await rawDelete();
+}

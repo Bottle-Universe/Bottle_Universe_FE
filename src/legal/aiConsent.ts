@@ -36,10 +36,14 @@ export async function setAiConsent(status: 'granted' | 'denied'): Promise<AiCons
   return current;
 }
 
-export async function clearAiConsent(): Promise<void> {
+export async function clearAiConsent(opts?: { strict?: boolean }): Promise<void> {
   current = 'unset';
   loaded = true;
   emit();
+  if (opts?.strict) {
+    await storage.removeItem(KEY);
+    return;
+  }
   try { await storage.removeItem(KEY); } catch { /* noop */ }
 }
 

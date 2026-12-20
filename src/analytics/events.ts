@@ -44,9 +44,18 @@ export function track(t: EventType, props?: Record<string, unknown>): void {
 }
 
 export async function readEvents(): Promise<AnalyticsEvent[]> { await ensure(); return buf.slice(); }
-export async function clearEvents(): Promise<void> {
-  buf = []; loaded = true;
-  try { await storage.setItem(KEY, '[]'); } catch { /* noop */ }
+export async function clearEvents(opts?: { strict?: boolean }): Promise<void> {
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  buf = [];
+  loaded = true;
+  if (opts?.strict) {
+    await storage.removeItem(KEY);
+    return;
+  }
+  try { await storage.removeItem(KEY); } catch { /* noop */ }
 }
 
 // 데모용 샘플 이벤트 생성 — 콘솔에 보여줄 데이터가 없을 때 현실적인 퍼널/믹스를 시딩.

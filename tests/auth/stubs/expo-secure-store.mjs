@@ -1,7 +1,8 @@
-// 메모리 SecureStore — 호출 이력(calls)과 옵션(keychainService)을 기록해 검사할 수 있게 한다.
+// 메모리 SecureStore — 호출 이력(calls)과 옵션(keychainService), 삭제 실패 시뮬레이션을 지원한다.
 export const store = new Map();
 export const calls = [];
-export const __reset = () => { store.clear(); calls.length = 0; };
+export const control = { failDelete: false };
+export const __reset = () => { store.clear(); calls.length = 0; control.failDelete = false; };
 
 export async function getItemAsync(key, options) {
   calls.push({ op: 'get', key, options });
@@ -13,5 +14,6 @@ export async function setItemAsync(key, value, options) {
 }
 export async function deleteItemAsync(key, options) {
   calls.push({ op: 'delete', key, options });
+  if (control.failDelete) throw new Error('securestore delete failed');
   store.delete(key);
 }

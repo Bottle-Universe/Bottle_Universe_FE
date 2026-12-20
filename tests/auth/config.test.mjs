@@ -108,3 +108,40 @@ test('Kakao scope 는 쉼표 구분으로 extraParams.scope 에 — 공백·쉼�
   const g = (await load({ EXPO_PUBLIC_GOOGLE_SCOPES: 'openid,email profile' })).providerConfig('google');
   assert.deepEqual(g.scopes, ['openid', 'email', 'profile']);
 });
+
+test('[Important 5] 운영 네이티브 빌드(__DEV__=false)에서는 커스텀 스킴 폴백·호스트 불일치·PKCE 해제를 차단한다', async () => {
+  globalThis.__DEV__ = false;
+  try {
+    // 1) AUTH_LINK_HOST 미설정 → 커스텀 스킴으로 내려가지 않고 미설정 판정
+    const noHost = await load({ EXPO_PUBLIC_GOOGLE_CLIENT_ID: 'g' }, 'ios');
+    assert.equal(noHost.providerConfig('google').redirectUri, '');
+    assert.equal(noHost.isProviderConfigured('google'), false);
+
+    // 2) redirect 호스트가 AUTH_LINK_HOST 와 다르면 차단
+    const mismatch = await load({
+      EXPO_PUBLIC_AUTH_LINK_HOST: 'auth.bottleuniverse.app',
+      EXPO_PUBLIC_GOOGLE_CLIENT_ID: 'g',
+      EXPO_PUBLIC_GOOGLE_REDIRECT_URI: 'https://wrong.example.com/oauth/google/callback',
+    }, 'ios');
+    assert.equal(mismatch.isProviderConfigured('google'), false);
+
+    // 3) 커스텀 스킴 명시 redirect 차단
+    const customScheme = await load({
+      EXPO_PUBLIC_AUTH_LINK_HOST: 'auth.bottleuniverse.app',
+      EXPO_PUBLIC_KAKAO_CLIENT_ID: 'k',
+      EXPO_PUBLIC_KAKAO_REDIRECT_URI: 'bottleuniverse://oauth/kakao/callback',
+    }, 'android');
+    assert.equal(customScheme.isProviderConfigured('kakao'), false);
+
+    // 4) USE_PKCE=false 여도 운영 빌드에서는 PKCE 를 강제 유지
+    const pkceForced = await load({
+      EXPO_PUBLIC_AUTH_LINK_HOST: 'auth.bottleuniverse.app',
+      EXPO_PUBLIC_GOOGLE_CLIENT_ID: 'g',
+      EXPO_PUBLIC_GOOGLE_USE_PKCE: 'false',
+    }, 'ios');
+    assert.equal(pkceForced.providerConfig('google').usePKCE, true);
+    assert.equal(pkceForced.isProviderConfigured('google'), true);
+  } finally {
+    delete globalThis.__DEV__;
+  }
+});

@@ -5,7 +5,7 @@ import { isInsecureAuthApi } from './config';
 import { AuthError } from './errors';
 import type { AuthErrorCode } from './errors';
 import type { AuthUser, LoginResponse, StoredSession } from './types';
-import { loadStoredSession, saveStoredSession, clearStoredSession } from './storage';
+import { loadStoredSession, saveStoredSession, clearStoredSession, clearStoredSessionStrict } from './storage';
 
 const SKEW_MS = 30_000; // 만료 30초 전이면 미리 갱신
 
@@ -40,8 +40,21 @@ const toStored = (r: LoginResponse): StoredSession => ({
   user: r.user,
 });
 
+export interface SessionSnapshot {
+  userId: string;
+  epoch: number;
+}
+
 export function getSession(): StoredSession | null {
   return current;
+}
+
+export function getSessionEpoch(): number {
+  return epoch;
+}
+
+export function getSessionSnapshot(): SessionSnapshot | null {
+  return current ? { userId: current.user.id, epoch } : null;
 }
 
 export async function setSession(r: LoginResponse): Promise<StoredSession> {
@@ -59,17 +72,22 @@ export async function restoreSession(): Promise<StoredSession | null> {
   return current;
 }
 
-export async function clearSession(): Promise<void> {
+export async function clearSession(opts?: { strict?: boolean; expectedEpoch?: number; expectedUserId?: string }): Promise<boolean> {
+  if (opts?.expectedEpoch !== undefined && epoch !== opts.expectedEpoch) return false;
+  if (opts?.expectedUserId !== undefined && current?.user.id !== opts.expectedUserId) return false;
   epoch += 1;
   current = null;
   refreshInFlight = null;
-  await clearStoredSession();
+  if (opts?.strict) await clearStoredSessionStrict();
+  else await clearStoredSession();
+  return true;
 }
 
 // refresh 회전 — 동시 호출은 하나의 요청으로 합류(single-flight).
 function doRefresh(): Promise<StoredSession> {
   if (refreshInFlight) return refreshInFlight;
   const startEpoch = epoch;
+  const startUserId = current?.user.id;
   const token = current?.refreshToken;
 
   const flight: Promise<StoredSession> = (async () => {
@@ -85,8 +103,10 @@ function doRefresh(): Promise<StoredSession> {
       throw err;
     }
 
-    // 성공 응답이 왔어도 그 사이 세션이 바뀌었다면 버린다(로그아웃한 세션을 되살리거나, 다른 계정의 세션을 덮어쓰면 안 된다).
-    if (epoch !== startEpoch) throw new AuthError('invalid_refresh_token', 'session changed during refresh');
+    // 성공 응답이 왔어도 그 사이 세션이 바뀌었거나 다른 사용자 응답이면 버린다.
+    if (epoch !== startEpoch || (startUserId && r.user.id !== startUserId)) {
+      throw new AuthError('invalid_refresh_token', 'session changed during refresh');
+    }
 
     const next = toStored(r);
     current = next;
@@ -182,22 +202,82 @@ export async function logoutSession(): Promise<void> {
   }
 }
 
-// App Store 5.1.1(v) — 계정 삭제. 서버 DELETE /v1/auth/me 성공 시에만 로컬 토큰을 지운다.
-// 401 invalid_access_token 이면 1회 갱신 후 재시도, 403 user_unavailable 이면 세션을 정리한다.
-export async function deleteAccountSession(): Promise<void> {
-  const s = await ensureFreshSession();
-  const startEpoch = epoch;
+export interface DeleteAccountTarget {
+  userId?: string;
+  epoch?: number;
+}
+
+export interface DeleteAccountSessionResult {
+  deletedUserId: string;
+  targetEpoch: number;
+  clearedActiveSession: boolean;
+}
+
+// App Store 5.1.1(v) — 계정 삭제.
+// 확인 당시의 userId + session epoch 를 요청·갱신·재시도·세션 삭제 전 구간에 바인딩해,
+// 대기 중 로그아웃/다른 계정 전환이 발생하면 즉시 중단하고 새 세션을 절대 건드리지 않는다.
+export async function deleteAccountSession(
+  expected?: DeleteAccountTarget,
+  opts?: { skipLocalClear?: boolean },
+): Promise<DeleteAccountSessionResult> {
+  const snap = getSessionSnapshot();
+  if (!snap) throw new AuthError('missing_access_token', 'no session');
+  const targetUserId = expected?.userId ?? snap.userId;
+  const targetEpoch = expected?.epoch ?? snap.epoch;
+
+  const assertSameTarget = () => {
+    if (!current || current.user.id !== targetUserId || epoch !== targetEpoch) {
+      throw new AuthError('session_changed', 'session changed during account deletion');
+    }
+  };
+
+  assertSameTarget();
+  let s: StoredSession;
+  try {
+    s = await ensureFreshSession();
+  } catch (e) {
+    if (!current || current.user.id !== targetUserId || epoch !== targetEpoch) {
+      // ensureFreshSession 내부에서 refresh 실패로 세션이 끊겼다면 원래 인증 오류(invalid_refresh_token 등)를 유지한다.
+      if (e instanceof AuthError && ENDS_SESSION.includes(e.code)) throw e;
+      throw new AuthError('session_changed', 'session changed during account deletion');
+    }
+    throw e;
+  }
+  assertSameTarget();
+
   try {
     try {
       await authApi.deleteMe(s.accessToken);
     } catch (e) {
       if (!(e instanceof AuthError && e.code === 'invalid_access_token')) throw e;
-      const r = await doRefresh();
+      assertSameTarget();
+      let r: StoredSession;
+      try {
+        r = await doRefresh();
+      } catch (re) {
+        if (re instanceof AuthError && ENDS_SESSION.includes(re.code)) throw re;
+        if (!current || current.user.id !== targetUserId || epoch !== targetEpoch) {
+          throw new AuthError('session_changed', 'session changed during account deletion refresh');
+        }
+        throw re;
+      }
+      assertSameTarget();
       await authApi.deleteMe(r.accessToken);
     }
   } catch (e) {
-    if (e instanceof AuthError) await endSessionIfCurrent(e, startEpoch);
+    if (e instanceof AuthError && e.code !== 'session_changed') {
+      await endSessionIfCurrent(e, targetEpoch);
+    }
     throw e;
   }
-  await clearSession();
+
+  let clearedActiveSession = false;
+  if (!opts?.skipLocalClear) {
+    clearedActiveSession = await clearSession({
+      strict: true,
+      expectedEpoch: targetEpoch,
+      expectedUserId: targetUserId,
+    });
+  }
+  return { deletedUserId: targetUserId, targetEpoch, clearedActiveSession };
 }

@@ -11,6 +11,7 @@ import { C, ink, paper, radius, shadow } from '../theme/tokens';
 import { Overline, T } from '../components/ui';
 import { CheckIcon } from '../components/Icons';
 import { useBU } from '../state/store';
+import { trackTempFileUri } from '../auth';
 import { AiConsentModal } from '../components/AiConsentModal';
 import { setAiConsent, useAiConsent } from '../legal/aiConsent';
 import { tr } from '../i18n';
@@ -209,12 +210,21 @@ export default function ScannerScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // 탈퇴 등으로 st.photo 가 비워지면 메모리의 base64 캐시도 즉시 폐기
+  useEffect(() => {
+    if (!st.photo) photoB64.current = null;
+  }, [st.photo]);
+
   // 사진 선택 — SDK 58: mediaTypes 배열형. base64도 받아 인식에 사용.
   const runPickPhoto = async () => {
     try {
       const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7, base64: true });
       const a = !res.canceled && res.assets ? res.assets[0] : null;
-      if (a) { photoB64.current = a.base64 ?? null; set({ photo: a.uri }); }
+      if (a) {
+        trackTempFileUri(a.uri);
+        photoB64.current = a.base64 ?? null;
+        set({ photo: a.uri });
+      }
     } catch {
       /* noop */
     }
@@ -238,6 +248,7 @@ export default function ScannerScreen() {
       try {
         const p = await camRef.current?.takePictureAsync({ quality: 0.7, base64: true });
         cap = p?.uri ?? null;
+        if (cap) trackTempFileUri(cap);
         b64 = p?.base64 ?? null;
       } catch {
         cap = null;

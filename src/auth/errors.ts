@@ -31,6 +31,7 @@ export type AuthErrorCode =
   // ── 프론트 전용 ──
   | 'network_error'
   | 'cancelled' // 사용자가 브라우저에서 로그인 취소
+  | 'session_changed' // 요청 중 계정이 로그아웃되거나 다른 계정으로 전환됨
   | 'state_mismatch' // CSRF state 불일치 (프론트 검증 실패)
   | 'config_missing' // client id 미설정, 운영 빌드에서 http API 주소
   | 'unknown';
@@ -190,6 +191,8 @@ export function authErrorMessage(e: AuthError): string {
       return tr('We couldn’t send the verification email. Please tap Resend verification email in a moment.', '인증 메일을 보내지 못했습니다. 잠시 후 인증 메일 재발송을 눌러 주세요.');
     case 'provider_revoke_failed':
       return tr('Couldn’t disconnect your linked Apple account right now. Please try again shortly.', '연동된 Apple 계정 해제 중 일시적인 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.');
+    case 'session_changed':
+      return tr('Your account session changed, so the request was cancelled.', '계정 세션이 변경되어 요청이 중단되었어요.');
     case 'nickname_required':
       // 정상 흐름(첫 시도)에서는 이 메시지가 안 뜬다(SocialNicknameScreen 이 조용히 뜸) —
       // 닉네임을 이미 보냈는데도 이 코드가 다시 나온 예외적인 경우에만 노출된다.

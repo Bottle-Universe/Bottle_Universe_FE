@@ -3,10 +3,13 @@
 // Google: 흰 바탕 + 컬러 G 로고 / 카카오: #FEE500 바탕 + 검은 말풍선, 글자는 85% 검정.
 // 바탕만 살짝 비쳐 영상 배경과 어울리게 하고, 로고와 글자는 불투명하게 둔다.
 import React from 'react';
-import { ActivityIndicator, Platform, Pressable, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { T } from './ui';
 import { tr } from '../i18n';
+import { SOCIAL_BUTTON_METRICS } from './socialButtonMetrics';
+
+export { SOCIAL_BUTTON_METRICS };
 
 export type SocialKind = 'apple' | 'google' | 'kakao';
 
@@ -55,16 +58,22 @@ export function SocialButton({ kind, label, onPress, disabled, busy }: {
       accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!disabled, busy: !!busy }}
       disabled={disabled} onPress={disabled ? undefined : onPress}
       style={({ pressed }) => [
-        { minHeight: 54, borderRadius: 28, backgroundColor: bg, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 20 },
+        {
+          height: SOCIAL_BUTTON_METRICS.height,
+          borderRadius: SOCIAL_BUTTON_METRICS.borderRadius,
+          backgroundColor: bg,
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: SOCIAL_BUTTON_METRICS.gap,
+          paddingHorizontal: 20,
+        },
         disabled && !busy && { opacity: 0.5 },
         pressed && !disabled && { transform: [{ scale: 0.97 }] },
       ]}
     >
-      {/* 로고는 왼쪽 고정, 글자는 버튼 가운데 */}
-      <View style={{ position: 'absolute', left: 22 }}>
-        {busy ? <ActivityIndicator size="small" color={fg} /> : <Logo size={20} />}
-      </View>
-      <T sb style={{ fontSize: 16, color: fg }}>{label}</T>
+      {busy ? <ActivityIndicator size="small" color={fg} /> : <Logo size={SOCIAL_BUTTON_METRICS.logoSize} />}
+      <T sb numberOfLines={1} style={{ fontSize: SOCIAL_BUTTON_METRICS.fontSize, lineHeight: 22, color: fg }}>{label}</T>
     </Pressable>
   );
 }

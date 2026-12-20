@@ -11,6 +11,7 @@ const STUBS = {
   'expo-secure-store': './stubs/expo-secure-store.mjs',
   'expo-apple-authentication': './stubs/expo-apple-authentication.mjs',
   'expo-crypto': './stubs/expo-crypto.mjs',
+  'expo-file-system': './stubs/expo-file-system.mjs',
   '@react-native-async-storage/async-storage': './stubs/async-storage.mjs',
 };
 

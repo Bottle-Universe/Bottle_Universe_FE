@@ -31,7 +31,7 @@ export interface AuthorizeOptions {
 
 export async function authorize(provider: Provider, opts: AuthorizeOptions = {}): Promise<AuthCodeResult> {
   if (!isProviderConfigured(provider)) {
-    throw new AuthError('config_missing', `${provider} client id (EXPO_PUBLIC_${provider.toUpperCase()}_CLIENT_ID) 미설정`);
+    throw new AuthError('config_missing', `${provider} OAuth 설정 누락 또는 운영 HTTPS redirect 불일치`);
   }
 
   const base = providerConfig(provider);

@@ -7,6 +7,7 @@ import * as Crypto from 'expo-crypto';
 import { AuthError } from './errors';
 
 export interface AppleAuthResult {
+  user: string; // Apple 사용자 고유 식별자(sub) — 재시도 fullName 폴백을 동일 사용자에 한정하는 데 사용
   identityToken: string;
   authorizationCode: string;
   nonce: string; // unhashed 원문 — 백엔드가 SHA-256 hex 로 해시해 ID Token 의 nonce 클레임과 대조
@@ -33,7 +34,8 @@ export async function authorizeApple(): Promise<AppleAuthResult> {
     throw new AuthError('config_missing', 'Sign in with Apple is only available on iOS');
   }
 
-  const rawNonce = bytesToHex(Crypto.getRandomBytes(32));
+  // 동기 getRandomBytes 는 일부 디버거 환경에서 Math.random 으로 폴백하므로 항상 네이티브 CSPRNG 를 쓰는 비동기 API 를 사용한다.
+  const rawNonce = bytesToHex(await Crypto.getRandomBytesAsync(32));
   const hashedNonce = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, rawNonce);
 
   let cred: AppleAuthentication.AppleAuthenticationCredential;
@@ -58,6 +60,7 @@ export async function authorizeApple(): Promise<AppleAuthResult> {
   }
 
   return {
+    user: cred.user,
     identityToken: cred.identityToken,
     authorizationCode: cred.authorizationCode,
     nonce: rawNonce,

@@ -63,6 +63,14 @@
           "resizeMode": "contain",
           "backgroundColor": "#101322"
         }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "deploymentTarget": "17.4"
+          }
+        }
       ]
     ],
     "backgroundColor": "#101322",
