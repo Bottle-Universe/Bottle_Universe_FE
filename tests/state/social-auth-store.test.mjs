@@ -65,6 +65,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const { createRoot } = await import('react-dom/client');
 const { BUProvider, useBU } = await import('../../src/state/store.tsx');
 const { isSignedIn } = await import('../../src/state/authNav.ts');
+const { backStep } = await import('../../src/state/useHardwareBack.ts');
 const { clearSession, getSession } = await import('../../src/auth/session.ts');
 const { openSupportPage, SUPPORT_URL } = await import('../../src/legal/privacy.ts');
 const { setLang } = await import('../../src/i18n/index.ts');
@@ -312,4 +313,65 @@ test('BUProvider: iOS Universal Link Google/Kakao 409 및 Android Apple 전용 4
   Platform.OS = 'web';
   await openSupportPage();
   assert.deepEqual(openedLinkingUrls, [SUPPORT_URL]);
+});
+
+test('BUProvider: 로그인 경로 503(auth_temporarily_unavailable·과도기 provider_revoke_failed·미등록 5xx)은 탈퇴 문구 대신 일반 일시 오류를 표시', async () => {
+  const get = await mountStore();
+
+  // 1) Apple socialLogin 503 auth_temporarily_unavailable
+  mockFetch(async () => reply(503, { error: { code: 'auth_temporarily_unavailable', message: 'lock timeout' } }));
+  await act(async () => { await get().socialLogin('apple'); });
+  assert.equal(get().st.authErrorCode, 'auth_temporarily_unavailable');
+  assert.equal(get().st.authError, '로그인 처리가 일시적으로 지연되고 있어요. 잠시 후 다시 시도해 주세요.');
+  assert.equal(get().st.authErrorSupport, false);
+  assert.equal(getSession(), null);
+
+  // 2) 과도기 호환: Apple socialLogin 503 provider_revoke_failed → 탈퇴 문구가 아니라 일시 오류 문구
+  mockFetch(async () => reply(503, { error: { code: 'provider_revoke_failed', message: 'lock timeout' } }));
+  await act(async () => { await get().socialLogin('apple'); });
+  assert.equal(get().st.authError, '로그인 처리가 일시적으로 지연되고 있어요. 잠시 후 다시 시도해 주세요.');
+  assert.ok(!get().st.authError.includes('해제'));
+  assert.ok(!get().st.authError.includes('보존'));
+  assert.equal(get().st.authErrorSupport, false);
+
+  // 3) submitSocialNickname(/v1/auth/oauth/complete) 503 provider_revoke_failed 및 미등록 503 코드
+  mockFetch(async (req) => {
+    if (req.path === '/v1/auth/oauth/kakao') {
+      return reply(422, { error: { code: 'nickname_required', signup_token: 'STOK-503' } });
+    }
+    return reply(503, { error: { code: 'provider_revoke_failed', message: 'lock timeout' } });
+  });
+  await act(async () => { await get().socialLogin('kakao'); });
+  await act(async () => { get().set({ authName: 'TempNick' }); });
+  await act(async () => { await get().submitSocialNickname(); });
+  assert.equal(get().st.socialNicknamePrompt, 'kakao', '일시 503 은 닉네임 화면에서 재시도 가능');
+  assert.equal(get().st.authError, '로그인 처리가 일시적으로 지연되고 있어요. 잠시 후 다시 시도해 주세요.');
+
+  // 미등록 503 코드도 unknown 대신 서버 일시 오류 문구
+  mockFetch(async () => reply(503, { error: { code: 'some_new_backend_503', message: 'raw' } }));
+  await act(async () => { await get().submitSocialNickname(); });
+  assert.equal(get().st.authErrorCode, 'internal_server_error');
+  assert.equal(get().st.authError, '서버에 일시적인 문제가 있습니다. 잠시 후 다시 시도해 주세요.');
+
+  // 4) Android 뒤로가기(backStep + cancelSocialNickname)로 닉네임 화면을 닫으면 오류·입력값·pendingSignupToken 모두 정리
+  await act(async () => { get().set({ page: 'auth', authErrorSupport: true }); });
+  await act(async () => {
+    const handled = backStep(get().st, get().set, () => {}, get().cancelSocialNickname);
+    assert.equal(handled, true);
+  });
+  assert.equal(get().st.socialNicknamePrompt, null);
+  assert.equal(get().st.authName, '');
+  assert.equal(get().st.authError, null);
+  assert.equal(get().st.authErrorCode, null);
+  assert.equal(get().st.authErrorSupport, false);
+
+  // pendingSignupToken 도 비워져 /complete 가 재호출되지 않음을 확인
+  const callsAfterBack = mockFetch(async (req) => {
+    if (req.path === '/v1/auth/oauth/complete') throw new Error('stale signup_token must be cleared on Android back');
+    return reply(200, loginBody());
+  });
+  await act(async () => { get().set({ socialNicknamePrompt: 'kakao', authName: 'FreshAfterBack' }); });
+  await act(async () => { await get().submitSocialNickname(); });
+  assert.equal(callsAfterBack.filter((c) => c.path === '/v1/auth/oauth/complete').length, 0);
+  assert.equal(callsAfterBack.filter((c) => c.path === '/v1/auth/oauth/kakao').length, 1);
 });

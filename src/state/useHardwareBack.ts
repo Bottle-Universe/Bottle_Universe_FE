@@ -15,13 +15,22 @@ type Setter = (patch: Partial<BUState> | ((s: BUState) => Partial<BUState>)) => 
 const EXIT_WINDOW_MS = 2000;
 
 // 한 단계 뒤로 — 처리했으면 true. 순수 함수라 테스트하기 쉽게 상태와 동작만 받는다.
-export function backStep(s: BUState, set: Setter, emitCountryClear: () => void): boolean {
+export function backStep(
+  s: BUState,
+  set: Setter,
+  emitCountryClear: () => void,
+  onCancelSocialNickname?: () => void,
+): boolean {
   if (s.accountDeleting) return true;
   if (s.emailVerify) { set({ emailVerify: null }); return true; }
   if (s.scanResultOn) { set({ scanResultOn: false }); return true; }
   if (s.page === 'auth') {
     // 로그인 화면 안쪽부터: 닉네임 입력 → 가입 화면 → 로그인 화면 닫기(열기 전 화면으로)
-    if (s.socialNicknamePrompt) { set({ socialNicknamePrompt: null }); return true; }
+    if (s.socialNicknamePrompt) {
+      if (onCancelSocialNickname) onCancelSocialNickname();
+      else set({ socialNicknamePrompt: null, authName: '', authError: null, authErrorCode: null, authErrorSupport: false });
+      return true;
+    }
     if (s.authView === 'signup') { set({ authView: 'login', authError: null, authErrorCode: null, authErrorSupport: false }); return true; }
     set(closeAuthPatch(s)); return true;
   }
@@ -40,15 +49,17 @@ export function backStep(s: BUState, set: Setter, emitCountryClear: () => void):
   return false;
 }
 
-export function useHardwareBack(st: BUState, set: Setter): void {
+export function useHardwareBack(st: BUState, set: Setter, cancelSocialNickname?: () => void): void {
   const stRef = useRef(st);
   stRef.current = st;
+  const cancelRef = useRef(cancelSocialNickname);
+  cancelRef.current = cancelSocialNickname;
   const lastExitTry = useRef(0);
 
   useEffect(() => {
     if (Platform.OS !== 'android') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (backStep(stRef.current, set, () => bus.emit('bu-country-clear'))) return true;
+      if (backStep(stRef.current, set, () => bus.emit('bu-country-clear'), cancelRef.current)) return true;
       const now = Date.now();
       if (now - lastExitTry.current < EXIT_WINDOW_MS) return false; // 두 번째 — 기본 동작(종료)
       lastExitTry.current = now;

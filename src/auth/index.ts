@@ -8,7 +8,7 @@ import type { AuthorizeOptions } from './social';
 import { authorizeApple } from './apple';
 import { setSession } from './session';
 import { AuthError, authErrorMessage, authErrorNeedsSupport } from './errors';
-import type { AvailableAuthMethodsOptions } from './errors';
+import type { AuthErrorMessageOptions, AvailableAuthMethodsOptions } from './errors';
 import { tr } from '../i18n';
 
 export type { Provider } from './config';
@@ -16,7 +16,7 @@ export type SocialProvider = Provider | 'apple';
 export { isProviderConfigured } from './config';
 export type { AuthUser, LoginResponse, StoredSession } from './types';
 export { AuthError, availableAuthProviders, usableExistingProviders, authErrorNeedsSupport } from './errors';
-export type { AuthErrorCode, ExistingAuthProvider, AvailableAuthMethodsOptions } from './errors';
+export type { AuthErrorCode, ExistingAuthProvider, AvailableAuthMethodsOptions, AuthErrorMessageOptions } from './errors';
 export { runAuthExclusive } from './mutex';
 export {
   restoreSession,
@@ -154,7 +154,7 @@ export function toProfile(u: AuthUser, prev?: Profile | null): Profile {
   };
 }
 
-export const errorMessage = (e: unknown, opts?: AvailableAuthMethodsOptions): string =>
+export const errorMessage = (e: unknown, opts?: AuthErrorMessageOptions): string =>
   e instanceof AuthError ? authErrorMessage(e, opts) : tr('Something went wrong while signing in.', '로그인 중 오류가 발생했습니다.');
 
 export const errorNeedsSupport = (e: unknown, opts?: AvailableAuthMethodsOptions): boolean =>

@@ -29,6 +29,7 @@ export type AuthErrorCode =
   | 'not_found' // 404
   | 'method_not_allowed' // 405
   | 'internal_server_error' // 500 — 무한 재시도 금지
+  | 'auth_temporarily_unavailable' // 503 — 로그인 사전 검사 잠금 초과 등 일시 지연 → 잠시 후 재시도
   | 'email_delivery_failed' // 503 — 가입 계정은 이미 생겼을 수 있음 → 가입 반복 대신 재발송
   | 'provider_revoke_failed' // 503 — 연결된 로그인 서비스 해제 일시 실패(로컬 삭제 중단 → 재시도 안내, 계정 보존)
   | 'provider_revoke_misconfigured' // 500 — 서버 해제 설정 오류(자동 재시도 금지 → 고객센터 안내, 계정 보존)
@@ -52,6 +53,11 @@ const KNOWN_PROVIDERS: readonly ExistingAuthProvider[] = ['apple', 'email', 'goo
 export interface AvailableAuthMethodsOptions {
   platformOS?: string;
   emailAuthEnabled?: boolean;
+}
+
+export interface AuthErrorMessageOptions extends AvailableAuthMethodsOptions {
+  // 'login' = 로그인·가입 경로(과도기 호환: 로그인 응답에 provider_revoke_failed 가 내려와도 탈퇴 문구 대신 일반 일시 오류로 안내)
+  flow?: 'default' | 'login';
 }
 
 // 현재 플랫폼·빌드에서 로그인 화면에 실제로 노출되는 수단 목록.
@@ -152,13 +158,19 @@ const KNOWN: AuthErrorCode[] = [
   'not_found',
   'method_not_allowed',
   'internal_server_error',
+  'auth_temporarily_unavailable',
   'email_delivery_failed',
   'provider_revoke_failed',
   'provider_revoke_misconfigured',
 ];
 
-const normalizeCode = (c: string): AuthErrorCode =>
-  (KNOWN as string[]).includes(c) ? (c as AuthErrorCode) : 'unknown';
+// 미등록 오류 코드라도 HTTP 5xx 응답이면 일반 로그인 실패('unknown') 대신 서버 일시 오류('internal_server_error')로 폴백한다.
+const normalizeCode = (c: string, status?: number): AuthErrorCode =>
+  (KNOWN as string[]).includes(c)
+    ? (c as AuthErrorCode)
+    : status !== undefined && status >= 500
+      ? 'internal_server_error'
+      : 'unknown';
 
 // { code: string, message?: string, fields?, signup_token?, existing_providers? } 모양인지 확인 — error 와 detail 두 봉투에 공용.
 const coded = (v: unknown): {
@@ -197,7 +209,7 @@ export function toAuthError(status: number, body: unknown, context: 'oauth' | 'e
   const errObj = coded(payload?.error);
   const c = errObj ?? coded(detail);
   if (c) {
-    const code = normalizeCode(c.code);
+    const code = normalizeCode(c.code, status);
     // account_exists_with_different_method 는 error.existing_providers 와 고정 문구만 사용하고 서버 원문 message 는 저장하지 않는다.
     if (code === 'account_exists_with_different_method') {
       const providers = errObj ? errObj.existingProviders : [];
@@ -271,8 +283,15 @@ export function authErrorNeedsSupport(e: unknown, opts: AvailableAuthMethodsOpti
   return false;
 }
 
+function temporarilyUnavailableMessage(): string {
+  return tr(
+    'Sign-in is temporarily unavailable. Please try again shortly.',
+    '로그인 처리가 일시적으로 지연되고 있어요. 잠시 후 다시 시도해 주세요.',
+  );
+}
+
 // 사용자 노출 메시지(현재 언어) — v0.2 §7 "프론트 처리" 열 기반. 백엔드 message 는 노출하지 않는다.
-export function authErrorMessage(e: AuthError, opts?: AvailableAuthMethodsOptions): string {
+export function authErrorMessage(e: AuthError, opts?: AuthErrorMessageOptions): string {
   switch (e.code) {
     case 'cancelled':
       return tr('Sign-in was cancelled.', '로그인이 취소되었습니다.');
@@ -300,6 +319,8 @@ export function authErrorMessage(e: AuthError, opts?: AvailableAuthMethodsOption
       return tr('We couldn’t process the request. Please try again.', '요청을 처리하지 못했습니다. 다시 시도해 주세요.');
     case 'internal_server_error':
       return tr('The server is having a temporary problem. Please try again shortly.', '서버에 일시적인 문제가 있습니다. 잠시 후 다시 시도해 주세요.');
+    case 'auth_temporarily_unavailable':
+      return temporarilyUnavailableMessage();
     case 'network_error':
       return tr('Please check your network connection.', '네트워크 연결을 확인해 주세요.');
     case 'invalid_credentials':
@@ -315,6 +336,8 @@ export function authErrorMessage(e: AuthError, opts?: AvailableAuthMethodsOption
     case 'email_delivery_failed':
       return tr('We couldn’t send the verification email. Please tap Resend verification email in a moment.', '인증 메일을 보내지 못했습니다. 잠시 후 인증 메일 재발송을 눌러 주세요.');
     case 'provider_revoke_failed':
+      // 과도기 호환: 로그인 경로에서 서버가 503 provider_revoke_failed 를 내려줘도 탈퇴 안내 대신 일반 일시 오류로 표시한다.
+      if (opts?.flow === 'login') return temporarilyUnavailableMessage();
       return tr(
         'A temporary error occurred while disconnecting your linked sign-in service. Your account has been kept safe — please try again.',
         '연결된 로그인 서비스 해제 중 일시적인 오류가 발생했어요. 계정은 그대로 보존되었으니 잠시 후 다시 시도해 주세요.',
@@ -345,6 +368,9 @@ export function authErrorMessage(e: AuthError, opts?: AvailableAuthMethodsOption
     case 'invalid_nickname':
       return tr('Nicknames must be 2–20 characters: Korean, English letters, numbers, or underscores (_).', '닉네임은 2~20자의 한글·영문·숫자·밑줄(_)만 사용할 수 있어요.');
     default:
+      if (e.status !== null && e.status >= 500) {
+        return tr('The server is having a temporary problem. Please try again shortly.', '서버에 일시적인 문제가 있습니다. 잠시 후 다시 시도해 주세요.');
+      }
       return tr('Something went wrong while signing in.', '로그인 중 오류가 발생했습니다.');
   }
 }

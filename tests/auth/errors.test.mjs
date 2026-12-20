@@ -40,6 +40,7 @@ test('v0.2 오류 표 전체 — error.code 그대로 매핑', () => {
     [405, 'method_not_allowed'],
     [500, 'internal_server_error'],
     [500, 'provider_revoke_misconfigured'],
+    [503, 'auth_temporarily_unavailable'],
     [503, 'email_delivery_failed'],
     [503, 'provider_revoke_failed'],
   ];
@@ -59,7 +60,7 @@ test('구버전 { detail: { code } } 와 FastAPI 검증 오류(detail 배열)도
   assert.equal(code(422, { detail: [{ loc: ['body', 'code'], msg: 'field required', type: 'missing' }] }), 'validation_error');
 });
 
-test('본문이 없거나 모르는 코드는 안전한 fallback', () => {
+test('본문이 없거나 모르는 코드는 안전한 fallback (미등록 5xx 코드는 서버 일시 오류)', () => {
   assert.equal(code(409, null), 'social_account_conflict');
   assert.equal(code(401, null), 'invalid_access_token');
   assert.equal(code(403, null), 'user_unavailable');
@@ -67,6 +68,48 @@ test('본문이 없거나 모르는 코드는 안전한 fallback', () => {
   assert.equal(code(401, null, 'email'), 'invalid_credentials');
   assert.equal(code(502, 'not json'), 'internal_server_error');
   assert.equal(code(400, { error: { code: 'something_new' } }), 'unknown');
+  // HTTP 5xx 에서 미등록 코드가 오면 unknown 대신 서버 일시 오류(internal_server_error)로 폴백
+  for (const status of [500, 502, 503]) {
+    const e = toAuthError(status, { error: { code: 'unregistered_future_code', message: 'raw' } });
+    assert.equal(e.code, 'internal_server_error', `HTTP ${status}`);
+    assert.equal(authErrorMessage(e), '서버에 일시적인 문제가 있습니다. 잠시 후 다시 시도해 주세요.');
+  }
+  assert.equal(
+    authErrorMessage(new AuthError('unknown', 'raw', 503)),
+    '서버에 일시적인 문제가 있습니다. 잠시 후 다시 시도해 주세요.',
+  );
+});
+
+test('503 auth_temporarily_unavailable 및 로그인 경로 provider_revoke_failed 과도기 호환 (탈퇴 경로는 유지)', () => {
+  try {
+    setLang('ko');
+    const temp = toAuthError(503, v02('auth_temporarily_unavailable'));
+    assert.equal(temp.code, 'auth_temporarily_unavailable');
+    assert.equal(authErrorMessage(temp), '로그인 처리가 일시적으로 지연되고 있어요. 잠시 후 다시 시도해 주세요.');
+    assert.equal(authErrorNeedsSupport(temp), false);
+
+    // 로그인 경로(flow: 'login')에서 provider_revoke_failed 를 받아도 탈퇴 문구가 아닌 일반 일시 오류를 표시
+    const revoke = toAuthError(503, v02('provider_revoke_failed'));
+    assert.equal(authErrorMessage(revoke, { flow: 'login' }), '로그인 처리가 일시적으로 지연되고 있어요. 잠시 후 다시 시도해 주세요.');
+    assert.ok(!authErrorMessage(revoke, { flow: 'login' }).includes('해제'));
+    assert.ok(!authErrorMessage(revoke, { flow: 'login' }).includes('보존'));
+
+    // 탈퇴 경로(기본 flow)는 기존 provider_revoke_failed 문구를 그대로 유지
+    assert.match(authErrorMessage(revoke), /연결된 로그인 서비스 해제 중 일시적인 오류/);
+    assert.match(authErrorMessage(revoke), /계정은 그대로 보존/);
+
+    // 영어 로케일 확인
+    setLang('en');
+    assert.equal(authErrorMessage(temp), 'Sign-in is temporarily unavailable. Please try again shortly.');
+    assert.equal(authErrorMessage(revoke, { flow: 'login' }), 'Sign-in is temporarily unavailable. Please try again shortly.');
+    assert.match(authErrorMessage(revoke), /disconnecting your linked sign-in service/);
+    assert.equal(
+      authErrorMessage(toAuthError(503, { error: { code: 'future_lock_timeout' } })),
+      'The server is having a temporary problem. Please try again shortly.',
+    );
+  } finally {
+    setLang('ko');
+  }
 });
 
 test('AuthError 는 status 를 보존한다', () => {

@@ -545,7 +545,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
         ...(clearedUnconfirmed ? { unconfirmedDeletionUserId: null } : null),
       });
     } catch (e) {
-      set({ authBusy: null, authError: auth.errorMessage(e), authErrorCode: auth.errorCode(e), authErrorSupport: auth.errorNeedsSupport(e) });
+      set({ authBusy: null, authError: auth.errorMessage(e, { flow: 'login' }), authErrorCode: auth.errorCode(e), authErrorSupport: auth.errorNeedsSupport(e) });
     }
   }, [set]);
 
@@ -574,7 +574,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       // 둘 다 가입을 반복하지 않도록 로그인 화면(입력한 이메일 유지, 재발송 버튼 노출)으로 보낸다.
       const toLogin = code === 'email_delivery_failed' || code === 'email_already_registered';
       set({
-        authBusy: null, authError: auth.errorMessage(e), authErrorCode: code, authErrorSupport: auth.errorNeedsSupport(e),
+        authBusy: null, authError: auth.errorMessage(e, { flow: 'login' }), authErrorCode: code, authErrorSupport: auth.errorNeedsSupport(e),
         ...(toLogin ? { authView: 'login' as const, authPassword: '', authPasswordConfirm: '' } : {}),
       });
     }
@@ -599,7 +599,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
         authNotice: tr(`If this account needs verification, we sent a new email to ${email}. Earlier links no longer work.`, `인증이 필요한 계정이면 ${email} 로 새 인증 메일을 보냈습니다. 이전 링크는 더 이상 쓸 수 없어요.`),
       });
     } catch (e) {
-      set({ authBusy: null, authError: auth.errorMessage(e), authErrorCode: auth.errorCode(e), authErrorSupport: auth.errorNeedsSupport(e) });
+      set({ authBusy: null, authError: auth.errorMessage(e, { flow: 'login' }), authErrorCode: auth.errorCode(e), authErrorSupport: auth.errorNeedsSupport(e) });
     }
   }, [set]);
 
@@ -621,7 +621,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       });
     } catch (e) {
       // 로그인 화면으로 넘어가도 같은 안내와 (만료·사용된 링크면) 재발송 버튼이 보이도록 오류 코드를 남긴다(이메일 v0.2 §6)
-      const message = auth.errorMessage(e);
+      const message = auth.errorMessage(e, { flow: 'login' });
       set({
         emailVerify: { status: 'error', message },
         authView: 'login', authError: message, authErrorCode: auth.errorCode(e), authErrorSupport: auth.errorNeedsSupport(e), authNotice: null,
@@ -684,7 +684,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
         pendingAppleName.current = undefined;
         set({
           authBusy: null, socialNicknamePrompt: null, authName: '',
-          authError: auth.errorMessage(e), authErrorCode: code, authErrorSupport: auth.errorNeedsSupport(e),
+          authError: auth.errorMessage(e, { flow: 'login' }), authErrorCode: code, authErrorSupport: auth.errorNeedsSupport(e),
         });
         return;
       }
@@ -693,7 +693,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       const cancelled = code === 'cancelled';
       set({
         authBusy: null,
-        authError: cancelled ? null : auth.errorMessage(e),
+        authError: cancelled ? null : auth.errorMessage(e, { flow: 'login' }),
         authErrorCode: cancelled ? null : code,
         authErrorSupport: cancelled ? false : auth.errorNeedsSupport(e),
       });
@@ -735,11 +735,11 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
         pendingAppleName.current = undefined;
         set({
           authBusy: null, socialNicknamePrompt: null, authName: '',
-          authError: auth.errorMessage(e), authErrorCode: code, authErrorSupport: auth.errorNeedsSupport(e),
+          authError: auth.errorMessage(e, { flow: 'login' }), authErrorCode: code, authErrorSupport: auth.errorNeedsSupport(e),
         });
         return;
       }
-      set({ authBusy: null, authError: auth.errorMessage(e), authErrorCode: code, authErrorSupport: auth.errorNeedsSupport(e) });
+      set({ authBusy: null, authError: auth.errorMessage(e, { flow: 'login' }), authErrorCode: code, authErrorSupport: auth.errorNeedsSupport(e) });
     }
   }, [set, socialLogin]);
 

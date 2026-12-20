@@ -19,7 +19,7 @@ function pressUntilExit(state) {
     const handled = backStep(s, (p) => { patch = typeof p === 'function' ? p(s) : p; }, () => { cleared = true; });
     if (!handled) { steps.push('EXIT'); break; }
     if (cleared) { steps.push('country'); s = { ...s, country: null }; continue; }
-    steps.push(Object.keys(patch).filter((k) => k !== 'backTo' && k !== 'q' && k !== 'focus' && k !== 'authError' && k !== 'authErrorCode' && k !== 'authErrorSupport').join('+'));
+    steps.push(Object.keys(patch).filter((k) => k !== 'backTo' && k !== 'q' && k !== 'focus' && k !== 'authName' && k !== 'authError' && k !== 'authErrorCode' && k !== 'authErrorSupport').join('+'));
     s = { ...s, ...patch };
   }
   return { steps, s };
@@ -89,4 +89,42 @@ test('도감과 스캐너에서 뒤로 가면 우주 탭이 열린다', () => {
   for (const tab of ['atlas', 'scan']) {
     assert.deepEqual(pressUntilExit({ tab }).steps, ['tab', 'EXIT']);
   }
+});
+
+test('Android 뒤로가기로 닉네임 화면을 닫을 때 authError·authErrorCode·authErrorSupport·authName 도 함께 정리한다', () => {
+  let patch = null;
+  const handled = backStep(
+    {
+      ...base,
+      page: 'auth',
+      socialNicknamePrompt: 'kakao',
+      authName: 'TypedNick',
+      authError: '닉네임 중복',
+      authErrorCode: 'nickname_already_taken',
+      authErrorSupport: true,
+    },
+    (p) => { patch = p; },
+    () => {},
+  );
+  assert.equal(handled, true);
+  assert.deepEqual(patch, {
+    socialNicknamePrompt: null,
+    authName: '',
+    authError: null,
+    authErrorCode: null,
+    authErrorSupport: false,
+  });
+
+  // cancelSocialNickname 콜백이 전달되면 이를 재사용한다
+  let cancelled = 0;
+  let setCalled = 0;
+  const handledViaCallback = backStep(
+    { ...base, page: 'auth', socialNicknamePrompt: 'google', authName: 'TypedNick' },
+    () => { setCalled += 1; },
+    () => {},
+    () => { cancelled += 1; },
+  );
+  assert.equal(handledViaCallback, true);
+  assert.equal(cancelled, 1);
+  assert.equal(setCalled, 0);
 });
