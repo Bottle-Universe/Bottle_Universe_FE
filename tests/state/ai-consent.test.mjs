@@ -20,7 +20,7 @@ const {
   subscribeAiConsent,
   __resetAiConsentForTest,
 } = await import('../../src/legal/aiConsent.ts');
-const { recognizeImage, recognizeExtract } = await import('../../src/scan/recognizer.ts');
+const { recognizeImage, recognizeText, recognizeExtract } = await import('../../src/scan/recognizer.ts');
 const session = await import('../../src/auth/session.ts');
 
 const origFetch = globalThis.fetch;
@@ -203,4 +203,17 @@ test('recognizeImage: 동의(granted) 후에는 /scan_base64로 전송하고, �
   const blocked = await recognizeImage('ZmFrZS1pbWFnZS1iYXNlNjQ=');
   assert.equal(blocked.error, 'AI_CONSENT_REQUIRED');
   assert.equal(calls.length, 1);
+
+  // 이름 검색(recognizeText)은 개인 데이터를 보내지 않으므로 동의를 거부해도 차단하지 않는다
+  const textCalls = mockFetch(() =>
+    reply(200, {
+      status: 'HIT',
+      score: 0.9,
+      product: { id: 'whisky_1260', name: 'Glenfiddich 12 Year Old', category: '위스키', country: 'Scotland', abv: 40 },
+    }),
+  );
+  const manual = await recognizeText('Glenfiddich 12', null);
+  assert.equal(manual.error, undefined);
+  assert.equal(textCalls.length, 1);
+  assert.equal(textCalls[0].path, '/lookup');
 });

@@ -111,6 +111,13 @@ export function AiConsentModal({
               {tr('You can review or withdraw consent anytime in Settings.', '동의 여부는 설정 화면에서 언제든 다시 확인하거나 철회할 수 있어요.')}
             </T>
 
+            <T style={{ fontSize: 11.5, lineHeight: 17, color: ink(52) }}>
+              {tr(
+                'Note: For bottles not in our catalog, product search terms (producer, name, age, vintage, ABV) may be sent to Anthropic for web lookup without any account or personal data. Name search stays available even if you decline.',
+                '참고: 카탈로그에 없는 상품 정보를 찾기 위해 상품명 등 검색어를 계정 정보 없이 Anthropic으로 보내 웹 조회할 수 있으며, 동의를 거부해도 이름 검색은 계속 이용할 수 있어요.',
+              )}
+            </T>
+
             <Pressable
               accessibilityRole="link"
               onPress={openPrivacyPolicy}
