@@ -45,12 +45,11 @@ export const AUTH_LINK_HOST: string | undefined = clean(RAW.AUTH_LINK_HOST)
 
 // provider authorization 요청에 쓰는 redirect_uri. 이 문자열은 Google Console · Kakao Developers ·
 // authorization 요청 · 백엔드 POST 의 redirect_uri 에 "바이트 단위로 동일"해야 한다(백엔드 확정 사항).
-// 우선순위: ① EXPO_PUBLIC_{GOOGLE,KAKAO}_REDIRECT_URI(명시값) ② App Link(Android + AUTH_LINK_HOST 설정 시)
-//           ③ 앱 스킴 기본값 — 도메인 확정 전 로컬 개발용. Google Web client 는 커스텀 스킴을 거부하므로 Google 은 ①/② 필요.
-// ②를 Android 로 한정하는 이유: 백엔드 결정이 Android App Link 뿐이고, iOS 는 https redirect 를 받으려면
-// iOS 17.4+ 와 preferUniversalLinks 가 필요하며 웹은 팝업 origin 이 달라 https 도메인으로 돌아올 수 없다.
+// 우선순위: ① EXPO_PUBLIC_{GOOGLE,KAKAO}_REDIRECT_URI(명시값) ② App Link / Universal Link(Android·iOS + AUTH_LINK_HOST 설정 시)
+//           ③ 앱 스킴 기본값 — 도메인 확정 전 로컬 개발용. Google/Kakao REST API 는 https(또는 localhost) redirect 를 요구하므로 ①/② 필요.
+// 웹은 팝업 origin 이 달라 https 인증 도메인으로 돌아올 수 없어 makeRedirectUri 로 현재 origin 을 사용한다.
 const defaultRedirect = (provider: Provider): string =>
-  Platform.OS === 'android' && AUTH_LINK_HOST
+  (Platform.OS === 'android' || Platform.OS === 'ios') && AUTH_LINK_HOST
     ? `https://${AUTH_LINK_HOST}/oauth/${provider}/callback`
     : makeRedirectUri({ scheme: 'bottleuniverse', path: `oauth/${provider}/callback` });
 

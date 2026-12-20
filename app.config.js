@@ -14,8 +14,15 @@ module.exports = ({ config }) => {
     .replace(/\/+$/, '');
   if (!host) return config;
 
+  const existingDomains = (config.ios && config.ios.associatedDomains) || [];
+  const iosDomains = [`applinks:${host}`, `webcredentials:${host}`].filter((d) => !existingDomains.includes(d));
+
   return {
     ...config,
+    ios: {
+      ...config.ios,
+      associatedDomains: [...existingDomains, ...iosDomains],
+    },
     android: {
       ...config.android,
       intentFilters: [

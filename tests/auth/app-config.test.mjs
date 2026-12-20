@@ -13,9 +13,10 @@ test('호스트 미설정 → app.json 그대로(no-op)', () => {
   assert.deepEqual(factory({ config: cfg }), base());
 });
 
-test('호스트 설정 → autoVerify https intentFilter 주입, 기존 android 설정 보존', () => {
+test('호스트 설정 → Android intentFilter + iOS associatedDomains 주입, 기존 설정 보존', () => {
   process.env.EXPO_PUBLIC_AUTH_LINK_HOST = 'auth.example.com';
   const out = factory({ config: base() });
+  assert.deepEqual(out.ios.associatedDomains, ['applinks:auth.example.com', 'webcredentials:auth.example.com']);
   assert.deepEqual(out.android.intentFilters, [
     {
       autoVerify: true,

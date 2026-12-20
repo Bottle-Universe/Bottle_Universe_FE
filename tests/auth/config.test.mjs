@@ -40,11 +40,12 @@ test('호스트 미설정 → 앱 스킴 기본값(도메인 확정 전 로컬 �
   assert.equal(c.providerConfig('kakao').redirectUri, 'bottleuniverse://oauth/kakao/callback');
 });
 
-test('iOS·웹은 호스트가 있어도 앱 스킴 fallback(https redirect 를 받을 수 없음)', async () => {
-  for (const os of ['ios', 'web']) {
-    const c = await load({ EXPO_PUBLIC_AUTH_LINK_HOST: 'auth.example.com' }, os);
-    assert.equal(c.providerConfig('google').redirectUri, 'bottleuniverse://oauth/google/callback', os);
-  }
+test('iOS + AUTH_LINK_HOST → https Universal Link, 웹은 fallback', async () => {
+  const ios = await load({ EXPO_PUBLIC_AUTH_LINK_HOST: 'auth.example.com' }, 'ios');
+  assert.equal(ios.providerConfig('google').redirectUri, 'https://auth.example.com/oauth/google/callback');
+  assert.equal(ios.providerConfig('kakao').redirectUri, 'https://auth.example.com/oauth/kakao/callback');
+  const web = await load({ EXPO_PUBLIC_AUTH_LINK_HOST: 'auth.example.com' }, 'web');
+  assert.equal(web.providerConfig('google').redirectUri, 'bottleuniverse://oauth/google/callback');
 });
 
 test('인증 API 주소 우선순위: AUTH_API_URL > API_URL > localhost, 끝 슬래시 제거', async () => {
