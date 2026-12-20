@@ -158,17 +158,22 @@ export default function AtlasScreen() {
   const insets = useAtlasInsets();
   const { st, set } = useBU();
   const view = st.atlasView;
-  // 한 번 연 화면만 만든다 — 추천은 처음 볼 때 노출을 기록한다.
+  // 한 번 연 화면만 마운트해 유지한다 — 추천은 처음 볼 때 노출을 기록한다.
+  // 현재 view 는 useEffect 를 기다리지 않고 같은 렌더에서 즉시 마운트해야 Fabric 네이티브 fade 애니메이션이 0에서 멈추지 않는다.
   const [opened, setOpened] = useState<ReadonlySet<AtlasView>>(() => new Set([view]));
   useEffect(() => { setOpened(s => (s.has(view) ? s : new Set(s).add(view))); }, [view]);
+  const showReco = view === 'reco' || opened.has('reco');
+  const showMine = view === 'mine' || opened.has('mine');
   // 전환하면 새 화면이 살짝 떠오르며 나타난다.
   const fade = useRef(new Animated.Value(1)).current;
   const first = useRef(true);
   useEffect(() => {
     if (first.current) { first.current = false; return; }
-    if (motionReduced()) return;
+    if (motionReduced()) { fade.setValue(1); return; }
     fade.setValue(0);
-    Animated.timing(fade, { toValue: 1, duration: 260, easing: ease.out, useNativeDriver: true }).start();
+    const anim = Animated.timing(fade, { toValue: 1, duration: 260, easing: ease.out, useNativeDriver: true });
+    anim.start();
+    return () => anim.stop();
   }, [view, fade]);
   const change = (v: AtlasView) => { if (v !== view) { Keyboard.dismiss(); set({ atlasView: v }); } };
 
@@ -180,14 +185,14 @@ export default function AtlasScreen() {
 
   return (
     <View style={{ flex: 1 }}>
-      {opened.has('reco') && (
+      {showReco && (
         <Animated.View style={layer('reco')}>
           <RecoView paddingTop={padTop} paddingBottom={padBottom}
             header={<Header title={tr('For you', '추천')}
               sub={tasted ? tr('Picked from the flavors you’ve tasted', '내가 시음한 바틀의 향미 취향으로 골랐어요') : tr('No tastings yet — start with popular picks', '아직 시음 기록이 없어요 — 인기 입문 바틀부터 시작해 보세요')} />} />
         </Animated.View>
       )}
-      {opened.has('mine') && (
+      {showMine && (
         <Animated.View style={layer('mine')}>
           <MineView paddingTop={padTop} paddingBottom={padBottom} />
         </Animated.View>

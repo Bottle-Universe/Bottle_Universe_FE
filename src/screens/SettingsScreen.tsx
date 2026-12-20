@@ -9,6 +9,10 @@ import { buildDemoRecords } from '../data/demo';
 import { seedSampleEvents } from '../analytics/events';
 import { useBU } from '../state/store';
 import { isSignedIn, openAuthPatch } from '../state/authNav';
+import { openPrivacyPolicy, openSupportPage } from '../legal/privacy';
+import { setAiConsent, useAiConsent } from '../legal/aiConsent';
+import { AiConsentModal } from '../components/AiConsentModal';
+import * as auth from '../auth';
 import { C, ink } from '../theme/tokens';
 import { Lang, setLang, tr, useLang } from '../i18n';
 
@@ -50,10 +54,18 @@ function Initial({ name }: { name: string }) {
 }
 
 export default function SettingsScreen() {
-  const { st, set, logout, markTasted } = useBU();
+  const { st, set, logout, deleteAccount, discardLocalAccountData, markTasted } = useBU();
   useLang(); // 언어를 바꾸면 이 화면 문구도 바로 바뀐다
   const prof = st.profile;
   const signedIn = isSignedIn(prof);
+  const [deleting, setDeleting] = useState(false);
+  const aiConsent = useAiConsent();
+  const [aiConsentOpen, setAiConsentOpen] = useState(false);
+  const aiConsentSub = aiConsent === 'granted'
+    ? tr('Allowed · Label scan & written review analysis', '동의함 · 라벨 스캔 및 글 리뷰 AI 분석')
+    : aiConsent === 'denied'
+      ? tr('Declined · Data is not sent to external AI', '거부함 · 외부 AI로 데이터를 전송하지 않아요')
+      : tr('Not set yet · Tap to review details', '미설정 · 눌러서 내용을 확인하세요');
 
   // PPT 시연용 데모 시음 데이터 로드 상태 — null=미실행, 'loading', 숫자=등록 개수, failed=다시 누를 수 있음
   const [demoState, setDemoState] = useState<null | 'loading' | 'failed' | number>(null);
@@ -83,8 +95,81 @@ export default function SettingsScreen() {
       { text: tr('Log out', '로그아웃'), style: 'destructive', onPress: logout },
     ]);
   };
+  const runDelete = async (target: auth.DeleteAccountTarget) => {
+    if (deleting) return;
+    setDeleting(true);
+    let err: unknown = null;
+    try {
+      await deleteAccount(target);
+    } catch (e) {
+      err = e;
+    } finally {
+      setDeleting(false);
+    }
+    if (!err) return;
+    const msg = auth.errorMessage(err);
+    const action = auth.deleteAccountErrorAction(err);
+    const title = tr('Couldn’t delete account', '회원 탈퇴에 실패했어요');
+    if (Platform.OS === 'web') {
+      if (action === 'retry') {
+        if (window.confirm(`${title}\n\n${msg}\n\n${tr('Try again now?', '지금 다시 시도할까요?')}`)) void runDelete(target);
+      } else if (action === 'support') {
+        if (window.confirm(`${title}\n\n${msg}\n\n${tr('Open support page?', '고객센터 페이지를 열까요?')}`)) void openSupportPage();
+      } else if (action === 'unconfirmed') {
+        if (window.confirm(`${title}\n\n${msg}\n\n${tr('Clear data on this device now?', '이 기기의 데이터만 지금 지울까요?')}`)) {
+          void discardLocalAccountData(target);
+        }
+      } else {
+        window.alert(msg);
+      }
+      return;
+    }
+    if (action === 'retry') {
+      Alert.alert(title, msg, [
+        { text: tr('Cancel', '취소'), style: 'cancel' },
+        { text: tr('Try again', '다시 시도'), onPress: () => { void runDelete(target); } },
+      ]);
+    } else if (action === 'support') {
+      Alert.alert(title, msg, [
+        { text: tr('Close', '닫기'), style: 'cancel' },
+        { text: tr('Contact support', '고객센터 문의'), onPress: () => { void openSupportPage(); } },
+      ]);
+    } else if (action === 'unconfirmed') {
+      Alert.alert(title, msg, [
+        { text: tr('Keep & sign in later', '보관하고 나중에 확인'), style: 'cancel' },
+        { text: tr('Clear device data', '기기 데이터 삭제'), style: 'destructive', onPress: () => { void discardLocalAccountData(target); } },
+      ]);
+    } else {
+      Alert.alert(title, msg);
+    }
+  };
+  const confirmDelete = () => {
+    if (deleting) return;
+    const snap = auth.getSessionSnapshot();
+    // 화면 계정(prof.sub)과 현재 활성 세션(snap.userId)이 일치하지 않으면 탈퇴 확인을 열지 않는다.
+    if (!snap || !prof?.sub || snap.userId !== prof.sub) {
+      const msg = auth.errorMessage(new auth.AuthError('session_changed'));
+      if (Platform.OS === 'web') window.alert(msg);
+      else Alert.alert(tr('Couldn’t delete account', '회원 탈퇴에 실패했어요'), msg);
+      return;
+    }
+    const target: auth.DeleteAccountTarget = { userId: snap.userId, epoch: snap.epoch };
+    const title = tr('Delete account?', '회원 탈퇴할까요?');
+    const body = tr(
+      'This permanently deletes your account, tasting records, reviews, and scan history. This action cannot be undone.',
+      '계정과 시음 기록, 리뷰, 스캔 기록이 모두 영구 삭제되며 되돌릴 수 없어요.',
+    );
+    if (Platform.OS === 'web') {
+      if (window.confirm(`${title}\n\n${body}`)) void runDelete(target);
+      return;
+    }
+    Alert.alert(title, body, [
+      { text: tr('Cancel', '취소'), style: 'cancel' },
+      { text: tr('Delete account', '회원 탈퇴'), style: 'destructive', onPress: () => { void runDelete(target); } },
+    ]);
+  };
   // 서버 계정(sub)이면 로그인 수단, 아니면 이 기기에만 있는 로컬 계정
-  const via = prof?.provider === 'google' ? 'Google' : prof?.provider === 'kakao' ? tr('Kakao', '카카오') : tr('email', '이메일');
+  const via = prof?.provider === 'apple' ? 'Apple' : prof?.provider === 'google' ? 'Google' : prof?.provider === 'kakao' ? tr('Kakao', '카카오') : tr('email', '이메일');
   const accountSub = prof?.sub ? tr(`Signed in with ${via}`, `${via}로 로그인됨`) : tr('Saved on this device only', '이 기기에만 저장되는 계정');
 
   return (
@@ -102,7 +187,15 @@ export default function SettingsScreen() {
               <ListRow icon={<Initial name={prof.name} />} title={prof.name}
                 sub={[prof.email, accountSub].filter(Boolean).join(' · ')} />
               <Divider inset={16} />
-              <ListRow tone="danger" title={tr('Log out', '로그아웃')} onPress={confirmLogout} />
+              <ListRow tone="danger" title={tr('Log out', '로그아웃')} disabled={deleting} onPress={confirmLogout} />
+              <Divider inset={16} />
+              <ListRow
+                tone="danger"
+                title={deleting ? tr('Deleting account…', '탈퇴 처리 중…') : tr('Delete account', '회원 탈퇴')}
+                sub={tr('Permanently delete your account and all data', '계정과 모든 기록을 영구 삭제해요')}
+                disabled={deleting}
+                onPress={confirmDelete}
+              />
             </>
           ) : (
             <ListRow icon={<RowIcon ic="flag" />} title={tr('Log in', '로그인')}
@@ -114,6 +207,16 @@ export default function SettingsScreen() {
         <SectionHeader title={tr('App', '앱')} />
         <Card>
           <LanguageRow />
+          <Divider inset={16} />
+          <ListRow
+            title={tr('Third-party AI data sharing', '외부 AI 데이터 전송')}
+            sub={aiConsentSub}
+            onPress={() => setAiConsentOpen(true)}
+          />
+          <Divider inset={16} />
+          <ListRow title={tr('Privacy policy', '개인정보처리방침')} onPress={openPrivacyPolicy} />
+          <Divider inset={16} />
+          <ListRow title={tr('Support & contact', '지원 및 문의')} onPress={openSupportPage} />
         </Card>
 
         {prof && (
@@ -130,6 +233,13 @@ export default function SettingsScreen() {
           </>
         )}
       </ScrollView>
+      <AiConsentModal
+        visible={aiConsentOpen}
+        context="settings"
+        onAgree={() => { setAiConsentOpen(false); void setAiConsent('granted'); }}
+        onDecline={() => { setAiConsentOpen(false); void setAiConsent('denied'); }}
+        onClose={() => setAiConsentOpen(false)}
+      />
     </View>
   );
 }

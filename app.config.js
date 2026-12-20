@@ -1,21 +1,111 @@
-// app.json 을 기반으로 Android App Link(intentFilters)만 환경변수로 주입한다.
-// 소셜 로그인 callback 도메인(https://auth.<서비스도메인>/oauth/<provider>/callback)이 아직 미정이라
-// app.json 에 고정값을 넣을 수 없다. EXPO_PUBLIC_AUTH_LINK_HOST 가 있을 때만 활성화되고, 없으면 app.json 그대로다.
+// app.json 을 기반으로 Android App Link(intentFilters)와 iOS Associated Domains 를 환경변수로 주입하고,
+// production 빌드에서는 HTTPS redirect · Associated Domains · PKCE 조합이 어긋나면 즉시 빌드를 실패시킨다.
 //
-// ⚠️ intentFilters 는 네이티브 매니페스트를 바꾼다 → 값을 넣거나 바꾼 뒤엔 dev client 를 다시 빌드해야 한다
-//    (npx expo prebuild --clean 또는 npx expo run:android). Metro 재시작만으로는 반영되지 않는다.
-// ⚠️ autoVerify 가 통과하려면 해당 호스트의 /.well-known/assetlinks.json 에 패키지명 + 서명 SHA-256 이 있어야 한다
-//    (src/auth/README.md 참고). 검증에 실패하면 https 링크가 앱이 아니라 브라우저로 열린다.
-module.exports = ({ config }) => {
-  // src/auth/config.ts 의 AUTH_LINK_HOST 와 같은 정규화 — 두 곳은 항상 같은 호스트여야 한다.
-  const host = (process.env.EXPO_PUBLIC_AUTH_LINK_HOST || '')
-    .trim()
-    .replace(/^https?:\/\//, '')
+// ⚠️ intentFilters / associatedDomains 는 네이티브 설정을 바꾼다 → 값을 넣거나 바꾼 뒤엔
+//    네이티브 클린 빌드(EAS build 또는 npx expo prebuild --clean)가 필요하다.
+const clean = (v) => (typeof v === 'string' && v.trim() ? v.trim() : '');
+
+const normalizeHost = (raw) =>
+  clean(raw)
+    .replace(/^https?:\/\//i, '')
     .replace(/\/+$/, '');
+
+function validateProductionOAuth(env, host, existingDomains) {
+  const errors = [];
+
+  if (!host) {
+    errors.push('EXPO_PUBLIC_AUTH_LINK_HOST is required in production builds (cannot fall back to custom scheme).');
+  } else if (/[/?#\s]/.test(host)) {
+    errors.push(`EXPO_PUBLIC_AUTH_LINK_HOST must be a plain hostname without path or query: "${host}"`);
+  }
+
+  for (const d of existingDomains) {
+    if (typeof d === 'string' && d.includes('?mode=developer')) {
+      errors.push(`iOS associatedDomains must not include ?mode=developer in production builds: "${d}"`);
+    }
+  }
+
+  const apiUrl = clean(env.EXPO_PUBLIC_AUTH_API_URL) || clean(env.EXPO_PUBLIC_API_URL);
+  if (!apiUrl || !/^https:\/\//i.test(apiUrl)) {
+    errors.push('EXPO_PUBLIC_AUTH_API_URL (or EXPO_PUBLIC_API_URL) must be an https:// URL in production builds.');
+  }
+
+  const providers = [
+    {
+      name: 'google',
+      clientIdEnv: 'EXPO_PUBLIC_GOOGLE_CLIENT_ID',
+      redirectEnv: 'EXPO_PUBLIC_GOOGLE_REDIRECT_URI',
+      pkceEnv: 'EXPO_PUBLIC_GOOGLE_USE_PKCE',
+      expectedPath: '/oauth/google/callback',
+    },
+    {
+      name: 'kakao',
+      clientIdEnv: 'EXPO_PUBLIC_KAKAO_CLIENT_ID',
+      redirectEnv: 'EXPO_PUBLIC_KAKAO_REDIRECT_URI',
+      pkceEnv: 'EXPO_PUBLIC_KAKAO_USE_PKCE',
+      expectedPath: '/oauth/kakao/callback',
+    },
+  ];
+
+  for (const p of providers) {
+    if (!clean(env[p.clientIdEnv])) {
+      errors.push(`${p.clientIdEnv} is required in production builds.`);
+    }
+
+    if (clean(env[p.pkceEnv]).toLowerCase() === 'false') {
+      errors.push(`${p.pkceEnv}=false is forbidden in production builds; PKCE must stay enabled.`);
+    }
+
+    const explicitRedirect = clean(env[p.redirectEnv]);
+    if (!explicitRedirect) continue;
+
+    let parsed;
+    try {
+      parsed = new URL(explicitRedirect);
+    } catch {
+      errors.push(`${p.redirectEnv} is not a valid URL: "${explicitRedirect}"`);
+      continue;
+    }
+
+    if (parsed.protocol !== 'https:') {
+      errors.push(`${p.redirectEnv} must use https:// in production builds (got "${explicitRedirect}").`);
+    }
+    if (host && parsed.host.toLowerCase() !== host.toLowerCase()) {
+      errors.push(
+        `${p.redirectEnv} host ("${parsed.host}") must match EXPO_PUBLIC_AUTH_LINK_HOST ("${host}") so iOS Universal Links and Android App Links can intercept the callback.`,
+      );
+    }
+    if (parsed.pathname !== p.expectedPath) {
+      errors.push(`${p.redirectEnv} path ("${parsed.pathname}") must be exactly "${p.expectedPath}".`);
+    }
+  }
+
+  if (errors.length) {
+    throw new Error(`[Bottle Universe] Invalid production OAuth configuration:\n- ${errors.join('\n- ')}`);
+  }
+}
+
+module.exports = ({ config }) => {
+  const env = process.env;
+  const isProduction = env.EAS_BUILD_PROFILE === 'production' || env.APP_ENV === 'production';
+  const existingDomains = (config.ios && config.ios.associatedDomains) || [];
+  // src/auth/config.ts 의 AUTH_LINK_HOST 와 같은 정규화 — 두 곳은 항상 같은 호스트여야 한다.
+  const host = normalizeHost(env.EXPO_PUBLIC_AUTH_LINK_HOST);
+
+  if (isProduction) {
+    validateProductionOAuth(env, host, existingDomains);
+  }
+
   if (!host) return config;
+
+  const iosDomains = [`applinks:${host}`, `webcredentials:${host}`].filter((d) => !existingDomains.includes(d));
 
   return {
     ...config,
+    ios: {
+      ...config.ios,
+      associatedDomains: [...existingDomains, ...iosDomains],
+    },
     android: {
       ...config.android,
       intentFilters: [

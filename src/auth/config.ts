@@ -45,14 +45,35 @@ export const AUTH_LINK_HOST: string | undefined = clean(RAW.AUTH_LINK_HOST)
 
 // provider authorization 요청에 쓰는 redirect_uri. 이 문자열은 Google Console · Kakao Developers ·
 // authorization 요청 · 백엔드 POST 의 redirect_uri 에 "바이트 단위로 동일"해야 한다(백엔드 확정 사항).
-// 우선순위: ① EXPO_PUBLIC_{GOOGLE,KAKAO}_REDIRECT_URI(명시값) ② App Link(Android + AUTH_LINK_HOST 설정 시)
-//           ③ 앱 스킴 기본값 — 도메인 확정 전 로컬 개발용. Google Web client 는 커스텀 스킴을 거부하므로 Google 은 ①/② 필요.
-// ②를 Android 로 한정하는 이유: 백엔드 결정이 Android App Link 뿐이고, iOS 는 https redirect 를 받으려면
-// iOS 17.4+ 와 preferUniversalLinks 가 필요하며 웹은 팝업 origin 이 달라 https 도메인으로 돌아올 수 없다.
-const defaultRedirect = (provider: Provider): string =>
-  Platform.OS === 'android' && AUTH_LINK_HOST
-    ? `https://${AUTH_LINK_HOST}/oauth/${provider}/callback`
-    : makeRedirectUri({ scheme: 'bottleuniverse', path: `oauth/${provider}/callback` });
+// 우선순위: ① EXPO_PUBLIC_{GOOGLE,KAKAO}_REDIRECT_URI(명시값) ② App Link / Universal Link(Android·iOS + AUTH_LINK_HOST 설정 시)
+//           ③ 앱 스킴 기본값 — 개발 환경 전용. 운영(release) 네이티브 빌드에서는 커스텀 스킴으로 폴백하지 않는다.
+// 웹은 팝업 origin 이 달라 https 인증 도메인으로 돌아올 수 없어 makeRedirectUri 로 현재 origin 을 사용한다.
+const isNativePlatform = (): boolean => Platform.OS === 'android' || Platform.OS === 'ios';
+
+const defaultRedirect = (provider: Provider): string => {
+  if (isNativePlatform()) {
+    if (AUTH_LINK_HOST) return `https://${AUTH_LINK_HOST}/oauth/${provider}/callback`;
+    // 운영 네이티브 빌드에서 AUTH_LINK_HOST 미설정 시 커스텀 스킴으로 조용히 내려가지 않는다.
+    if (isReleaseBuild()) return '';
+  }
+  return makeRedirectUri({ scheme: 'bottleuniverse', path: `oauth/${provider}/callback` });
+};
+
+// 운영 네이티브 빌드에서는 HTTPS redirect, Associated Domains(AUTH_LINK_HOST), 공급자별 정확한 callback 경로, PKCE 가 모두 일치해야 한다.
+export function isValidOAuthRedirect(provider: Provider, redirectUri: string, usePKCE: boolean): boolean {
+  if (!isReleaseBuild() || !isNativePlatform()) return !!redirectUri;
+  if (!AUTH_LINK_HOST || !usePKCE || !redirectUri) return false;
+  try {
+    const u = new URL(redirectUri);
+    return (
+      u.protocol === 'https:' &&
+      u.host.toLowerCase() === AUTH_LINK_HOST.toLowerCase() &&
+      u.pathname === `/oauth/${provider}/callback`
+    );
+  } catch {
+    return false;
+  }
+}
 
 export interface ProviderConfig {
   clientId: string;
@@ -65,13 +86,15 @@ export interface ProviderConfig {
 }
 
 export function providerConfig(provider: Provider): ProviderConfig {
+  const release = isReleaseBuild();
   if (provider === 'google') {
     return {
       // 백엔드가 code 교환에 쓰는 "Web application" OAuth client 의 ID 와 동일해야 한다(문서 §10).
       clientId: clean(RAW.GOOGLE_CLIENT_ID) ?? '',
       redirectUri: clean(RAW.GOOGLE_REDIRECT_URI) ?? defaultRedirect('google'),
       scopes: words(RAW.GOOGLE_SCOPES, 'openid email profile'),
-      usePKCE: clean(RAW.GOOGLE_USE_PKCE) !== 'false', // 기본 on(S256)
+      // 운영 빌드에서는 PKCE 를 항상 강제한다.
+      usePKCE: release ? true : clean(RAW.GOOGLE_USE_PKCE) !== 'false', // 기본 on(S256)
       authorizationEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
       tokenEndpoint: 'https://oauth2.googleapis.com/token',
       extraParams: { prompt: 'select_account' },
@@ -87,11 +110,14 @@ export function providerConfig(provider: Provider): ProviderConfig {
     clientId: clean(RAW.KAKAO_CLIENT_ID) ?? '',
     redirectUri: clean(RAW.KAKAO_REDIRECT_URI) ?? defaultRedirect('kakao'),
     scopes: [],
-    usePKCE: clean(RAW.KAKAO_USE_PKCE) !== 'false',
+    usePKCE: release ? true : clean(RAW.KAKAO_USE_PKCE) !== 'false',
     authorizationEndpoint: 'https://kauth.kakao.com/oauth/authorize',
     tokenEndpoint: 'https://kauth.kakao.com/oauth/token',
     extraParams: kakaoScopes.length ? { scope: kakaoScopes.join(',') } : undefined,
   };
 }
 
-export const isProviderConfigured = (provider: Provider): boolean => !!providerConfig(provider).clientId;
+export const isProviderConfigured = (provider: Provider): boolean => {
+  const cfg = providerConfig(provider);
+  return !!cfg.clientId && isValidOAuthRedirect(provider, cfg.redirectUri, cfg.usePKCE);
+};

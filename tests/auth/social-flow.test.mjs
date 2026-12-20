@@ -80,7 +80,16 @@ test('Kakao: 경로·client id·redirect·scope', async () => {
   const cfg = browser.requests[0].config;
   assert.equal(cfg.clientId, 'kakao-rest-key');
   assert.deepEqual(cfg.scopes, []);
+  assert.equal(browser.requests[0].promptOptions.preferUniversalLinks, undefined);
   assert.equal(browser.requests[0].discovery.authorizationEndpoint, 'https://kauth.kakao.com/oauth/authorize');
+});
+
+test('iOS + https redirect → preferUniversalLinks: true 로 Universal Link 콜백 활성화', async () => {
+  Platform.OS = 'ios';
+  const calls = backend(200, loginBody());
+  await socialLogin('kakao');
+  assert.equal(calls[0].body.redirect_uri, 'https://auth.example.com/oauth/kakao/callback');
+  assert.equal(browser.requests[0].promptOptions.preferUniversalLinks, true);
 });
 
 test('nickname 은 JSON 최상위 필드로, 앞뒤 공백 제거 후 전송', async () => {

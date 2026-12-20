@@ -9,7 +9,7 @@ import { Btn, Field, FormNotice, T } from '../components/ui';
 import { isValidNickname } from '../auth/nickname';
 import { tr } from '../i18n';
 
-const PROVIDER_LABEL: Record<string, () => string> = { google: () => 'Google', kakao: () => tr('Kakao', '카카오') };
+const PROVIDER_LABEL: Record<string, () => string> = { apple: () => 'Apple', google: () => 'Google', kakao: () => tr('Kakao', '카카오') };
 
 export default function SocialNicknameScreen() {
   const { st, set, submitSocialNickname, cancelSocialNickname } = useBU();
@@ -23,8 +23,8 @@ export default function SocialNicknameScreen() {
   return (
     <View>
       <T sb style={{ fontSize: 17, marginTop: 20 }}>{tr(`First time with ${PROVIDER_LABEL[provider]?.() || provider}`, `${PROVIDER_LABEL[provider]?.() || provider} 계정이 처음이시네요`)}</T>
-      <T style={{ fontSize: 11, color: ink(55), marginTop: 6, lineHeight: 16.5 }}>
-        {tr('Set the nickname you’ll use in Bottle Universe to finish connecting.\nWhen you tap Continue, the sign-in window opens again briefly to confirm.', 'Bottle Universe 에서 사용할 닉네임을 설정하면 연동이 완료됩니다.\n계속하기를 누르면 확인을 위해 로그인 창이 잠깐 다시 열렸다 닫혀요.')}
+      <T style={{ fontSize: 12, color: ink(55), marginTop: 6, lineHeight: 18 }}>
+        {tr('Set the nickname you’ll use in Bottle Universe to finish signing up.', 'Bottle Universe에서 사용할 닉네임을 설정하면 가입이 완료됩니다.')}
       </T>
 
       <View style={{ marginTop: 24, gap: 16 }}>

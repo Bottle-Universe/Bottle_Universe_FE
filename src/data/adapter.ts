@@ -13,7 +13,8 @@
 //   병합 즉시 bus.emit('bu-data-updated') → 3D 우주 점이 자동 갱신됨
 //   installAdapter()를 호출하면 레퍼런스와 동일하게 BU.adapter 로도 접근 가능
 //   (pandas 프리뷰의 index_col=0 형태 CSV — 빈 첫 헤더 셀 — 도 그대로 처리)
-import { BU, Bottle, Cat } from './bottles';
+import { BU } from './bottles';
+import type { Bottle, Cat } from './bottles';
 import { bus } from '../lib/events';
 
 export type AdapterKind = 'wikiliq_spirit' | 'wikiliq_beer' | 'wine_enthusiast' | 'whisky_meta' | 'breweries' | 'bjcp';

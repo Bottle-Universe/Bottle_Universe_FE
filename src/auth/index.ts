@@ -5,41 +5,111 @@ import type { AuthUser, StoredSession } from './types';
 import { authApi, emailAuthApi } from './api';
 import { authorize } from './social';
 import type { AuthorizeOptions } from './social';
+import { authorizeApple } from './apple';
 import { setSession } from './session';
 import { AuthError, authErrorMessage } from './errors';
 import { tr } from '../i18n';
 
 export type { Provider } from './config';
+export type SocialProvider = Provider | 'apple';
 export { isProviderConfigured } from './config';
 export type { AuthUser, LoginResponse, StoredSession } from './types';
 export { AuthError } from './errors';
 export type { AuthErrorCode } from './errors';
+export { runAuthExclusive } from './mutex';
 export {
   restoreSession,
   getSession,
+  getSessionEpoch,
+  getSessionSnapshot,
   ensureFreshSession,
   getValidAccessToken,
   loadMe,
   authorizedFetch,
   logoutSession as logout,
+  deleteAccountSession as deleteAccount,
   setForcedLogoutHandler,
 } from './session';
+export type { SessionSnapshot, DeleteAccountTarget, DeleteAccountSessionResult } from './session';
+export {
+  loadPendingDeletion,
+  clearPendingDeletion,
+  clearUnconfirmedDeletionForUser,
+  deleteAccountErrorAction,
+  discardUnconfirmedLocalData,
+  finalizeAccountCleanup,
+  runAccountDeletion,
+  recoverPendingDeletion,
+} from './deletion';
+export type {
+  DeleteAccountErrorAction,
+  PendingDeletionRecord,
+  AccountCleanupResult,
+  RunAccountDeletionResult,
+  PendingDeletionRecoveryResult,
+} from './deletion';
+export {
+  trackTempFileUri,
+  getTrackedTempFiles,
+  clearTrackedTempFilesMemory,
+  deleteTempFilesForAccount,
+} from './tempFiles';
 
 // 소셜 로그인 전체 흐름: 브라우저에서 code 받기 → 백엔드 교환 → 세션 저장.
 // nickname 은 요청 JSON 최상위 필드(백엔드 확정) — 신규 소셜 가입에는 필수, 기존 계정이면 생략 가능.
 // 닉네임 없이 보낸 신규 가입은 422 nickname_required 로 거절되는데, 그 시점에 authorization code 는 이미
 // 소모돼(1회용, 문서 §8) 닉네임을 받은 뒤 브라우저 로그인을 처음부터 다시 해서 새 code 를 받아야 한다.
 // 그 재연동은 opts.reauth 로 호출해 계정 선택 화면을 생략한다(social.ts AuthorizeOptions).
-export async function socialLogin(provider: Provider, nickname?: string, opts: AuthorizeOptions = {}): Promise<StoredSession> {
+export interface AppleFullNameCache {
+  user: string; // Apple cred.user(sub)
+  fullName: string;
+}
+
+export interface SocialLoginOptions extends AuthorizeOptions {
+  appleFullName?: AppleFullNameCache; // 현재 가입 재시도(reauth) + 동일 Apple 사용자(user/sub)일 때만 폴백
+  onAppleFullName?: (cache: AppleFullNameCache) => void;
+}
+
+export async function socialLogin(provider: SocialProvider, nickname?: string, opts: SocialLoginOptions = {}): Promise<StoredSession> {
+  const trimmedNickname = nickname?.trim();
+  if (provider === 'apple') {
+    const res = await authorizeApple();
+    if (res.fullName && res.user) opts.onAppleFullName?.({ user: res.user, fullName: res.fullName });
+    // Apple 은 최초 인증 1회에만 fullName 을 돌려준다 — 현재 가입 재시도(reauth)이면서 동일 Apple 사용자(user)일 때만 폴백한다.
+    const sameUserFallback = opts.reauth && opts.appleFullName && opts.appleFullName.user === res.user
+      ? opts.appleFullName.fullName.trim()
+      : undefined;
+    const fullName = res.fullName || sameUserFallback;
+    const payload: {
+      identity_token: string;
+      authorization_code: string;
+      nonce: string;
+      full_name?: string;
+      nickname?: string;
+    } = {
+      identity_token: res.identityToken,
+      authorization_code: res.authorizationCode,
+      nonce: res.nonce,
+    };
+    if (fullName) payload.full_name = fullName.slice(0, 100);
+    if (trimmedNickname) payload.nickname = trimmedNickname;
+    const login = await authApi.appleOAuth(payload);
+    return setSession(login);
+  }
   const res = await authorize(provider, opts);
   const payload: { code: string; redirect_uri: string; code_verifier?: string; nickname?: string } = {
     code: res.code,
     redirect_uri: res.redirectUri,
   };
   if (res.codeVerifier) payload.code_verifier = res.codeVerifier; // PKCE 안 썼으면 필드 생략(문서 §2)
-  const trimmedNickname = nickname?.trim();
   if (trimmedNickname) payload.nickname = trimmedNickname;
   const login = await authApi.oauth(provider, payload);
+  return setSession(login);
+}
+
+// 소셜 신규 가입 2단계 — 1차 로그인에서 받은 signup_token 과 닉네임으로 재로그인 없이 가입 완료.
+export async function completeSocialSignup(signupToken: string, nickname: string): Promise<StoredSession> {
+  const login = await authApi.oauthComplete({ signup_token: signupToken, nickname: nickname.trim() });
   return setSession(login);
 }
 
@@ -87,3 +157,5 @@ export const errorMessage = (e: unknown): string =>
   e instanceof AuthError ? authErrorMessage(e) : tr('Something went wrong while signing in.', '로그인 중 오류가 발생했습니다.');
 
 export const errorCode = (e: unknown): string | null => (e instanceof AuthError ? e.code : null);
+
+export const signupTokenOf = (e: unknown): string | null => (e instanceof AuthError ? e.signupToken : null);

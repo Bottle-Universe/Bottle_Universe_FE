@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-const { isSignedIn, openAuthPatch, closeAuthPatch } = await import('../../src/state/authNav.ts');
+const { isSignedIn, openAuthPatch, closeAuthPatch, resetScanPatch } = await import('../../src/state/authNav.ts');
 
 const base = { page: null, backTo: null, authReturn: null, authView: 'signup', socialNicknamePrompt: 'kakao',
   authPassword: 'pw', authPasswordConfirm: 'pw', authError: '오류', authErrorCode: 'x', authNotice: '안내' };
@@ -44,4 +44,10 @@ test('돌아갈 곳 정보가 없으면 탭 화면으로', () => {
   const p = closeAuthPatch({ ...base, page: 'auth' });
   assert.equal(p.page, null);
   assert.equal(p.backTo, null);
+});
+
+test('[최종 4번] resetScanPatch: 세션/계정 세대 전환 시 진행 중 스캔 잠금을 해제한다', () => {
+  assert.deepEqual(resetScanPatch({ scanning: true, step: 2, scanResultOn: false }), { scanning: false, step: 0, scanResultOn: false });
+  assert.deepEqual(resetScanPatch({ scanning: false, step: 0, scanResultOn: true }), { scanning: false, step: 0, scanResultOn: false });
+  assert.deepEqual(resetScanPatch({ scanning: false, step: 0, scanResultOn: false }), {});
 });

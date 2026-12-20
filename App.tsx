@@ -1,7 +1,7 @@
 // Bottle Universe — 앱 셸: 폰트 로드 + 레이어 구조 (우주 3D 최하층 상시 마운트)
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Platform, View } from 'react-native';
+import { ActivityIndicator, Animated, Modal, Platform, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import {
   useFonts,
@@ -9,7 +9,8 @@ import {
   SpaceGrotesk_500Medium,
   SpaceGrotesk_700Bold,
 } from '@expo-google-fonts/space-grotesk';
-import { C } from './src/theme/tokens';
+import { C, paper, radius } from './src/theme/tokens';
+import { T } from './src/components/ui';
 import { BUProvider, useBU } from './src/state/store';
 import AtlasScreen from './src/screens/AtlasScreen';
 import { Cosmos } from './src/components/Cosmos';
@@ -29,7 +30,9 @@ import MyReviewsScreen from './src/screens/MyReviewsScreen';
 import AuthScreen from './src/screens/AuthScreen';
 import IntroScreen from './src/screens/IntroScreen';
 import EmailVerifyScreen from './src/screens/EmailVerifyScreen';
-import { loadLang, useLang } from './src/i18n';
+import { EMAIL_AUTH_ENABLED } from './src/auth/features';
+import { loadLang, tr, useLang } from './src/i18n';
+import { loadAiConsent } from './src/legal/aiConsent';
 import { FadePresence, SheetIn, ease, motionReduced } from './src/components/Motion';
 import type { Tab } from './src/state/store';
 import { isSignedIn } from './src/state/authNav';
@@ -65,7 +68,7 @@ function Shell() {
       <SecondaryStage tab={st.tab} />
 
       {/* z3 — 플로팅 탭 바 */}
-      {!st.introOn && <TabBar />}
+      {st.authReady && !st.introOn && <TabBar />}
 
       {/* z4 — 스캔 결과(후보 확인) 팝업 */}
       {st.scanResultOn && (
@@ -119,17 +122,49 @@ function Shell() {
         </SheetIn>
       )}
 
-      {/* z6 — 첫 진입 랜딩(로고) — '탐험 시작'으로 닫힘 */}
-      <FadePresence show={st.introOn} duration={520} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 6 }}>
+      {/* z6 — 첫 진입 랜딩(로고·로그인) — 세션 확인(authReady) 완료 후 비로그인일 때만 표시해 로그인 화면 스침 방지 */}
+      <FadePresence show={st.authReady && st.introOn} duration={520} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 6 }}>
         <IntroScreen />
       </FadePresence>
 
+      {/* 세션 확인 중(수십 ms) — 로그인 화면이나 우주 화면이 잠깐 스치지 않게 어두운 바탕 유지 */}
+      {!st.authReady && (
+        <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 6, backgroundColor: C.bg }} />
+      )}
+
       {/* z7 — 이메일 인증 딥링크 결과 — 언제 열려도(인트로 위에도) 보이도록 최상위 */}
-      {st.emailVerify && (
+      {EMAIL_AUTH_ENABLED && st.emailVerify && (
         <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 7 }}>
           <EmailVerifyScreen />
         </View>
       )}
+
+      {/* z8 — 회원 탈퇴·기기 데이터 정리 진행 중 전체 화면 조작 차단 오버레이(원칙 B) */}
+      <Modal visible={st.accountDeleting} transparent animationType="fade" onRequestClose={() => {}}>
+        <View style={{ flex: 1, backgroundColor: paper(82), alignItems: 'center', justifyContent: 'center', padding: 28 }}>
+          <View
+            style={{
+              backgroundColor: C.sheet,
+              borderRadius: radius,
+              borderWidth: 1,
+              borderColor: C.neutral200,
+              paddingHorizontal: 24,
+              paddingVertical: 22,
+              alignItems: 'center',
+              gap: 12,
+              minWidth: 220,
+            }}
+          >
+            <ActivityIndicator size="large" color={C.accent} />
+            <T sb style={{ fontSize: 15, textAlign: 'center' }}>
+              {tr('Processing account deletion…', '회원 탈퇴를 처리하고 있어요…')}
+            </T>
+            <T style={{ fontSize: 12, color: C.muted, textAlign: 'center' }}>
+              {tr('Please wait until this finishes.', '완료될 때까지 잠시만 기다려 주세요.')}
+            </T>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 
@@ -206,7 +241,7 @@ export default function App() {
     BUSerifKR: require('./assets/fonts/BUSerifKR-Regular.ttf'),
   });
   const [langReady, setLangReady] = useState(false);
-  useEffect(() => { loadLang().finally(() => setLangReady(true)); }, []);
+  useEffect(() => { Promise.all([loadLang(), loadAiConsent()]).finally(() => setLangReady(true)); }, []);
   if ((!loaded && !fontError) || !langReady) return <View style={{ flex: 1, backgroundColor: C.bg }} />;
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>

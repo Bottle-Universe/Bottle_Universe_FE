@@ -7,6 +7,8 @@ import { C, font, ink, paper, radius, shadow } from '../theme/tokens';
 import { Btn, FormNotice, T } from '../components/ui';
 import { AXIS_INFO, FLAVOR_AXES, FlavorAxis, FlavorScores, SCORE_MAX, SCORE_MIN, emptyScores, ratedCount } from '../reviews/axes';
 import { LONG_MAX, LONG_MIN, Review, ReviewType, reviewApi, reviewErrorMessage } from '../reviews/api';
+import { AiConsentModal } from '../components/AiConsentModal';
+import { setAiConsent, useAiConsent } from '../legal/aiConsent';
 import { tr } from '../i18n';
 
 const SLIDER_REST = 5; // 미평가 축의 썸 표시 위치 — 값으로 제출되지 않음
@@ -29,6 +31,9 @@ export default function ReviewSheet({
   const [body, setBody] = useState(existing && existing.type === 'long' ? existing.body || '' : '');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const aiConsent = useAiConsent();
+  const [consentOpen, setConsentOpen] = useState(false);
+  const [aiDeclinedNote, setAiDeclinedNote] = useState(false);
 
   // 등장 — 배경 페이드 + 시트 슬라이드업
   const anim = useRef(new Animated.Value(0)).current;
@@ -44,7 +49,7 @@ export default function ReviewSheet({
   const setAxis = (ax: FlavorAxis, v: number | null) =>
     setScores((s) => ({ ...s, [ax]: v == null ? null : Math.max(SCORE_MIN, Math.min(SCORE_MAX, Math.round(v))) }));
 
-  const submit = async () => {
+  const saveReview = async () => {
     if (!canSubmit) return;
     setBusy(true);
     setErr(null);
@@ -58,11 +63,34 @@ export default function ReviewSheet({
     }
   };
 
+  const submit = () => {
+    if (!canSubmit) return;
+    if (step === 'long' && aiConsent !== 'granted') {
+      setConsentOpen(true);
+      return;
+    }
+    void saveReview();
+  };
+
+  const handleConsentAgree = async () => {
+    setConsentOpen(false);
+    setAiDeclinedNote(false);
+    await setAiConsent('granted');
+    void saveReview();
+  };
+
+  const handleConsentDecline = async () => {
+    setConsentOpen(false);
+    await setAiConsent('denied');
+    setAiDeclinedNote(true);
+  };
+
   // Android 뒤로가기 — 작성 창만 닫는다(저장 중엔 무시). 앱 전체 처리(useHardwareBack)보다 나중에 등록돼 먼저 받는다.
-  const backRef = useRef({ busy, onClose });
-  backRef.current = { busy, onClose };
+  const backRef = useRef({ busy, consentOpen, onClose });
+  backRef.current = { busy, consentOpen, onClose };
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (backRef.current.consentOpen) { setConsentOpen(false); return true; }
       if (!backRef.current.busy) backRef.current.onClose();
       return true;
     });
@@ -128,7 +156,15 @@ export default function ReviewSheet({
           >
             {step === 'pick' && <PickStep onPick={setStep} />}
             {step === 'short' && <ShortStep scores={scores} setAxis={setAxis} disabled={busy} />}
-            {step === 'long' && <LongStep body={body} setBody={setBody} disabled={busy} />}
+            {step === 'long' && (
+              <LongStep
+                body={body}
+                setBody={setBody}
+                disabled={busy}
+                aiDeclined={aiDeclinedNote || aiConsent === 'denied'}
+                onSwitchToShort={() => { setErr(null); setAiDeclinedNote(false); setStep('short'); }}
+              />
+            )}
           </ScrollView>
 
           {/* 하단 액션 */}
@@ -150,6 +186,13 @@ export default function ReviewSheet({
           )}
         </Animated.View>
       </KeyboardAvoidingView>
+      <AiConsentModal
+        visible={consentOpen}
+        context="review"
+        onAgree={() => { void handleConsentAgree(); }}
+        onDecline={() => { void handleConsentDecline(); }}
+        onClose={() => setConsentOpen(false)}
+      />
     </View>
   );
 }
@@ -258,12 +301,37 @@ function ShortStep({ scores, setAxis, disabled }: { scores: FlavorScores; setAxi
 }
 
 // 긴 리뷰 — 본문 입력. 분석은 저장 후 서버에서 비동기로 진행.
-function LongStep({ body, setBody, disabled }: { body: string; setBody: (s: string) => void; disabled?: boolean }) {
+function LongStep({
+  body, setBody, disabled, aiDeclined, onSwitchToShort,
+}: {
+  body: string;
+  setBody: (s: string) => void;
+  disabled?: boolean;
+  aiDeclined?: boolean;
+  onSwitchToShort: () => void;
+}) {
   return (
-    <View style={{ paddingBottom: 6 }}>
-      <T style={{ fontSize: 11, lineHeight: 16, color: ink(60), marginBottom: 8 }}>
-        {tr('Describe the aroma, palate and finish. After you submit, our AI scores the flavor notes you mention — notes you don’t mention stay unrated.', '향, 맛, 여운을 적어 주세요. 등록하면 AI가 언급한 향미에 점수를 매겨요 — 언급하지 않은 향미는 평가하지 않아요.')}
+    <View style={{ paddingBottom: 6, gap: 10 }}>
+      <T style={{ fontSize: 11, lineHeight: 16, color: ink(60) }}>
+        {tr('Describe the aroma, palate and finish. After you submit, our AI (Anthropic) scores the flavor notes you mention — notes you don’t mention stay unrated.', '향, 맛, 여운을 적어 주세요. 등록하면 외부 AI(Anthropic)가 언급한 향미에 점수를 매겨요 — 언급하지 않은 향미는 평가하지 않아요.')}
       </T>
+      {aiDeclined && (
+        <View style={{ backgroundColor: C.card, borderRadius: radius, padding: 12, gap: 8, borderWidth: 1, borderColor: C.neutral200 }}>
+          <T style={{ fontSize: 11.5, lineHeight: 17, color: ink(75) }}>
+            {tr(
+              'External AI data sharing is declined, so written reviews are not sent for AI analysis. You can rate flavor notes directly without AI using a quick review, or tap Submit to review consent again.',
+              '외부 AI 데이터 전송을 거부해 글 리뷰는 전송하지 않아요. AI 없이 간단 리뷰(슬라이더)로 평가하거나, 등록을 눌러 다시 동의할 수 있어요.',
+            )}
+          </T>
+          <Btn
+            kind="secondary"
+            label={tr('Switch to quick review (no AI)', '간단 리뷰로 전환 (AI 미사용)')}
+            onPress={disabled ? undefined : onSwitchToShort}
+            style={{ alignSelf: 'flex-start' }}
+            textStyle={{ fontSize: 12 }}
+          />
+        </View>
+      )}
       <TextInput
         value={body}
         onChangeText={(t) => setBody(t.slice(0, LONG_MAX))}

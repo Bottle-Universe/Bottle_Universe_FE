@@ -7,6 +7,7 @@ import { mockFetch, reply, loginBody } from '../auth/helpers.mjs';
 const S = await import('../../src/auth/session.ts');
 const { reviewApi, ReviewError, reviewErrorMessage, LONG_MIN, LONG_MAX } = await import('../../src/reviews/api.ts');
 const { FLAVOR_AXES, emptyScores } = await import('../../src/reviews/axes.ts');
+const { setAiConsent, setAiConsentScope, __resetAiConsentForTest } = await import('../../src/legal/aiConsent.ts');
 
 const PID = 'whisky_1975';
 const BASE = `/v1/products/${PID}/reviews`;
@@ -20,7 +21,10 @@ const rawReview = (over = {}) => ({
 });
 
 beforeEach(async () => {
+  __resetAiConsentForTest();
   await S.setSession(loginBody());
+  await setAiConsentScope('user-uuid-1');
+  await setAiConsent('granted');
   S.setForcedLogoutHandler(() => {});
 });
 
@@ -149,4 +153,59 @@ test('세션이 없으면 요청 없이 login_required', async () => {
   const calls = mockFetch(async () => reply(200, rawReview()));
   await assert.rejects(reviewApi.getMine(PID), (e) => e.code === 'login_required');
   assert.equal(calls.length, 0);
+});
+
+// ── 2차 리뷰 5번: 글 리뷰·재분석 전송 직전 AI 동의 재확인 ──
+
+test('[2차 5번] AI 미동의 시 글 리뷰(long)와 retryAnalysis 는 0건 전송으로 차단되고 간단 리뷰(short)는 통과한다', async () => {
+  await setAiConsent('denied');
+  const calls = mockFetch(async () => reply(201, rawReview()));
+
+  await assert.rejects(
+    reviewApi.save(PID, { type: 'long', body: 'rich sherry and gentle peat smoke' }, false),
+    (e) => e instanceof ReviewError && e.code === 'ai_consent_required',
+  );
+  await assert.rejects(
+    reviewApi.retryAnalysis(PID),
+    (e) => e instanceof ReviewError && e.code === 'ai_consent_required',
+  );
+  assert.equal(calls.length, 0);
+
+  // short 리뷰는 AI 를 쓰지 않으므로 정상 통과
+  await reviewApi.save(PID, { type: 'short', scores: { ...emptyScores(), sweet: 6 } }, false);
+  assert.equal(calls.length, 1);
+});
+
+test('[2차 5번] 글 리뷰 POST→409→PUT 재전송 직전 동의가 철회되면 PUT 을 보내지 않고 ai_consent_required 로 차단한다', async () => {
+  const calls = mockFetch(async (req) => {
+    if (req.method === 'POST') {
+      await setAiConsent('denied');
+      return reply(409, err('review_already_exists'));
+    }
+    return reply(200, rawReview({ type: 'long', body: 'updated' }));
+  });
+  await assert.rejects(
+    reviewApi.save(PID, { type: 'long', body: 'rich dried fruit and oak vanilla' }, false),
+    (e) => e instanceof ReviewError && e.code === 'ai_consent_required',
+  );
+  assert.equal(calls.length, 1, 'POST 이후 PUT 재전송이 차단되어야 함');
+  assert.equal(calls[0].method, 'POST');
+});
+
+test('[2차 5번] 글 리뷰 401→refresh 도중 동의가 철회되면 갱신 후 재전송을 보내지 않는다', async () => {
+  const calls = mockFetch(async (req) => {
+    if (req.path === BASE && req.headers.Authorization === 'Bearer ACCESS-1') {
+      return reply(401, err('invalid_access_token'));
+    }
+    if (req.path === '/v1/auth/refresh') {
+      await setAiConsent('denied');
+      return reply(200, loginBody({ access_token: 'ACCESS-2', refresh_token: 'REFRESH-2' }));
+    }
+    return reply(201, rawReview({ type: 'long', body: 'retried' }));
+  });
+  await assert.rejects(
+    reviewApi.save(PID, { type: 'long', body: 'rich dried fruit and oak vanilla' }, false),
+    (e) => e instanceof ReviewError && e.code === 'ai_consent_required',
+  );
+  assert.equal(calls.filter((c) => c.path === BASE).length, 1, 'refresh 후 재전송이 차단되어야 함');
 });

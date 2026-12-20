@@ -40,11 +40,12 @@ test('호스트 미설정 → 앱 스킴 기본값(도메인 확정 전 로컬 �
   assert.equal(c.providerConfig('kakao').redirectUri, 'bottleuniverse://oauth/kakao/callback');
 });
 
-test('iOS·웹은 호스트가 있어도 앱 스킴 fallback(https redirect 를 받을 수 없음)', async () => {
-  for (const os of ['ios', 'web']) {
-    const c = await load({ EXPO_PUBLIC_AUTH_LINK_HOST: 'auth.example.com' }, os);
-    assert.equal(c.providerConfig('google').redirectUri, 'bottleuniverse://oauth/google/callback', os);
-  }
+test('iOS + AUTH_LINK_HOST → https Universal Link, 웹은 fallback', async () => {
+  const ios = await load({ EXPO_PUBLIC_AUTH_LINK_HOST: 'auth.example.com' }, 'ios');
+  assert.equal(ios.providerConfig('google').redirectUri, 'https://auth.example.com/oauth/google/callback');
+  assert.equal(ios.providerConfig('kakao').redirectUri, 'https://auth.example.com/oauth/kakao/callback');
+  const web = await load({ EXPO_PUBLIC_AUTH_LINK_HOST: 'auth.example.com' }, 'web');
+  assert.equal(web.providerConfig('google').redirectUri, 'bottleuniverse://oauth/google/callback');
 });
 
 test('인증 API 주소 우선순위: AUTH_API_URL > API_URL > localhost, 끝 슬래시 제거', async () => {
@@ -106,4 +107,48 @@ test('Kakao scope 는 쉼표 구분으로 extraParams.scope 에 — 공백·쉼�
   // Google 은 그대로 공백 구분 배열(라이브러리가 공백으로 join)
   const g = (await load({ EXPO_PUBLIC_GOOGLE_SCOPES: 'openid,email profile' })).providerConfig('google');
   assert.deepEqual(g.scopes, ['openid', 'email', 'profile']);
+});
+
+test('[Important 5] 운영 네이티브 빌드(__DEV__=false)에서는 커스텀 스킴 폴백·호스트 불일치·PKCE 해제를 차단한다', async () => {
+  globalThis.__DEV__ = false;
+  try {
+    // 1) AUTH_LINK_HOST 미설정 → 커스텀 스킴으로 내려가지 않고 미설정 판정
+    const noHost = await load({ EXPO_PUBLIC_GOOGLE_CLIENT_ID: 'g' }, 'ios');
+    assert.equal(noHost.providerConfig('google').redirectUri, '');
+    assert.equal(noHost.isProviderConfigured('google'), false);
+
+    // 2) redirect 호스트가 AUTH_LINK_HOST 와 다르면 차단
+    const mismatch = await load({
+      EXPO_PUBLIC_AUTH_LINK_HOST: 'auth.bottleuniverse.app',
+      EXPO_PUBLIC_GOOGLE_CLIENT_ID: 'g',
+      EXPO_PUBLIC_GOOGLE_REDIRECT_URI: 'https://wrong.example.com/oauth/google/callback',
+    }, 'ios');
+    assert.equal(mismatch.isProviderConfigured('google'), false);
+
+    // 3) 커스텀 스킴 또는 공급자별 정확한 경로가 아닌 redirect 차단
+    const customScheme = await load({
+      EXPO_PUBLIC_AUTH_LINK_HOST: 'auth.bottleuniverse.app',
+      EXPO_PUBLIC_KAKAO_CLIENT_ID: 'k',
+      EXPO_PUBLIC_KAKAO_REDIRECT_URI: 'bottleuniverse://oauth/kakao/callback',
+    }, 'android');
+    assert.equal(customScheme.isProviderConfigured('kakao'), false);
+
+    const wrongPath = await load({
+      EXPO_PUBLIC_AUTH_LINK_HOST: 'auth.bottleuniverse.app',
+      EXPO_PUBLIC_GOOGLE_CLIENT_ID: 'g',
+      EXPO_PUBLIC_GOOGLE_REDIRECT_URI: 'https://auth.bottleuniverse.app/oauth/kakao/callback',
+    }, 'ios');
+    assert.equal(wrongPath.isProviderConfigured('google'), false);
+
+    // 4) USE_PKCE=false 여도 운영 빌드에서는 PKCE 를 강제 유지
+    const pkceForced = await load({
+      EXPO_PUBLIC_AUTH_LINK_HOST: 'auth.bottleuniverse.app',
+      EXPO_PUBLIC_GOOGLE_CLIENT_ID: 'g',
+      EXPO_PUBLIC_GOOGLE_USE_PKCE: 'false',
+    }, 'ios');
+    assert.equal(pkceForced.providerConfig('google').usePKCE, true);
+    assert.equal(pkceForced.isProviderConfigured('google'), true);
+  } finally {
+    delete globalThis.__DEV__;
+  }
 });

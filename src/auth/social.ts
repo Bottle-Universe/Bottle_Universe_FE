@@ -1,5 +1,6 @@
 // auth/social.ts — provider(Google/Kakao) authorization code flow 의 "앞단".
 // 시스템 브라우저로 authorization code 만 받아온다. code→token 교환은 백엔드가 한다(문서 §2·§9).
+import { Platform } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
 import { AuthRequest, CodeChallengeMethod, ResponseType } from 'expo-auth-session';
 import type { AuthRequestPromptOptions, DiscoveryDocument } from 'expo-auth-session';
@@ -30,7 +31,7 @@ export interface AuthorizeOptions {
 
 export async function authorize(provider: Provider, opts: AuthorizeOptions = {}): Promise<AuthCodeResult> {
   if (!isProviderConfigured(provider)) {
-    throw new AuthError('config_missing', `${provider} client id (EXPO_PUBLIC_${provider.toUpperCase()}_CLIENT_ID) 미설정`);
+    throw new AuthError('config_missing', `${provider} OAuth 설정 누락 또는 운영 HTTPS redirect 불일치`);
   }
 
   const base = providerConfig(provider);
@@ -51,7 +52,10 @@ export async function authorize(provider: Provider, opts: AuthorizeOptions = {})
     // state 는 미지정 시 AuthRequest 가 예측 불가능한 값으로 자동 생성(문서 §9.2)
   });
 
-  const promptOptions: AuthRequestPromptOptions = { showInRecents: false };
+  const promptOptions: AuthRequestPromptOptions = {
+    showInRecents: false,
+    ...(Platform.OS === 'ios' && /^https:\/\//i.test(cfg.redirectUri) ? { preferUniversalLinks: true } : {}),
+  };
   const result = await request.promptAsync(discovery, promptOptions);
 
   if (result.type === 'cancel' || result.type === 'dismiss') {

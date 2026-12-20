@@ -6,9 +6,10 @@ import { Platform, Pressable, View } from 'react-native';
 import { C, brand, ink } from '../theme/tokens';
 import { useBU } from '../state/store';
 import { Btn, Field, FormNotice, OrDivider, T } from '../components/ui';
-import { SocialButton } from '../components/SocialButton';
+import { AppleSignInButton, SocialButton } from '../components/SocialButton';
 import { EMAIL_AUTH_ENABLED } from '../auth/features';
 import { Reveal } from '../components/Motion';
+import { openPrivacyPolicy } from '../legal/privacy';
 import { tr } from '../i18n';
 
 // 인증 메일 재발송 버튼을 보여줄 오류 — 미인증 로그인, 발송 실패(503), 이미 가입된 이메일(409),
@@ -20,9 +21,10 @@ export default function LoginScreen() {
   const busy = st.authBusy;
   const canSubmit = st.authEmail.trim().length > 0 && st.authPassword.length > 0;
 
-  // 카카오를 위에 — 국내 사용자가 가장 많이 쓰는 수단부터
+  // iOS: Apple 로그인을 최상단에 배치(HIG 4.8). 그 아래 카카오·Google
   const social = (
     <View style={{ gap: 12 }}>
+      <AppleSignInButton busy={busy === 'apple'} disabled={!!busy} onPress={() => socialLogin('apple')} />
       <SocialButton kind="kakao" busy={busy === 'kakao'} disabled={!!busy}
         label={busy === 'kakao' ? tr('Connecting…', '연결 중…') : tr('Continue with Kakao', '카카오로 계속하기')}
         onPress={() => socialLogin('kakao')} />
@@ -111,6 +113,12 @@ export default function LoginScreen() {
             busy && { opacity: 0.45 }, pressed && { opacity: 0.6 }]}>
           <T sb style={{ fontSize: 15, color: C.muted, textAlign: 'center' }}>
             {tr('Continue as guest', '게스트로 둘러보기')}
+          </T>
+        </Pressable>
+        <Pressable accessibilityRole="link" onPress={openPrivacyPolicy} hitSlop={8}
+          style={({ pressed }) => [{ alignSelf: 'center', paddingVertical: 2, marginTop: -8, opacity: pressed ? 0.6 : 0.75 }]}>
+          <T style={{ fontSize: 11.5, color: C.muted, textDecorationLine: 'underline' }}>
+            {tr('Privacy policy', '개인정보처리방침')}
           </T>
         </Pressable>
       </Reveal>

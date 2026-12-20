@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "BottleUniverse",
+    "name": "Bottle Universe",
     "slug": "BottleUniverse",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -8,19 +8,25 @@
     "scheme": "bottleuniverse",
     "userInterfaceStyle": "dark",
     "ios": {
-      "supportsTablet": true,
-      "bundleIdentifier": "com.bottleuniverse.app"
+      "supportsTablet": false,
+      "bundleIdentifier": "com.bottleuniverse.app",
+      "usesAppleSignIn": true,
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#080D1B",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
       "permissions": [
-        "android.permission.CAMERA",
+        "android.permission.CAMERA"
+      ],
+      "blockedPermissions": [
         "android.permission.RECORD_AUDIO"
       ],
       "package": "com.bottleuniverse.app"
@@ -34,7 +40,9 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "라벨 스캔을 위해 카메라를 사용합니다."
+          "cameraPermission": "라벨 스캔을 위해 카메라를 사용합니다.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
         }
       ],
       [
@@ -45,7 +53,25 @@
       ],
       "expo-asset",
       "expo-web-browser",
-      "expo-secure-store"
+      "expo-secure-store",
+      "expo-apple-authentication",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#101322"
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "deploymentTarget": "17.4"
+          }
+        }
+      ]
     ],
     "backgroundColor": "#101322",
     "extra": {

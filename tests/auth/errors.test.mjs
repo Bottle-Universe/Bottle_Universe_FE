@@ -30,7 +30,9 @@ test('v0.2 오류 표 전체 — error.code 그대로 매핑', () => {
     [404, 'not_found'],
     [405, 'method_not_allowed'],
     [500, 'internal_server_error'],
+    [500, 'provider_revoke_misconfigured'],
     [503, 'email_delivery_failed'],
+    [503, 'provider_revoke_failed'],
   ];
   for (const [status, c] of table) {
     assert.equal(code(status, v02(c)), c, c);
