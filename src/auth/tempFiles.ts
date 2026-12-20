@@ -8,12 +8,17 @@ const memory = new Map<string, Set<string>>();
 
 const isTrackableUri = (u: string): boolean => u.startsWith('file://') || u.startsWith('blob:');
 
+async function readStoredStrict(accountId: string): Promise<string[]> {
+  const raw = await storage.getItem(keyFor(accountId));
+  if (!raw) return [];
+  const parsed = JSON.parse(raw);
+  if (!Array.isArray(parsed)) return [];
+  return parsed.filter((x): x is string => typeof x === 'string' && isTrackableUri(x));
+}
+
 async function readStored(accountId: string): Promise<string[]> {
   try {
-    const raw = await storage.getItem(keyFor(accountId));
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string' && isTrackableUri(x)) : [];
+    return await readStoredStrict(accountId);
   } catch {
     return [];
   }
@@ -55,13 +60,23 @@ export function clearTrackedTempFilesMemory(accountId?: string): void {
 }
 
 // 특정 계정이 만든 임시 파일 목록을 저장소에서 읽어 모두 삭제한다.
+// 목록 읽기에 실패하면 목록 키를 지우지 않고 오류를 그대로 돌려줘 다음 실행에서 다시 시도하게 한다.
 // 삭제에 실패한 URI 만 저장소에 남겨 다음 실행에서 재시도하고, 모두 지워지면 저장소 키를 제거한다.
 export async function deleteTempFilesForAccount(
   accountId: string,
   extraUris: string[] = [],
 ): Promise<{ failedUris: string[]; firstError: unknown }> {
   const acct = accountId || 'anon';
-  const existing = await getTrackedTempFiles(acct);
+  let stored: string[];
+  try {
+    stored = await readStoredStrict(acct);
+  } catch (readErr) {
+    // 저장소에서 임시 파일 목록을 읽지 못했으면 목록 키를 건드리지 않고 정리 실패로 보고한다.
+    const fallback = [...new Set(extraUris.filter((u): u is string => typeof u === 'string' && isTrackableUri(u.trim())).map((u) => u.trim()))];
+    return { failedUris: fallback, firstError: readErr };
+  }
+  const mem = memory.get(acct);
+  const existing = [...new Set([...stored, ...(mem ? [...mem] : [])])];
   const unique = [...new Set([...existing, ...extraUris].filter((u): u is string => typeof u === 'string' && isTrackableUri(u.trim())).map((u) => u.trim()))];
 
   const failedUris: string[] = [];

@@ -10,6 +10,7 @@ import { CloseBar, Overline, T } from '../components/ui';
 import { Cosmos } from '../components/Cosmos';
 import { LoginBackground } from '../components/LoginBackground';
 import { Reveal } from '../components/Motion';
+import { UnconfirmedDeletionBanner } from '../components/UnconfirmedDeletionBanner';
 import LoginScreen from './LoginScreen';
 import SignUpScreen from './SignUpScreen';
 import SocialNicknameScreen from './SocialNicknameScreen';
@@ -38,7 +39,8 @@ export default function AuthScreen() {
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         {view === 'login' ? (
           // 로그인 — 로고는 밤하늘 위에, 버튼은 모래 언덕 아래에 고정(스크롤 비활성).
-          <View style={{ flex: 1, paddingHorizontal: 22, paddingBottom: insets.bottom + 10 }}>
+          <View style={{ flex: 1, paddingHorizontal: 22, paddingBottom: insets.bottom + 10, gap: 10 }}>
+            <UnconfirmedDeletionBanner />
             <LoginScreen />
           </View>
         ) : (

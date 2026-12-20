@@ -17,6 +17,7 @@ import { computeQuestData } from './QuestsScreen';
 import { topLabel } from '../analytics/taste';
 import { isSignedIn, openAuthPatch } from '../state/authNav';
 import { SavedBottles, ServerSummaryLine } from './AccountCollection';
+import { UnconfirmedDeletionBanner } from '../components/UnconfirmedDeletionBanner';
 import { openPrivacyPolicy, openSupportPage } from '../legal/privacy';
 import * as auth from '../auth';
 import { locale, tr, useLang } from '../i18n';
@@ -170,6 +171,11 @@ export default function AccountScreen() {
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
     >
+      {st.unconfirmedDeletionUserId && (
+        <View style={{ marginBottom: 16 }}>
+          <UnconfirmedDeletionBanner onSignInToCheck={() => set(openAuthPatch)} />
+        </View>
+      )}
       <Reveal index={0}>
         <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12 }}>
           <View style={{ flexShrink: 1 }}>

@@ -12,7 +12,7 @@
 import { AUTH_API_URL } from '../auth/config';
 import { tr } from '../i18n';
 import { AuthError, authorizedFetch, getSession } from '../auth';
-import { getAiConsentScope, hasAiConsent } from '../legal/aiConsent';
+import { getAiConsentScope, hasAiConsent, hasAiConsentForSession } from '../legal/aiConsent';
 import { normalizeScores } from './axes';
 import type { FlavorScores } from './axes';
 
@@ -202,7 +202,10 @@ export const reviewApi = {
     const sendOpts = input.type === 'long'
       ? {
           beforeSend: () => {
-            if (!hasAiConsent(scope)) throw new ReviewError('ai_consent_required');
+            const activeUid = getSession()?.user.id ?? null;
+            if (!activeUid || !hasAiConsent(scope) || !hasAiConsentForSession(activeUid)) {
+              throw new ReviewError('ai_consent_required');
+            }
           },
         }
       : undefined;
@@ -227,7 +230,10 @@ export const reviewApi = {
     const scope = getAiConsentScope();
     const r = await send('POST', `${mePath(productId)}/analysis/retry`, undefined, {
       beforeSend: () => {
-        if (!hasAiConsent(scope)) throw new ReviewError('ai_consent_required');
+        const activeUid = getSession()?.user.id ?? null;
+        if (!activeUid || !hasAiConsent(scope) || !hasAiConsentForSession(activeUid)) {
+          throw new ReviewError('ai_consent_required');
+        }
       },
     });
     if (ok(r)) return toReview(r.data as RawReview, productId);

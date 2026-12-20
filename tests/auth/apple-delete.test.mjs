@@ -465,3 +465,91 @@ test('소셜 가입 완료: 만료된 signup_token 은 invalid_or_expired_signup
     return true;
   });
 });
+
+// ── 최종 라운드 2번: 탈퇴 정리 도중 다른 계정이 로그인하면 공용 이벤트·화면을 건드리지 않는다 ──
+
+test('[최종 2번] 탈퇴 cleanup 도중(세션 삭제 후, DB 삭제 중) B 계정이 로그인하면 B 의 활동 이벤트와 화면을 지우지 않는다', async () => {
+  await setSession(loginBody({ access_token: 'ACC-A', user: { id: 'user-A', email: 'a@b.com', nickname: 'UserA' } }));
+  await db.setProfile({ name: 'UserA', joined: 1, sub: 'user-A' });
+  await db.setTasted('user-A', [{ id: 'beer_0290', iso: '276', cat: 'beer', cl: 'belgian', abv: 12, n: 'Aventinus' }]);
+
+  const g = gate();
+  asyncStore.hooks.onRemove = async (k) => {
+    if (k === 'bu:tasted:user-A') await g.promise;
+  };
+  mockFetch(async () => new Response(null, { status: 204 }));
+
+  const delPromise = runAccountDeletion(getSessionSnapshot(), { accountId: 'user-A' });
+  await new Promise((r) => setTimeout(r, 10));
+
+  // step 1(clearSession) 이후, step 2(db.clearAccountData) 대기 중에 B 계정 로그인 + 활동 이벤트 생성
+  await setSession(loginBody({ access_token: 'ACC-B', user: { id: 'user-B', email: 'b@b.com', nickname: 'UserB' } }));
+  track('detail_view', { id: 'beer_0290' });
+  await new Promise((r) => setTimeout(r, 10));
+
+  g.open();
+  const res = await delPromise;
+  assert.equal(res.clearedActiveSession, false, '정리 도중 B 가 로그인했으므로 호출부 화면 초기화를 막아야 함');
+  assert.equal(getSession()?.user.id, 'user-B');
+  assert.ok((await readEvents()).some((e) => e.t === 'detail_view'), 'B 의 활동 이벤트 보존');
+});
+
+// ── 최종 라운드 3번: 재시작 시 보류 탈퇴 배너에서 해당 계정 데이터만 안전하게 삭제 ──
+
+test('[최종 3번] 204 유실 후 세션이 없는 상태로 재시작해도 unconfirmed 를 유지하며, 보류 계정 데이터만 선택 삭제할 수 있다', async () => {
+  await setSession(loginBody({ user: { id: 'user-lost', email: 'l@b.com', nickname: 'Lost' } }));
+  await db.setTasted('user-lost', [{ id: 'beer_0290', iso: '276', cat: 'beer', cl: 'belgian', abv: 12, n: 'Aventinus' }]);
+  fsStub.files.add('file:///tmp/lost-only.jpg');
+  await trackTempFileUri('user-lost', 'file:///tmp/lost-only.jpg');
+
+  mockFetch(async () => new TypeError('network lost'));
+  await assert.rejects(runAccountDeletion(getSessionSnapshot(), { accountId: 'user-lost' }), (e) => errorCode(e) === 'deletion_unconfirmed');
+
+  // 로그아웃/세션 만료 후 재시작 → recoverPendingDeletion 이 unconfirmed 와 userId 를 반환
+  await clearSession();
+  const rec = await recoverPendingDeletion();
+  assert.deepEqual(rec, { status: 'unconfirmed', userId: 'user-lost' });
+
+  // 다른 계정(user-other)이 로그인돼 있더라도 배너의 [기기 데이터 삭제] 는 user-lost 데이터만 정리
+  await setSession(loginBody({ user: { id: 'user-other', email: 'o@b.com', nickname: 'Other' } }));
+  await db.setProfile({ name: 'Other', joined: 2, sub: 'user-other' });
+  await db.setTasted('user-other', [{ id: 'whisky_1260', iso: '826', cat: 'whisky', cl: 'light', abv: 40, n: 'Glen' }]);
+
+  const clean = await discardUnconfirmedLocalData('user-lost');
+  assert.equal(clean.complete, true);
+  assert.equal(clean.clearedActiveSession, false);
+  assert.deepEqual(await db.getTasted('user-lost'), []);
+  assert.equal(fsStub.files.has('file:///tmp/lost-only.jpg'), false);
+  assert.equal(getSession()?.user.id, 'user-other', '다른 계정 세션 보존');
+  assert.equal((await db.getTasted('user-other')).length, 1, '다른 계정 시음 기록 보존');
+  assert.equal(await loadPendingDeletion(), null);
+});
+
+// ── 최종 라운드 5번: 임시 사진 목록 읽기 실패 시 정리 미완료로 유지하고 목록 키를 지우지 않는다 ──
+
+test('[최종 5번] 임시 사진 목록 저장소 읽기가 실패하면 목록을 지우지 않고 정리 미완료로 남겨 다음 실행에서 재시도한다', async () => {
+  const uid = 'user-temp-read-fail';
+  await setSession(loginBody({ user: { id: uid, email: 't@b.com', nickname: 'TempFail' } }));
+  fsStub.files.add('file:///tmp/unreadable-list-photo.jpg');
+  await trackTempFileUri(uid, 'file:///tmp/unreadable-list-photo.jpg');
+  clearTrackedTempFilesMemory();
+
+  // 임시 파일 목록 읽기 오류 주입
+  asyncStore.failGetKeys.add(`bu:temp-files:v1:${uid}`);
+  mockFetch(async () => new Response(null, { status: 204 }));
+
+  const res = await runAccountDeletion(getSessionSnapshot(), { accountId: uid });
+  assert.equal(res.cleanupComplete, false, '목록 읽기 실패는 정리 실패로 전달해야 함');
+  assert.equal((await loadPendingDeletion())?.stage, 'cleanup');
+  assert.equal(asyncStore.store.has(`bu:temp-files:v1:${uid}`), true, '목록 키를 지우면 안 됨');
+  assert.equal(fsStub.files.has('file:///tmp/unreadable-list-photo.jpg'), true);
+
+  // 다음 실행에서 저장소 읽기 복구 → 남은 임시 파일까지 완전히 삭제
+  asyncStore.failGetKeys.clear();
+  const rec = await recoverPendingDeletion();
+  assert.equal(rec.status, 'cleaned');
+  assert.equal(rec.cleanupComplete, true);
+  assert.equal(fsStub.files.has('file:///tmp/unreadable-list-photo.jpg'), false);
+  assert.equal(asyncStore.store.has(`bu:temp-files:v1:${uid}`), false);
+  assert.equal(await loadPendingDeletion(), null);
+});

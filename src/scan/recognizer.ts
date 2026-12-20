@@ -12,12 +12,15 @@ import type { Candidate } from './match';
 import { catKey, cleanField } from './label';
 import { clusterFor } from '../data/adapter';
 import { AuthError, authorizedFetch, getSession } from '../auth';
-import { getAiConsentScope, hasAiConsent } from '../legal/aiConsent';
+import { getAiConsentScope, hasAiConsent, hasAiConsentForSession } from '../legal/aiConsent';
 
 class AiConsentRequiredError extends Error {}
 
 function assertAiConsent(expectedScope: string): void {
-  if (!hasAiConsent(expectedScope)) throw new AiConsentRequiredError('AI_CONSENT_REQUIRED');
+  const activeUid = getSession()?.user.id ?? null;
+  if (!hasAiConsent(expectedScope) || !hasAiConsentForSession(activeUid)) {
+    throw new AiConsentRequiredError('AI_CONSENT_REQUIRED');
+  }
 }
 
 export type { Candidate } from './match';
@@ -133,7 +136,10 @@ function toRecognition(extraction: BackExtraction, result: BackResult, source: '
 // 초기 전송 전, 토큰 갱신 후 재전송 전, 익명 폴백 직전마다 현재 사용자 스코프의 AI 동의를 다시 확인한다.
 export async function recognizeImage(imageBase64: string | null): Promise<RecognitionResult> {
   const scope = getAiConsentScope();
-  if (!hasAiConsent(scope)) return { candidates: [], source: 'vlm', error: 'AI_CONSENT_REQUIRED' };
+  const initialUid = getSession()?.user.id ?? null;
+  if (!hasAiConsent(scope) || !hasAiConsentForSession(initialUid)) {
+    return { candidates: [], source: 'vlm', error: 'AI_CONSENT_REQUIRED' };
+  }
   if (!imageBase64) return { candidates: [], source: 'vlm', error: 'NO_IMAGE' };
   if (!hasApiBase()) return { candidates: [], source: 'vlm', error: 'NO_KEY' };
   const guard = () => assertAiConsent(scope);
@@ -190,7 +196,10 @@ export async function recognizeText(text: string, iso: string | null): Promise<R
 // 자동 실행(enricher 켜져 있을 때)해 데이터셋에 없는 술도 찾아 ENRICHED로 돌려준다.
 export async function recognizeExtract(extract: VlmExtract | undefined | null): Promise<RecognitionResult> {
   const scope = getAiConsentScope();
-  if (!hasAiConsent(scope)) return { candidates: [], source: 'manual', error: 'AI_CONSENT_REQUIRED' };
+  const initialUid = getSession()?.user.id ?? null;
+  if (!hasAiConsent(scope) || !hasAiConsentForSession(initialUid)) {
+    return { candidates: [], source: 'manual', error: 'AI_CONSENT_REQUIRED' };
+  }
   if (!hasApiBase()) return { candidates: [], source: 'manual', error: 'NO_KEY' };
   const e = extract || ({} as VlmExtract);
   const body = {

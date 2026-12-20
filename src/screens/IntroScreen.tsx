@@ -6,6 +6,7 @@ import { isSignedIn, openAuthPatch } from '../state/authNav';
 import { C, brand } from '../theme/tokens';
 import { FormNotice, T } from '../components/ui';
 import { AppleSignInButton, SocialButton } from '../components/SocialButton';
+import { UnconfirmedDeletionBanner } from '../components/UnconfirmedDeletionBanner';
 import { LoginBackground } from '../components/LoginBackground';
 import { Reveal } from '../components/Motion';
 import { openPrivacyPolicy } from '../legal/privacy';
@@ -43,6 +44,7 @@ export default function IntroScreen() {
         <View style={{ flex: 1 }} />
         {guest ? (
           <Reveal index={0} delay={420} style={{ paddingHorizontal: 6, gap: 12 }}>
+            <UnconfirmedDeletionBanner />
             {/* iOS: Apple 로그인을 최상단에 배치(HIG 4.8). 그 아래 카카오·Google */}
             <AppleSignInButton busy={busy === 'apple'} disabled={!!busy} onPress={() => socialLogin('apple')} />
             <SocialButton kind="kakao" busy={busy === 'kakao'} disabled={!!busy}
@@ -51,6 +53,7 @@ export default function IntroScreen() {
             <SocialButton kind="google" busy={busy === 'google'} disabled={!!busy}
               label={busy === 'google' ? tr('Connecting…', '연결 중…') : tr('Continue with Google', 'Google로 계속하기')}
               onPress={() => socialLogin('google')} />
+            {st.authNotice ? <View style={{ alignItems: 'center' }}><FormNotice tone="info">{st.authNotice}</FormNotice></View> : null}
             {st.authError ? <View style={{ alignItems: 'center' }}><FormNotice tone="error">{st.authError}</FormNotice></View> : null}
             <Pressable accessibilityRole="button" onPress={explore} disabled={!!busy} hitSlop={6}
               style={({ pressed }) => [styles.text, busy && { opacity: 0.45 }, pressed && { opacity: 0.6 }]}>

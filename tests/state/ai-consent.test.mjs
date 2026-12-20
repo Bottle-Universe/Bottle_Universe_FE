@@ -3,7 +3,7 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import * as asyncStore from '../auth/stubs/async-storage.mjs';
-import { mockFetch, reply, loginBody } from '../auth/helpers.mjs';
+import { mockFetch, reply, loginBody, gate } from '../auth/helpers.mjs';
 
 process.env.EXPO_PUBLIC_API_URL = 'https://api.bottleuniverse.test';
 process.env.EXPO_PUBLIC_AUTH_API_URL = 'https://api.bottleuniverse.test';
@@ -216,4 +216,65 @@ test('recognizeImage: 동의(granted) 후에는 /scan_base64로 전송하고, �
   assert.equal(manual.error, undefined);
   assert.equal(textCalls.length, 1);
   assert.equal(textCalls[0].path, '/lookup');
+});
+
+// ── 최종 라운드 1번: AI 동의 철회 후 이전 허용값 부활 방지 ──
+
+test('[최종 1a] 저장소 읽기가 끝나기 전에 철회하면 늦게 끝난 읽기가 메모리를 granted 로 덮어쓰지 못한다', async () => {
+  asyncStore.store.set('bu:ai-consent:v2:user:user-race', 'granted');
+  const g = gate();
+  asyncStore.hooks.onGet = async (k) => {
+    if (k === 'bu:ai-consent:v2:user:user-race') await g.promise;
+  };
+
+  const loadPromise = setAiConsentScope('user-race');
+  // 저장소 읽기가 완료되기 전에 사용자가 철회
+  await setAiConsent('denied');
+  assert.equal(getAiConsent(), 'denied');
+
+  // 늦게 도착한 저장소 읽기('granted') 완료
+  g.open();
+  await loadPromise;
+  assert.equal(getAiConsent(), 'denied', '늦은 읽기가 철회를 덮어쓰면 안 됨');
+  assert.equal(hasAiConsent(), false);
+});
+
+test('[최종 1b] 철회 저장이 실패한 뒤 로그아웃·재로그인해도 앱 실행 동안 denied 가 유지된다', async () => {
+  await setAiConsentScope('user-pin');
+  await setAiConsent('granted');
+  assert.equal(asyncStore.store.get('bu:ai-consent:v2:user:user-pin'), 'granted');
+
+  // 철회 저장 실패(저장소엔 여전히 'granted' 가 남아 있음)
+  asyncStore.failSetKeys.add('bu:ai-consent:v2:user:user-pin');
+  await setAiConsent('denied');
+  assert.equal(getAiConsent(), 'denied');
+  assert.equal(asyncStore.store.get('bu:ai-consent:v2:user:user-pin'), 'granted');
+
+  // 로그아웃(guest) 후 다시 같은 계정(user-pin)으로 로그인 → 이전 granted 가 부활하면 안 됨
+  await setAiConsentScope(null);
+  await setAiConsentScope('user-pin');
+  assert.equal(getAiConsent(), 'denied');
+  assert.equal(hasAiConsent(), false);
+
+  const calls = mockFetch(() => reply(200, {}));
+  await session.setSession(loginBody({ user: { id: 'user-pin', email: 'p@b.com', nickname: 'Pin' } }));
+  const res = await recognizeImage('ZmFrZS1pbWFnZS1iYXNlNjQ=');
+  assert.equal(res.error, 'AI_CONSENT_REQUIRED');
+  assert.equal(calls.length, 0);
+});
+
+test('[최종 1c] 로그인으로 세션이 먼저 바뀌고 동의 스코프가 아직 guest 면 게스트 동의로 새 계정 토큰 요청을 보내지 못한다', async () => {
+  // 게스트가 동의함
+  await setAiConsentScope(null);
+  await setAiConsent('granted');
+  assert.equal(getAiConsentScope(), 'guest');
+  assert.equal(getAiConsent(), 'granted');
+
+  // 세션이 새 계정으로 먼저 교체됨(setAiConsentScope 호출 전 타이밍)
+  await session.setSession(loginBody({ access_token: 'NEW-USER-TOK', user: { id: 'user-new', email: 'n@b.com', nickname: 'New' } }));
+
+  const calls = mockFetch(() => reply(200, {}));
+  const res = await recognizeImage('ZmFrZS1pbWFnZS1iYXNlNjQ=');
+  assert.equal(res.error, 'AI_CONSENT_REQUIRED');
+  assert.equal(calls.length, 0, '게스트 동의로 새 계정 토큰이 붙은 요청이 나가면 안 됨');
 });

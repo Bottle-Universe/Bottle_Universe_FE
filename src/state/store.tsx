@@ -16,6 +16,7 @@ import { serverToDogam, serverToRecord } from '../collection/records';
 import { clearAtlasListCache, refreshAtlas } from '../data/atlas';
 import { clearFavorites, loadFavorites } from '../collection/favorites';
 import { setAiConsentScope } from '../legal/aiConsent';
+import { resetScanPatch } from './authNav';
 import * as Linking from 'expo-linking';
 import { Platform } from 'react-native';
 import { tr } from '../i18n';
@@ -82,6 +83,7 @@ export interface BUState {
   introOn: boolean; // 앱 첫 진입 랜딩(로고) 오버레이 — 시작 버튼으로 닫힘
   authReady: boolean; // 시작 시 프로필(세션) 복구가 끝났는지 — 인트로가 로그인 여부를 판단하기 전까지 버튼을 숨긴다
   authReturn: { page: BUState['page']; backTo: BackPage | null } | null; // 로그인 화면을 닫으면 돌아갈 곳
+  unconfirmedDeletionUserId: string | null; // 204 미확인 보류 탈퇴 계정(인트로·로그인 배너 표시용)
   // 상세 화면을 열 때 리뷰로 바로 이동 — 'add' = 리뷰 작성 창 열기, 'view' = My review 위치로 스크롤.
   // 스캔 후 우주 화면 선택 카드의 리뷰 버튼이 설정하고, DetailScreen 이 처리한 뒤 비운다.
   reviewIntent: null | 'add' | 'view';
@@ -99,7 +101,7 @@ const initial: BUState = {
   authView: 'login', authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
   authBusy: null, authError: null, authErrorCode: null, authNotice: null,
   socialNicknamePrompt: null, emailVerify: null,
-  dataVersion: 0, introOn: true, authReady: false, authReturn: null, reviewIntent: null,
+  dataVersion: 0, introOn: true, authReady: false, authReturn: null, unconfirmedDeletionUserId: null, reviewIntent: null,
 };
 
 const GHOST: Profile = { name: 'Ghost Explorer', email: 'ghost@bottleuniverse.demo', joined: new Date(2026, 2, 14).getTime(), ghost: true };
@@ -183,6 +185,13 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   // 계정 세대(epoch) — 계정 전환·로그아웃·탈퇴 때마다 증가해 늦게 도착한 스캔·동기화 콜백을 폐기한다.
   const accountGenRef = useRef(0);
 
+  // 진행 중 스캔 잠금 해제 — 계정 세대가 바뀌면 스캔 타이머와 scanning 상태를 즉시 초기화한다.
+  const resetScanInFlight = useCallback(() => {
+    timers.current.forEach(clearTimeout);
+    timers.current = [];
+    set(resetScanPatch);
+  }, [set]);
+
   // 탈퇴 완료 시 메모리·화면·스캔 상태를 초기 상태로 되돌린다.
   const resetSignedOutAfterDelete = useCallback(() => {
     accountGenRef.current += 1;
@@ -209,6 +218,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       capture: null,
       scanResult: null,
       scanResultOn: false,
+      unconfirmedDeletionUserId: null,
       introOn: true,
       authReady: true,
       authView: 'login',
@@ -231,6 +241,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     // 인증 오류는 절대 탈퇴 완료로 추정하지 않으므로 로컬 시음 기록은 건드리지 않는다.
     auth.setForcedLogoutHandler((reason) => {
       accountGenRef.current += 1;
+      resetScanInFlight();
       void setAiConsentScope(null);
       db.clearProfile();
       set({ profile: null, authError: auth.errorMessage(reason), authErrorCode: null });
@@ -241,6 +252,9 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       if (recovery.status === 'cleaned') {
         resetSignedOutAfterDelete();
         return;
+      }
+      if (recovery.status === 'unconfirmed') {
+        set({ unconfirmedDeletionUserId: recovery.userId });
       }
       const stored = await db.getProfile().catch(() => null);
       try {
@@ -256,7 +270,8 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
           let user = session.user;
           try {
             user = await auth.loadMe();
-            void auth.clearUnconfirmedDeletionForUser(user.id);
+            const cleared = await auth.clearUnconfirmedDeletionForUser(user.id);
+            if (cleared && alive) set({ unconfirmedDeletionUserId: null });
           } catch {
             // 서버가 세션을 끊었다면(invalid_refresh_token·user_unavailable) 강제 로그아웃 핸들러가 이미 토큰·프로필을
             // 정리하고 안내를 띄웠다 — 저장된 user 로 로그인 상태를 되살리지 않는다.
@@ -277,7 +292,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       set({ profile: fallback, authReady: true, ...(!fallback.ghost ? { introOn: false } : null) });
     })().catch(() => { /* 위에서 모두 처리 — 예외가 나도 인트로가 멈추지 않게 */ }).finally(() => { if (alive) set({ authReady: true }); });
     return () => { alive = false; auth.setForcedLogoutHandler(null); };
-  }, [resetSignedOutAfterDelete, set]);
+  }, [resetScanInFlight, resetSignedOutAfterDelete, set]);
 
   // 사용자별 AI 동의 스코프 동기화 — 로그인 사용자(userId)와 비로그인(guest)을 분리하고 계정 전환 즉시 재확인한다.
   const consentUserId = st.profile?.sub ?? null;
@@ -290,6 +305,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let alive = true;
     accountGenRef.current += 1;
+    resetScanInFlight();
     const startGen = accountGenRef.current;
     const startAuthEpoch = auth.getSessionEpoch();
     const isCurrent = () =>
@@ -319,7 +335,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       } catch { /* 서버 목록 조회 실패 — 로컬만 사용 */ }
     })();
     return () => { alive = false; };
-  }, [acct, set, trackWrite]);
+  }, [acct, resetScanInFlight, set, trackWrite]);
 
   useEffect(() => () => { timers.current.forEach(clearTimeout); }, []);
 
@@ -514,7 +530,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     set({ authBusy: 'email', authError: null, authErrorCode: null });
     try {
       const session = await auth.emailLogin(email, password);
-      void auth.clearUnconfirmedDeletionForUser(session.user.id);
+      const clearedUnconfirmed = await auth.clearUnconfirmedDeletionForUser(session.user.id);
       void setAiConsentScope(session.user.id);
       const prev = await db.getProfile().catch(() => null);
       const p = auth.toProfile(session.user, prev);
@@ -522,6 +538,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       set({
         profile: p, authBusy: null, authError: null, authErrorCode: null, authNotice: null,
         authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
+        ...(clearedUnconfirmed ? { unconfirmedDeletionUserId: null } : null),
       });
     } catch (e) {
       set({ authBusy: null, authError: auth.errorMessage(e), authErrorCode: auth.errorCode(e) });
@@ -587,7 +604,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     set({ emailVerify: { status: 'verifying', message: null } });
     try {
       const session = await auth.verifyEmail(token);
-      void auth.clearUnconfirmedDeletionForUser(session.user.id);
+      const clearedUnconfirmed = await auth.clearUnconfirmedDeletionForUser(session.user.id);
       void setAiConsentScope(session.user.id);
       const prev = await db.getProfile().catch(() => null);
       const p = auth.toProfile(session.user, prev);
@@ -596,6 +613,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
         profile: p, emailVerify: { status: 'success', message: null },
         authError: null, authErrorCode: null, authNotice: null,
         authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
+        ...(clearedUnconfirmed ? { unconfirmedDeletionUserId: null } : null),
       });
     } catch (e) {
       // 로그인 화면으로 넘어가도 같은 안내와 (만료·사용된 링크면) 재발송 버튼이 보이도록 오류 코드를 남긴다(이메일 v0.2 §6)
@@ -634,7 +652,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       });
       pendingAppleName.current = undefined;
       pendingSignupToken.current = null;
-      void auth.clearUnconfirmedDeletionForUser(session.user.id);
+      const clearedUnconfirmed = await auth.clearUnconfirmedDeletionForUser(session.user.id);
       void setAiConsentScope(session.user.id);
       const prev = await db.getProfile().catch(() => null);
       const p = auth.toProfile(session.user, prev);
@@ -643,6 +661,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       set({
         profile: p, authBusy: null, authError: null, authErrorCode: null, authNotice: null,
         socialNicknamePrompt: null, authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
+        ...(clearedUnconfirmed ? { unconfirmedDeletionUserId: null } : null),
       });
     } catch (e) {
       const code = auth.errorCode(e);
@@ -681,7 +700,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       const session = await auth.completeSocialSignup(token, nickname);
       pendingSignupToken.current = null;
       pendingAppleName.current = undefined;
-      void auth.clearUnconfirmedDeletionForUser(session.user.id);
+      const clearedUnconfirmed = await auth.clearUnconfirmedDeletionForUser(session.user.id);
       void setAiConsentScope(session.user.id);
       const prev = await db.getProfile().catch(() => null);
       const p = auth.toProfile(session.user, prev);
@@ -690,6 +709,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       set({
         profile: p, authBusy: null, authError: null, authErrorCode: null, authNotice: null,
         socialNicknamePrompt: null, authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
+        ...(clearedUnconfirmed ? { unconfirmedDeletionUserId: null } : null),
       });
     } catch (e) {
       const code = auth.errorCode(e);
@@ -714,6 +734,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(() => {
     accountGenRef.current += 1;
+    resetScanInFlight();
     pendingSignupToken.current = null;
     pendingAppleName.current = undefined;
     void setAiConsentScope(null);
@@ -725,7 +746,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       profile: null, authView: 'login', authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
       authError: null, authErrorCode: null, authNotice: null, socialNicknamePrompt: null,
     });
-  }, [set]);
+  }, [resetScanInFlight, set]);
 
   // 회원 탈퇴 (App Store 5.1.1(v)) — 확인한 계정(userId + epoch)을 끝까지 바인딩하고,
   // 서버가 정확히 HTTP 204 를 돌려줬을 때만 로컬 전체 정리를 실행한다.
@@ -737,35 +758,59 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     if (!expectedUserId || !snap || snap.userId !== expectedUserId || (cur.profile?.sub && cur.profile.sub !== expectedUserId)) {
       throw new auth.AuthError('session_changed', 'profile and session mismatch before account deletion');
     }
+    const startGen = accountGenRef.current;
     const extraFileUris = [cur.photo, cur.capture].filter((u): u is string => typeof u === 'string' && u.length > 0);
-    const res = await auth.runAccountDeletion(
-      { userId: expectedUserId, epoch: expectedEpoch },
-      { accountId: expectedUserId, extraFileUris },
-    );
-    // 실제로 현재 활성 세션을 지웠을 때만 화면·메모리 상태를 초기화한다(타 계정으로 전환됐으면 건드리지 않음).
-    if (res.clearedActiveSession) {
+    let res: auth.RunAccountDeletionResult;
+    try {
+      res = await auth.runAccountDeletion(
+        { userId: expectedUserId, epoch: expectedEpoch },
+        { accountId: expectedUserId, extraFileUris },
+      );
+    } catch (e) {
+      if (auth.errorCode(e) === 'deletion_unconfirmed') {
+        set({ unconfirmedDeletionUserId: expectedUserId });
+      }
+      throw e;
+    }
+    // 화면 초기화 직전에도 현재 세션과 계정 세대를 다시 확인해, 정리 도중 로그인한 다른 계정의 화면을 지우지 않는다.
+    const stillSameAccount =
+      res.clearedActiveSession &&
+      accountGenRef.current === startGen &&
+      !auth.getSession() &&
+      (!stRef.current.profile?.sub || stRef.current.profile.sub === expectedUserId);
+    if (stillSameAccount) {
       pendingAppleName.current = undefined;
       pendingSignupToken.current = null;
       resetSignedOutAfterDelete();
     }
-  }, [resetSignedOutAfterDelete]);
+  }, [resetSignedOutAfterDelete, set]);
 
-  // 응답 미확인 상태에서 사용자가 직접 "기기 데이터 삭제"를 선택한 경우에만 로컬 데이터를 정리한다.
+  // 응답 미확인 상태에서 사용자가 직접 "기기 데이터 삭제"를 선택한 경우 보류된 그 계정의 데이터만 정리한다.
   const discardLocalAccountData = useCallback(async (target?: auth.DeleteAccountTarget) => {
     const cur = stRef.current;
     const snap = auth.getSessionSnapshot();
-    const userId = target?.userId ?? snap?.userId ?? cur.profile?.sub;
+    const userId = target?.userId ?? cur.unconfirmedDeletionUserId ?? snap?.userId ?? cur.profile?.sub;
     if (!userId) return;
+    const startGen = accountGenRef.current;
     const extraFileUris = cur.profile?.sub === userId
       ? [cur.photo, cur.capture].filter((u): u is string => typeof u === 'string' && u.length > 0)
       : [];
     const clean = await auth.discardUnconfirmedLocalData(userId, { targetEpoch: target?.epoch, extraFileUris });
-    if (clean.clearedActiveSession || cur.profile?.sub === userId) {
+    if (clean.complete) {
+      set((s) => (s.unconfirmedDeletionUserId === userId ? { unconfirmedDeletionUserId: null } : {}));
+    }
+    // 삭제 대상이 현재 로그인된 계정이었고 정리 중 다른 계정으로 전환되지 않았을 때만 화면을 초기화한다.
+    const stillSameAccount =
+      clean.clearedActiveSession &&
+      accountGenRef.current === startGen &&
+      !auth.getSession() &&
+      (!stRef.current.profile?.sub || stRef.current.profile.sub === userId);
+    if (stillSameAccount) {
       pendingAppleName.current = undefined;
       pendingSignupToken.current = null;
       resetSignedOutAfterDelete();
     }
-  }, [resetSignedOutAfterDelete]);
+  }, [resetSignedOutAfterDelete, set]);
 
   // 이메일 인증 링크 수신 — 콜드스타트(메일 앱에서 탭해 앱이 새로 뜸)와 포그라운드(이미 실행 중) 둘 다 처리.
   // 백엔드 v0.2 §5.1 링크 형태:

@@ -117,26 +117,32 @@ export async function finalizeAccountCleanup(
     const errors: unknown[] = [];
     let clearedActiveSession = false;
 
-    const active = getSession();
-    const isActiveTarget =
-      !!active &&
-      active.user.id === record.userId &&
-      (opts?.targetEpoch === undefined || getSessionEpoch() === opts.targetEpoch);
-    const stored = !active ? await loadStoredSession() : null;
-    const isOtherUser =
-      (!!active && !isActiveTarget) ||
-      (!active && !!stored && stored.user.id !== record.userId);
+    const isStillTargetSession = (): boolean => {
+      const cur = getSession();
+      if (!cur || cur.user.id !== record.userId) return false;
+      if (opts?.targetEpoch !== undefined && getSessionEpoch() !== opts.targetEpoch) return false;
+      return true;
+    };
+    const isOtherUserNow = async (): Promise<boolean> => {
+      const cur = getSession();
+      if (cur) return cur.user.id !== record.userId || (opts?.targetEpoch !== undefined && getSessionEpoch() !== opts.targetEpoch);
+      const s = await loadStoredSession();
+      return !!s && s.user.id !== record.userId;
+    };
 
-    // 1) 인증 토큰(SecureStore) — 삭제 대상 계정의 세션일 때만 삭제. clearedActiveSession 은 실제로 세션을 지웠을 때만 true.
+    // 1) 인증 토큰(SecureStore) — 지우기 직전 활성 세션을 확인해 삭제 대상 계정일 때만 삭제한다.
     try {
-      if (isActiveTarget) {
+      if (isStillTargetSession()) {
         clearedActiveSession = await clearSession({
           strict: true,
           expectedUserId: record.userId,
           expectedEpoch: opts?.targetEpoch,
         });
-      } else if (!active && stored && stored.user.id === record.userId) {
-        await clearStoredSessionStrict();
+      } else if (!getSession()) {
+        const stored = await loadStoredSession();
+        if (stored && stored.user.id === record.userId) {
+          await clearStoredSessionStrict();
+        }
       }
     } catch (e) {
       errors.push(e);
@@ -157,11 +163,13 @@ export async function finalizeAccountCleanup(
     }
 
     // 4) 삭제 대상 계정 소유의 임시 파일(계정별 영속 목록)
-    const fileOut = await deleteTempFilesForAccount(record.accountId, isOtherUser ? [] : (opts?.extraFileUris ?? []));
+    const otherBeforeFiles = await isOtherUserNow();
+    const fileOut = await deleteTempFilesForAccount(record.accountId, otherBeforeFiles ? [] : (opts?.extraFileUris ?? []));
     if (fileOut.firstError) errors.push(fileOut.firstError);
 
-    // 5) 공용 활동 이벤트 저장소 — 다른 계정으로 이미 전환됐으면 건드리지 않는다.
-    if (!isOtherUser) {
+    // 5) 공용 활동 이벤트 저장소 — 지우기 직전에 활성/저장 세션을 다시 확인해 다른 계정이 로그인했으면 건너뛴다.
+    const otherBeforeEvents = await isOtherUserNow();
+    if (!otherBeforeEvents) {
       try {
         await clearEvents({ strict: true });
       } catch (e) {
@@ -169,9 +177,13 @@ export async function finalizeAccountCleanup(
       }
     }
 
+    // 정리 도중 다른 계정이 새로 로그인했다면 호출부가 새 계정의 화면을 초기화하지 않도록 false 를 돌려준다.
+    const otherAtEnd = await isOtherUserNow();
+    const finalClearedActive = clearedActiveSession && !otherAtEnd && !getSession();
+
     if (errors.length === 0 && fileOut.failedUris.length === 0) {
       await clearPendingDeletion();
-      return { complete: true, clearedActiveSession, error: null };
+      return { complete: true, clearedActiveSession: finalClearedActive, error: null };
     }
 
     // 하나라도 실패하면 cleanup 미완료 상태를 남겨 다음 실행에서 마저 정리한다.
@@ -180,7 +192,7 @@ export async function finalizeAccountCleanup(
     } catch {
       /* noop */
     }
-    return { complete: false, clearedActiveSession, error: errors[0] ?? fileOut.firstError };
+    return { complete: false, clearedActiveSession: finalClearedActive, error: errors[0] ?? fileOut.firstError };
   })();
   cleanupInFlight = run;
   const release = () => { if (cleanupInFlight === run) cleanupInFlight = null; };
