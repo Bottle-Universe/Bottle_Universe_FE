@@ -24,10 +24,13 @@ const {
   trackTempFileUri,
   clearTrackedTempFilesMemory,
   getSessionSnapshot,
+  runAuthExclusive,
+  authorizedFetch,
   errorCode,
   errorMessage,
   signupTokenOf,
 } = await import('../../src/auth/index.ts');
+const { setAuthHttpTimeoutForTest } = await import('../../src/auth/api.ts');
 const { clearSession, getSession, setSession } = await import('../../src/auth/session.ts');
 const { db } = await import('../../src/data/db.ts');
 const { track, readEvents, clearEvents } = await import('../../src/analytics/events.ts');
@@ -615,4 +618,128 @@ test('[최종 5번] 임시 사진 목록 저장소 읽기가 실패하면 목록
   assert.equal(fsStub.files.has('file:///tmp/unreadable-list-photo.jpg'), false);
   assert.equal(asyncStore.store.has(`bu:temp-files:v1:${uid}`), false);
   assert.equal(await loadPendingDeletion(), null);
+});
+
+// ── 마지막 2건: 응답 헤더 뒤 본문 멈춤, 탈퇴 큐 대기 초과, 백그라운드 API + 탈퇴 동시 refresh ──
+
+test('[마지막 1a] 503 응답 헤더 뒤 본문이 멈춰도 AbortController 타임아웃으로 중단되어 모달과 큐가 풀린다', async () => {
+  const uid = 'user-body-stall';
+  await setSession(loginBody({ access_token: 'ACC-STALL', user: { id: uid, email: 's@b.com', nickname: 'Stall' } }));
+  setAuthHttpTimeoutForTest(40);
+  try {
+    globalThis.fetch = async () => ({
+      status: 503,
+      ok: false,
+      text: () => new Promise(() => {}), // 헤더는 왔지만 본문이 영원히 멈춤
+    });
+    await assert.rejects(
+      runAccountDeletion(getSessionSnapshot(), { accountId: uid }),
+      (e) => errorCode(e) === 'deletion_unconfirmed',
+    );
+    // 인증 큐가 풀려 다음 작업이 즉시 실행된다
+    let ranNext = false;
+    await runAuthExclusive(async () => { ranNext = true; });
+    assert.equal(ranNext, true, '본문 타임아웃 후 다음 큐 작업이 진행되어야 함');
+  } finally {
+    setAuthHttpTimeoutForTest(15000);
+  }
+});
+
+test('[마지막 1b] 탈퇴 큐 대기가 전체 상한을 넘으면 deletion_unconfirmed 로 모달을 닫고 DELETE 없이 다음 큐 작업이 진행된다', async () => {
+  const uid = 'user-queue-timeout';
+  await setSession(loginBody({ access_token: 'ACC-Q', user: { id: uid, email: 'q@b.com', nickname: 'Queue' } }));
+  const snap = getSessionSnapshot();
+  const blocker = gate();
+  const calls = mockFetch(async () => new Response(null, { status: 204 }));
+
+  // 선행 작업이 큐를 오래 점유
+  const hold = runAuthExclusive(async () => { await blocker.promise; });
+  await assert.rejects(
+    runAccountDeletion(snap, { accountId: uid, timeoutMs: 40 }),
+    (e) => errorCode(e) === 'deletion_unconfirmed',
+  );
+
+  // 선행 작업이 끝나면 만료된 탈퇴는 DELETE 를 보내지 않고 건너뛰며, 그다음 작업이 정상 진행된다
+  let nextDone = false;
+  const nextJob = runAuthExclusive(async () => { nextDone = true; });
+  blocker.open();
+  await Promise.all([hold, nextJob]);
+
+  assert.equal(nextDone, true);
+  assert.equal(calls.length, 0, '큐 대기 중 상한을 넘긴 탈퇴는 뒤늦게 DELETE 를 보내지 않아야 함');
+  assert.equal(getSession()?.user.id, uid);
+});
+
+test('[마지막 2] 만료 세션에서 일반 API 가 먼저 refresh 를 시작한 뒤 탈퇴해도 refresh 1회·DELETE 1회로 처리된다(503 시 세션 유지, 204 시 정상 삭제)', async () => {
+  // Case A: 탈퇴가 503 일시 오류 → refresh 1회, DELETE 1회, 일반 API 성공, 새 토큰 세션 유지
+  const uidA = 'user-shared-refresh-503';
+  await setSession(loginBody({ access_token: 'ACC-OLD', refresh_token: 'REF-1', expires_in: 0, user: { id: uidA, email: 'a@b.com', nickname: 'A' } }));
+  const snapA = getSessionSnapshot();
+  const gA = gate();
+  let refreshCountA = 0;
+
+  const callsA = mockFetch(async (req) => {
+    if (req.path === '/v1/auth/refresh') {
+      refreshCountA += 1;
+      await gA.promise;
+      if (refreshCountA > 1) return reply(401, { error: { code: 'invalid_refresh_token' } });
+      return reply(200, loginBody({ access_token: 'ACC-NEW', refresh_token: 'REF-2', expires_in: 900, user: { id: uidA, email: 'a@b.com', nickname: 'A' } }));
+    }
+    if (req.path === '/v1/auth/me' && req.method === 'DELETE') {
+      assert.equal(req.headers.Authorization, 'Bearer ACC-NEW');
+      return reply(503, { error: { code: 'provider_revoke_failed' } });
+    }
+    if (req.path === '/v1/products/beer_0290') {
+      assert.equal(req.headers.Authorization, 'Bearer ACC-NEW');
+      return reply(200, { id: 'beer_0290' });
+    }
+    return reply(500, {});
+  });
+
+  const bgApiA = authorizedFetch('https://api.test/v1/products/beer_0290');
+  await new Promise((r) => setTimeout(r, 10));
+  const delA = runAccountDeletion(snapA, { accountId: uidA });
+  gA.open();
+
+  const [bgResA] = await Promise.all([
+    bgApiA,
+    assert.rejects(delA, (e) => errorCode(e) === 'provider_revoke_failed'),
+  ]);
+  assert.equal(bgResA.status, 200);
+  assert.equal(callsA.filter((c) => c.path === '/v1/auth/refresh').length, 1, 'refresh 는 1회만 호출');
+  assert.equal(callsA.filter((c) => c.method === 'DELETE').length, 1, 'DELETE 는 1회만 호출');
+  assert.equal(getSession()?.accessToken, 'ACC-NEW', '세션이 끊기지 않고 갱신된 토큰으로 유지');
+
+  // Case B: 탈퇴가 204 성공 → refresh 1회, DELETE 1회, 정상 삭제
+  const uidB = 'user-shared-refresh-204';
+  await setSession(loginBody({ access_token: 'ACC-B1', refresh_token: 'REF-B1', expires_in: 0, user: { id: uidB, email: 'b@b.com', nickname: 'B' } }));
+  const snapB = getSessionSnapshot();
+  const gB = gate();
+  let refreshCountB = 0;
+
+  const callsB = mockFetch(async (req) => {
+    if (req.path === '/v1/auth/refresh') {
+      refreshCountB += 1;
+      await gB.promise;
+      if (refreshCountB > 1) return reply(401, { error: { code: 'invalid_refresh_token' } });
+      return reply(200, loginBody({ access_token: 'ACC-B2', refresh_token: 'REF-B2', expires_in: 900, user: { id: uidB, email: 'b@b.com', nickname: 'B' } }));
+    }
+    if (req.path === '/v1/auth/me' && req.method === 'DELETE') {
+      assert.equal(req.headers.Authorization, 'Bearer ACC-B2');
+      return new Response(null, { status: 204 });
+    }
+    return reply(200, {});
+  });
+
+  const bgApiB = authorizedFetch('https://api.test/v1/products/beer_0290').catch((e) => e);
+  await new Promise((r) => setTimeout(r, 10));
+  const delB = runAccountDeletion(snapB, { accountId: uidB });
+  gB.open();
+
+  const [delResB] = await Promise.all([delB, bgApiB]);
+  assert.equal(delResB.deletedUserId, uidB);
+  assert.equal(delResB.cleanupComplete, true);
+  assert.equal(callsB.filter((c) => c.path === '/v1/auth/refresh').length, 1, 'refresh 는 1회만 호출');
+  assert.equal(callsB.filter((c) => c.method === 'DELETE').length, 1, 'DELETE 는 1회만 호출');
+  assert.equal(getSession(), null);
 });

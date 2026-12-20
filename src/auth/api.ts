@@ -13,7 +13,30 @@ import type {
 } from './types';
 import { AuthError, toAuthError } from './errors';
 
-const TIMEOUT_MS = 15000;
+let defaultTimeoutMs = 15000;
+
+export function setAuthHttpTimeoutForTest(ms: number): void {
+  defaultTimeoutMs = ms;
+}
+
+// AbortController 시그널이 발동하면 본문 읽기(res.text)가 멈춰 있더라도 즉시 중단한다.
+function readTextWithAbort(res: Response, signal: AbortSignal): Promise<string> {
+  if (signal.aborted) return Promise.reject(new Error('aborted'));
+  return new Promise<string>((resolve, reject) => {
+    const onAbort = () => reject(new Error('response body timeout'));
+    signal.addEventListener('abort', onAbort, { once: true });
+    res.text().then(
+      (txt) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(txt);
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(err);
+      },
+    );
+  });
+}
 
 interface Req {
   method: 'GET' | 'POST' | 'DELETE';
@@ -22,14 +45,16 @@ interface Req {
   accessToken?: string;
   context?: 'oauth' | 'email'; // 401/403/409 의 fallback 오류 코드를 엔드포인트별로 구분(errors.ts 참고)
   expectedStatus?: number; // 지정 시 정확히 해당 HTTP 상태 코드일 때만 성공으로 인정
+  timeoutMs?: number;
 }
 
-async function http<T>({ method, path, body, accessToken, context = 'oauth', expectedStatus }: Req): Promise<T> {
+async function http<T>({ method, path, body, accessToken, context = 'oauth', expectedStatus, timeoutMs }: Req): Promise<T> {
   // 문서 §3 — 운영 빌드에서 http 주소면 code·토큰을 평문으로 보내기 전에 막는다.
   if (isInsecureAuthApi()) throw new AuthError('config_missing', 'auth API must use HTTPS in release builds');
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs ?? defaultTimeoutMs);
   let res: Response;
+  let text = '';
   try {
     res = await fetch(AUTH_API_URL + path, {
       method,
@@ -40,13 +65,14 @@ async function http<T>({ method, path, body, accessToken, context = 'oauth', exp
       body: body !== undefined ? JSON.stringify(body) : undefined,
       signal: ctrl.signal,
     });
+    // 헤더 수신 후 본문이 멈추더라도 동일 AbortController 타이머가 종료시킨다.
+    text = await readTextWithAbort(res, ctrl.signal);
   } catch (e) {
     throw new AuthError('network_error', (e as Error)?.message || 'network error');
   } finally {
     clearTimeout(timer);
   }
 
-  const text = await res.text().catch(() => '');
   const data = text ? safeJson(text) : null;
   if (!res.ok) throw toAuthError(res.status, data, context);
   if (expectedStatus !== undefined && res.status !== expectedStatus) {

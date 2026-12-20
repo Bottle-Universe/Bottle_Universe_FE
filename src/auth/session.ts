@@ -1,5 +1,7 @@
 // auth/session.ts — 세션 수명주기.
 // 모든 세션 읽기·쓰기·삭제·강제 로그아웃·탈퇴는 전역 직렬 큐(runAuthExclusive) 안에서만 실행한다.
+// 토큰 갱신(refresh)은 일반 API 와 탈퇴 경로가 하나의 single-flight 네트워크 Promise 를 공유하고,
+// 결과 커밋은 호출 위치에 맞춰(잠금 안이면 직접, 잠금 밖이면 runAuthExclusive) 원자적으로 1회만 반영해 교착을 원천 차단한다.
 import { authApi } from './api';
 import { isInsecureAuthApi } from './config';
 import { AuthError } from './errors';
@@ -10,8 +12,17 @@ import { loadStoredSession, saveStoredSession, clearStoredSession, clearStoredSe
 
 const SKEW_MS = 30_000; // 만료 30초 전이면 미리 갱신
 
+interface RefreshFlight {
+  startEpoch: number;
+  startUserId: string | undefined;
+  token: string;
+  promise: Promise<LoginResponse>;
+  committed: boolean;
+  stored: StoredSession | null;
+}
+
 let current: StoredSession | null = null;
-let refreshInFlight: Promise<StoredSession> | null = null;
+let refreshFlight: RefreshFlight | null = null;
 let onForcedLogout: ((reason: AuthError) => void) | null = null;
 let epoch = 0;
 
@@ -50,7 +61,7 @@ export function getSessionSnapshot(): SessionSnapshot | null {
 
 export async function _setSessionUnsafe(r: LoginResponse): Promise<StoredSession> {
   epoch += 1;
-  refreshInFlight = null;
+  refreshFlight = null;
   const next = toStored(r);
   current = next;
   await saveStoredSession(next);
@@ -59,7 +70,7 @@ export async function _setSessionUnsafe(r: LoginResponse): Promise<StoredSession
 
 export async function _restoreSessionUnsafe(): Promise<StoredSession | null> {
   epoch += 1;
-  refreshInFlight = null;
+  refreshFlight = null;
   current = await loadStoredSession();
   return current;
 }
@@ -73,7 +84,7 @@ export async function _clearSessionUnsafe(opts?: {
   if (opts?.expectedUserId !== undefined && current?.user.id !== opts.expectedUserId) return false;
   epoch += 1;
   current = null;
-  refreshInFlight = null;
+  refreshFlight = null;
   if (opts?.strict) await clearStoredSessionStrict();
   else await clearStoredSession();
   return true;
@@ -85,35 +96,67 @@ export async function _endSessionIfCurrentUnsafe(err: AuthError, startEpoch: num
   onForcedLogout?.(err);
 }
 
-async function _refreshUnsafe(): Promise<StoredSession> {
+// 단일 네트워크 refresh flight 를 얻거나 생성한다(일반 API · 탈퇴 모두 공유).
+function getOrStartRefreshFlight(): RefreshFlight {
   const startEpoch = epoch;
   const startUserId = current?.user.id;
   const token = current?.refreshToken;
   if (!token) throw new AuthError('invalid_refresh_token', 'no refresh token');
 
-  let r: LoginResponse;
-  try {
-    r = await authApi.refresh(token);
-  } catch (e) {
-    const err = e instanceof AuthError ? e : new AuthError('unknown', (e as Error)?.message);
-    await _endSessionIfCurrentUnsafe(err, startEpoch);
-    throw err;
+  if (refreshFlight && refreshFlight.startEpoch === startEpoch && refreshFlight.token === token) {
+    return refreshFlight;
   }
 
-  if (epoch !== startEpoch || (startUserId && r.user.id !== startUserId)) {
+  const flight: RefreshFlight = {
+    startEpoch,
+    startUserId,
+    token,
+    promise: authApi.refresh(token),
+    committed: false,
+    stored: null,
+  };
+  refreshFlight = flight;
+  const release = () => {
+    if (refreshFlight === flight) refreshFlight = null;
+  };
+  flight.promise.then(release, release);
+  return flight;
+}
+
+// refresh 응답을 세션에 원자적으로 1회만 반영한다(이미 다른 대기자가 커밋했으면 그 결과를 그대로 재사용).
+async function _commitRefreshUnsafe(flight: RefreshFlight, r: LoginResponse): Promise<StoredSession> {
+  if (epoch !== flight.startEpoch || (flight.startUserId && r.user.id !== flight.startUserId)) {
     throw new AuthError('invalid_refresh_token', 'session changed during refresh');
   }
-
+  if (flight.committed && flight.stored) return flight.stored;
   const next = toStored(r);
   current = next;
   await saveStoredSession(next);
+  flight.committed = true;
+  flight.stored = next;
   return next;
+}
+
+// 일반 경로(잠금 밖)와 잠금 안(탈퇴·복구) 모두가 공유하는 single-flight refresh.
+async function runSharedRefresh(inMutex: boolean): Promise<StoredSession> {
+  const flight = getOrStartRefreshFlight();
+  let r: LoginResponse;
+  try {
+    r = await flight.promise;
+  } catch (e) {
+    const err = e instanceof AuthError ? e : new AuthError('unknown', (e as Error)?.message);
+    if (inMutex) await _endSessionIfCurrentUnsafe(err, flight.startEpoch);
+    else await endSessionIfCurrent(err, flight.startEpoch);
+    throw err;
+  }
+  if (inMutex) return _commitRefreshUnsafe(flight, r);
+  return runAuthExclusive(() => _commitRefreshUnsafe(flight, r));
 }
 
 async function _ensureFreshSessionUnsafe(): Promise<StoredSession> {
   if (!current) throw new AuthError('missing_access_token', 'no session');
   if (Date.now() < current.expiresAt - SKEW_MS) return current;
-  return _refreshUnsafe();
+  return runSharedRefresh(true);
 }
 
 export async function _loadMeUnsafe(): Promise<AuthUser> {
@@ -124,7 +167,7 @@ export async function _loadMeUnsafe(): Promise<AuthUser> {
       return await authApi.me(s.accessToken);
     } catch (e) {
       if (!(e instanceof AuthError && e.code === 'invalid_access_token')) throw e;
-      const r = await _refreshUnsafe();
+      const r = await runSharedRefresh(true);
       return await authApi.me(r.accessToken);
     }
   } catch (e) {
@@ -180,7 +223,7 @@ export async function _deleteAccountSessionUnsafe(
       assertSameTarget();
       let r: StoredSession;
       try {
-        r = await _refreshUnsafe();
+        r = await runSharedRefresh(true);
       } catch (re) {
         if (re instanceof AuthError && ENDS_SESSION.includes(re.code)) throw re;
         if (!current || current.user.id !== targetUserId || epoch !== targetEpoch) {
@@ -232,47 +275,10 @@ async function endSessionIfCurrent(err: AuthError, startEpoch: number): Promise<
   await runAuthExclusive(() => _endSessionIfCurrentUnsafe(err, startEpoch));
 }
 
-// refresh 회전 — 동시 일반 API 호출은 하나의 요청으로 합류(single-flight)하고,
-// 결과 커밋/세션 종료는 runAuthExclusive 안에서 원자적으로 반영한다.
-function doRefresh(): Promise<StoredSession> {
-  if (refreshInFlight) return refreshInFlight;
-  const startEpoch = epoch;
-  const startUserId = current?.user.id;
-  const token = current?.refreshToken;
-
-  const flight: Promise<StoredSession> = (async () => {
-    if (!token) throw new AuthError('invalid_refresh_token', 'no refresh token');
-
-    let r: LoginResponse;
-    try {
-      r = await authApi.refresh(token);
-    } catch (e) {
-      const err = e instanceof AuthError ? e : new AuthError('unknown', (e as Error)?.message);
-      await endSessionIfCurrent(err, startEpoch);
-      throw err;
-    }
-
-    return runAuthExclusive(async () => {
-      if (epoch !== startEpoch || (startUserId && r.user.id !== startUserId)) {
-        throw new AuthError('invalid_refresh_token', 'session changed during refresh');
-      }
-      const next = toStored(r);
-      current = next;
-      await saveStoredSession(next);
-      return next;
-    });
-  })();
-
-  refreshInFlight = flight;
-  const release = () => { if (refreshInFlight === flight) refreshInFlight = null; };
-  flight.then(release, release);
-  return flight;
-}
-
 export async function ensureFreshSession(): Promise<StoredSession> {
   if (!current) throw new AuthError('missing_access_token', 'no session');
   if (Date.now() < current.expiresAt - SKEW_MS) return current;
-  return doRefresh();
+  return runSharedRefresh(false);
 }
 
 export async function getValidAccessToken(): Promise<string> {
@@ -288,7 +294,7 @@ export async function loadMe(): Promise<AuthUser> {
       return await authApi.me(s.accessToken);
     } catch (e) {
       if (!(e instanceof AuthError && e.code === 'invalid_access_token')) throw e;
-      const r = await doRefresh();
+      const r = await runSharedRefresh(false);
       return await authApi.me(r.accessToken);
     }
   } catch (e) {
@@ -318,7 +324,7 @@ export async function authorizedFetch(
   let res = await send(s.accessToken);
   let code = await errorCodeOf(res);
   if (res.status === 401 && code === 'invalid_access_token') {
-    const r = await doRefresh();
+    const r = await runSharedRefresh(false);
     res = await send(r.accessToken);
     code = await errorCodeOf(res);
   }
