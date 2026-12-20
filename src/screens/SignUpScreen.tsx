@@ -8,12 +8,14 @@
 // 닉네임 규칙(2~20자, 한글·영문·숫자·밑줄)과 "이메일 인증 전 로그인 차단"은 백엔드 로드맵 §3.2 서술 기준.
 // 비밀번호 10~128자 — 백엔드 v0.2 §5 가입 규칙. 최종 판정은 서버(422 validation_error).
 import React from 'react';
-import { View } from 'react-native';
-import { ink } from '../theme/tokens';
+import { Pressable, View } from 'react-native';
+import { C, ink } from '../theme/tokens';
 import { useBU } from '../state/store';
 import { Btn, Field, FormNotice, OrDivider, T } from '../components/ui';
+import { AppleSignInButton } from '../components/SocialButton';
 import { isValidNickname } from '../auth/nickname';
 import { isValidEmail } from '../auth/email';
+import { openPrivacyPolicy } from '../legal/privacy';
 import { tr } from '../i18n';
 
 const MIN_PASSWORD = 10;
@@ -99,8 +101,13 @@ export default function SignUpScreen() {
         <OrDivider />
 
         <T style={{ fontSize: 10.5, lineHeight: 16.3, color: ink(55) }}>
-          {tr('Or sign up with Google or Kakao — only the nickname above is needed.', '또는 Google·카카오로 가입하세요. 위의 닉네임만 있으면 됩니다.')}
+          {tr('Or sign up with Apple, Google, or Kakao — only the nickname above is needed.', '또는 Apple·Google·카카오로 가입하세요. 위의 닉네임만 있으면 됩니다.')}
         </T>
+        <AppleSignInButton
+          busy={busy === 'apple'}
+          disabled={!nicknameValid || !!busy}
+          onPress={() => socialLogin('apple', nickname)}
+        />
         <Btn
           kind="secondary"
           block
@@ -115,6 +122,12 @@ export default function SignUpScreen() {
           disabled={!nicknameValid || !!busy}
           onPress={() => socialLogin('kakao', nickname)}
         />
+        <Pressable accessibilityRole="link" onPress={openPrivacyPolicy} hitSlop={8}
+          style={({ pressed }) => [{ alignSelf: 'center', paddingVertical: 4, opacity: pressed ? 0.6 : 0.8 }]}>
+          <T style={{ fontSize: 12, color: C.muted, textDecorationLine: 'underline' }}>
+            {tr('Privacy policy', '개인정보처리방침')}
+          </T>
+        </Pressable>
       </View>
     </View>
   );

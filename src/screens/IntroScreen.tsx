@@ -1,13 +1,14 @@
 import React, { useEffect } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useAtlasInsets } from '../theme/useAtlasInsets';
 import { useBU } from '../state/store';
 import { isSignedIn, openAuthPatch } from '../state/authNav';
 import { C, brand } from '../theme/tokens';
 import { FormNotice, T } from '../components/ui';
-import { SocialButton } from '../components/SocialButton';
+import { AppleSignInButton, SocialButton } from '../components/SocialButton';
 import { LoginBackground } from '../components/LoginBackground';
 import { Reveal } from '../components/Motion';
+import { openPrivacyPolicy } from '../legal/privacy';
 import { tr } from '../i18n';
 
 // 첫 진입 랜딩 — 로그인돼 있으면 App 이 곧바로 닫아 앱으로 들어간다(이 화면은 세션 확인 동안만 비친다).
@@ -31,7 +32,7 @@ export default function IntroScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: C.night }}>
       <LoginBackground play={guest} />
-      <ScrollView contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 26, paddingTop: Math.max(insets.headerTop + 24, height * 0.205), paddingBottom: insets.bottom + 14 }}>
+      <View style={{ flex: 1, paddingHorizontal: 26, paddingTop: Math.max(insets.headerTop + 24, height * 0.205), paddingBottom: insets.bottom + 14 }}>
         <Reveal index={0} delay={120} dy={18} style={{ alignItems: 'center' }}>
           <T accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit style={{
             fontFamily: Platform.OS === 'ios' ? 'Baskerville' : 'serif', fontSize: Math.min(52, width * 0.135), letterSpacing: -1.7, textAlign: 'center' }}>Bottle Universe</T>
@@ -39,10 +40,11 @@ export default function IntroScreen() {
             {tr('Every tasting leaves a star.', '한 잔의 기억이 별이 되는 곳')}
           </T>
         </Reveal>
-        <View style={{ flex: 1, minHeight: 100 }} />
+        <View style={{ flex: 1 }} />
         {guest ? (
           <Reveal index={0} delay={420} style={{ paddingHorizontal: 6, gap: 12 }}>
-            {/* 카카오를 위에 — 국내 사용자가 가장 많이 쓰는 수단부터 */}
+            {/* iOS: Apple 로그인을 최상단에 배치(HIG 4.8). 그 아래 카카오·Google */}
+            <AppleSignInButton busy={busy === 'apple'} disabled={!!busy} onPress={() => socialLogin('apple')} />
             <SocialButton kind="kakao" busy={busy === 'kakao'} disabled={!!busy}
               label={busy === 'kakao' ? tr('Connecting…', '연결 중…') : tr('Continue with Kakao', '카카오로 계속하기')}
               onPress={() => socialLogin('kakao')} />
@@ -54,9 +56,15 @@ export default function IntroScreen() {
               style={({ pressed }) => [styles.text, busy && { opacity: 0.45 }, pressed && { opacity: 0.6 }]}>
               <T sb style={styles.label}>{tr('Continue as guest', '게스트로 둘러보기')}</T>
             </Pressable>
+            <Pressable accessibilityRole="link" onPress={openPrivacyPolicy} hitSlop={8}
+              style={({ pressed }) => [{ alignSelf: 'center', paddingVertical: 2, marginTop: -8, opacity: pressed ? 0.6 : 0.75 }]}>
+              <T style={{ fontSize: 11.5, color: C.muted, textDecorationLine: 'underline' }}>
+                {tr('Privacy policy', '개인정보처리방침')}
+              </T>
+            </Pressable>
           </Reveal>
         ) : <View style={{ height: 180 }} />}
-      </ScrollView>
+      </View>
     </View>
   );
 }

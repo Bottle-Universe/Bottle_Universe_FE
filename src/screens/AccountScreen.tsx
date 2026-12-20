@@ -3,8 +3,8 @@ import { useAtlasInsets } from '../theme/useAtlasInsets';
 // 앱 설정(언어·로그아웃·데모·관리 도구)은 머리의 톱니 버튼으로 여는 설정 화면(SettingsScreen)에 있다.
 // 시음 목록은 도감 탭이 맡아서 여기서는 개수와 바로가기만 둔다.
 // 통계·배지는 QuestsScreen의 computeQuestData(QDEF 달성 계산)와 같은 로직을 공유한다.
-import React, { useMemo } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { Alert, Platform, Pressable, ScrollView, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BU, Cat } from '../data/bottles';
 import { C, CAT_INK, ink, shadow } from '../theme/tokens';
@@ -17,6 +17,8 @@ import { computeQuestData } from './QuestsScreen';
 import { topLabel } from '../analytics/taste';
 import { isSignedIn, openAuthPatch } from '../state/authNav';
 import { SavedBottles, ServerSummaryLine } from './AccountCollection';
+import { openPrivacyPolicy, openSupportPage } from '../legal/privacy';
+import * as auth from '../auth';
 import { locale, tr, useLang } from '../i18n';
 
 // 주종 비율 막대 — 시음 기록의 주종 분포
@@ -56,7 +58,8 @@ function Stat({ value, label, onPress }: { value: number; label: string; onPress
 
 export default function AccountScreen() {
   const insets = useAtlasInsets();
-  const { st, set } = useBU();
+  const { st, set, deleteAccount } = useBU();
+  const [deleting, setDeleting] = useState(false);
   // st.dataVersion — BU.drunk 변경(스캔 등록) 시 재계산 트리거
   const lang = useLang(); // 배지 이름이 언어에 따라 달라 다시 계산
   const qd = useMemo(() => computeQuestData(st.registered), [st.registered, st.dataVersion, lang]);
@@ -85,6 +88,36 @@ export default function AccountScreen() {
   const toAtlas = () => set({ tab: 'atlas', atlasView: 'mine' });
   const toGlobe = () => set({ tab: 'universe', uniMode: 'globe', sel: null, focus: null, filterOn: false, searchOn: false });
   const toQuests = () => set({ tab: 'quests' });
+
+  const runDelete = async () => {
+    if (deleting) return;
+    setDeleting(true);
+    try {
+      await deleteAccount();
+    } catch (e) {
+      const msg = auth.errorMessage(e);
+      if (Platform.OS === 'web') window.alert(msg);
+      else Alert.alert(tr('Couldn’t delete account', '회원 탈퇴에 실패했어요'), msg);
+    } finally {
+      setDeleting(false);
+    }
+  };
+  const confirmDelete = () => {
+    if (deleting) return;
+    const title = tr('Delete account?', '회원 탈퇴할까요?');
+    const body = tr(
+      'This permanently deletes your account, tasting records, reviews, and scan history. This action cannot be undone.',
+      '계정과 시음 기록, 리뷰, 스캔 기록이 모두 영구 삭제되며 되돌릴 수 없어요.',
+    );
+    if (Platform.OS === 'web') {
+      if (window.confirm(`${title}\n\n${body}`)) void runDelete();
+      return;
+    }
+    Alert.alert(title, body, [
+      { text: tr('Cancel', '취소'), style: 'cancel' },
+      { text: tr('Delete account', '회원 탈퇴'), style: 'destructive', onPress: () => { void runDelete(); } },
+    ]);
+  };
 
   return (
     <ScrollView
@@ -211,6 +244,28 @@ export default function AccountScreen() {
 
       {/* 관심 바틀 — 서버 보관함(로그인 계정만) */}
       <SavedBottles />
+
+      {/* 정보 및 계정 관리 — 개인정보처리방침 · 지원 · 회원 탈퇴 (App Store 5.1.1) */}
+      <Reveal index={5}>
+        <SectionHeader title={tr('Info & account', '정보 및 계정')} />
+        <Card>
+          <ListRow title={tr('Privacy policy', '개인정보처리방침')} onPress={openPrivacyPolicy} />
+          <Divider inset={16} />
+          <ListRow title={tr('Support & contact', '지원 및 문의')} onPress={openSupportPage} />
+          {signedIn && (
+            <>
+              <Divider inset={16} />
+              <ListRow
+                tone="danger"
+                title={deleting ? tr('Deleting account…', '탈퇴 처리 중…') : tr('Delete account', '회원 탈퇴')}
+                sub={tr('Permanently delete your account and all data', '계정과 모든 기록을 영구 삭제해요')}
+                disabled={deleting}
+                onPress={confirmDelete}
+              />
+            </>
+          )}
+        </Card>
+      </Reveal>
     </ScrollView>
   );
 }

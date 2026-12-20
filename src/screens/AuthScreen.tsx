@@ -37,15 +37,10 @@ export default function AuthScreen() {
       <CloseBar onPress={close} transparent={view === 'login'} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         {view === 'login' ? (
-          // 로그인 — 로고는 밤하늘 위에, 버튼은 모래 언덕 아래에 둔다.
-          <ScrollView
-            style={{ flex: 1 }}
-            contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 22, paddingBottom: insets.bottom + 10 }}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-          >
+          // 로그인 — 로고는 밤하늘 위에, 버튼은 모래 언덕 아래에 고정(스크롤 비활성).
+          <View style={{ flex: 1, paddingHorizontal: 22, paddingBottom: insets.bottom + 10 }}>
             <LoginScreen />
-          </ScrollView>
+          </View>
         ) : (
           <ScrollView
             style={{ flex: 1 }}

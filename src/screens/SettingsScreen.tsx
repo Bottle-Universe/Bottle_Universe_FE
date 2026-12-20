@@ -9,6 +9,8 @@ import { buildDemoRecords } from '../data/demo';
 import { seedSampleEvents } from '../analytics/events';
 import { useBU } from '../state/store';
 import { isSignedIn, openAuthPatch } from '../state/authNav';
+import { openPrivacyPolicy, openSupportPage } from '../legal/privacy';
+import * as auth from '../auth';
 import { C, ink } from '../theme/tokens';
 import { Lang, setLang, tr, useLang } from '../i18n';
 
@@ -50,10 +52,11 @@ function Initial({ name }: { name: string }) {
 }
 
 export default function SettingsScreen() {
-  const { st, set, logout, markTasted } = useBU();
+  const { st, set, logout, deleteAccount, markTasted } = useBU();
   useLang(); // 언어를 바꾸면 이 화면 문구도 바로 바뀐다
   const prof = st.profile;
   const signedIn = isSignedIn(prof);
+  const [deleting, setDeleting] = useState(false);
 
   // PPT 시연용 데모 시음 데이터 로드 상태 — null=미실행, 'loading', 숫자=등록 개수, failed=다시 누를 수 있음
   const [demoState, setDemoState] = useState<null | 'loading' | 'failed' | number>(null);
@@ -83,8 +86,37 @@ export default function SettingsScreen() {
       { text: tr('Log out', '로그아웃'), style: 'destructive', onPress: logout },
     ]);
   };
+  const runDelete = async () => {
+    if (deleting) return;
+    setDeleting(true);
+    try {
+      await deleteAccount();
+    } catch (e) {
+      const msg = auth.errorMessage(e);
+      if (Platform.OS === 'web') window.alert(msg);
+      else Alert.alert(tr('Couldn’t delete account', '회원 탈퇴에 실패했어요'), msg);
+    } finally {
+      setDeleting(false);
+    }
+  };
+  const confirmDelete = () => {
+    if (deleting) return;
+    const title = tr('Delete account?', '회원 탈퇴할까요?');
+    const body = tr(
+      'This permanently deletes your account, tasting records, reviews, and scan history. This action cannot be undone.',
+      '계정과 시음 기록, 리뷰, 스캔 기록이 모두 영구 삭제되며 되돌릴 수 없어요.',
+    );
+    if (Platform.OS === 'web') {
+      if (window.confirm(`${title}\n\n${body}`)) void runDelete();
+      return;
+    }
+    Alert.alert(title, body, [
+      { text: tr('Cancel', '취소'), style: 'cancel' },
+      { text: tr('Delete account', '회원 탈퇴'), style: 'destructive', onPress: () => { void runDelete(); } },
+    ]);
+  };
   // 서버 계정(sub)이면 로그인 수단, 아니면 이 기기에만 있는 로컬 계정
-  const via = prof?.provider === 'google' ? 'Google' : prof?.provider === 'kakao' ? tr('Kakao', '카카오') : tr('email', '이메일');
+  const via = prof?.provider === 'apple' ? 'Apple' : prof?.provider === 'google' ? 'Google' : prof?.provider === 'kakao' ? tr('Kakao', '카카오') : tr('email', '이메일');
   const accountSub = prof?.sub ? tr(`Signed in with ${via}`, `${via}로 로그인됨`) : tr('Saved on this device only', '이 기기에만 저장되는 계정');
 
   return (
@@ -102,7 +134,15 @@ export default function SettingsScreen() {
               <ListRow icon={<Initial name={prof.name} />} title={prof.name}
                 sub={[prof.email, accountSub].filter(Boolean).join(' · ')} />
               <Divider inset={16} />
-              <ListRow tone="danger" title={tr('Log out', '로그아웃')} onPress={confirmLogout} />
+              <ListRow tone="danger" title={tr('Log out', '로그아웃')} disabled={deleting} onPress={confirmLogout} />
+              <Divider inset={16} />
+              <ListRow
+                tone="danger"
+                title={deleting ? tr('Deleting account…', '탈퇴 처리 중…') : tr('Delete account', '회원 탈퇴')}
+                sub={tr('Permanently delete your account and all data', '계정과 모든 기록을 영구 삭제해요')}
+                disabled={deleting}
+                onPress={confirmDelete}
+              />
             </>
           ) : (
             <ListRow icon={<RowIcon ic="flag" />} title={tr('Log in', '로그인')}
@@ -114,6 +154,10 @@ export default function SettingsScreen() {
         <SectionHeader title={tr('App', '앱')} />
         <Card>
           <LanguageRow />
+          <Divider inset={16} />
+          <ListRow title={tr('Privacy policy', '개인정보처리방침')} onPress={openPrivacyPolicy} />
+          <Divider inset={16} />
+          <ListRow title={tr('Support & contact', '지원 및 문의')} onPress={openSupportPage} />
         </Card>
 
         {prof && (
