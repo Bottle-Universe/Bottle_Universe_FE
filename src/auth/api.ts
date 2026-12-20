@@ -21,9 +21,10 @@ interface Req {
   body?: unknown;
   accessToken?: string;
   context?: 'oauth' | 'email'; // 401/403/409 의 fallback 오류 코드를 엔드포인트별로 구분(errors.ts 참고)
+  expectedStatus?: number; // 지정 시 정확히 해당 HTTP 상태 코드일 때만 성공으로 인정
 }
 
-async function http<T>({ method, path, body, accessToken, context = 'oauth' }: Req): Promise<T> {
+async function http<T>({ method, path, body, accessToken, context = 'oauth', expectedStatus }: Req): Promise<T> {
   // 문서 §3 — 운영 빌드에서 http 주소면 code·토큰을 평문으로 보내기 전에 막는다.
   if (isInsecureAuthApi()) throw new AuthError('config_missing', 'auth API must use HTTPS in release builds');
   const ctrl = new AbortController();
@@ -48,6 +49,9 @@ async function http<T>({ method, path, body, accessToken, context = 'oauth' }: R
   const text = await res.text().catch(() => '');
   const data = text ? safeJson(text) : null;
   if (!res.ok) throw toAuthError(res.status, data, context);
+  if (expectedStatus !== undefined && res.status !== expectedStatus) {
+    throw new AuthError('internal_server_error', `unexpected status ${res.status}`, res.status);
+  }
   return data as T;
 }
 
@@ -90,9 +94,9 @@ export const authApi = {
   logout: (refreshToken: string) =>
     http<{ message: string }>({ method: 'POST', path: '/v1/auth/logout', body: { refresh_token: refreshToken } }),
 
-  // App Store 5.1.1(v) — 회원 탈퇴(계정·연관 데이터 삭제 및 토큰 폐기, 204 No Content)
+  // App Store 5.1.1(v) — 회원 탈퇴(계정·연관 데이터 삭제 및 토큰 폐기, 정확히 204 No Content 만 성공 인정)
   deleteMe: (accessToken: string) =>
-    http<void>({ method: 'DELETE', path: '/v1/auth/me', accessToken }),
+    http<void>({ method: 'DELETE', path: '/v1/auth/me', accessToken, expectedStatus: 204 }),
 };
 
 // 이메일 가입/로그인 (백엔드 인증 계약 v0.2 §5).

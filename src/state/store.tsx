@@ -15,6 +15,7 @@ import * as collection from '../collection/api';
 import { serverToDogam, serverToRecord } from '../collection/records';
 import { clearAtlasListCache, refreshAtlas } from '../data/atlas';
 import { clearFavorites, loadFavorites } from '../collection/favorites';
+import { setAiConsentScope } from '../legal/aiConsent';
 import * as Linking from 'expo-linking';
 import { Platform } from 'react-native';
 import { tr } from '../i18n';
@@ -136,6 +137,7 @@ interface StoreValue {
   cancelSocialNickname: () => void;
   logout: () => void;
   deleteAccount: (target?: auth.DeleteAccountTarget) => Promise<void>;
+  discardLocalAccountData: (target?: auth.DeleteAccountTarget) => Promise<void>;
   mode: UniMode; // uniMode ?? 'space'
   dark: boolean; // mode === 'space'
 }
@@ -178,14 +180,19 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     return () => { off1(); off2(); };
   }, [set]);
 
+  // 계정 세대(epoch) — 계정 전환·로그아웃·탈퇴 때마다 증가해 늦게 도착한 스캔·동기화 콜백을 폐기한다.
+  const accountGenRef = useRef(0);
+
   // 탈퇴 완료 시 메모리·화면·스캔 상태를 초기 상태로 되돌린다.
   const resetSignedOutAfterDelete = useCallback(() => {
+    accountGenRef.current += 1;
     timers.current.forEach(clearTimeout);
     timers.current = [];
     clearFavorites();
     clearAtlasListCache();
     BU.resetTasted([]);
     bus.emit('bu-data-updated');
+    void setAiConsentScope(null);
     set((s) => ({
       profile: null,
       page: null,
@@ -220,19 +227,13 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   // 프로필 로드 — ① 미완료 탈퇴 복구 ② 저장된 소셜 세션 복구(+토큰 검증) ③ 없으면 로컬 프로필 ④ 그것도 없으면 고스트 데모.
   useEffect(() => {
     let alive = true;
-    // 서버가 세션을 끊으면(refresh 폐기 / 사용 불가 계정) 로컬 프로필도 비우고 사유별로 안내 (문서 §8).
-    // 직전에 탈퇴 요청이 네트워크 오류로 불확실했다면 단순 로그아웃 대신 로컬 전체 정리를 이어서 완료한다.
+    // 서버가 세션을 끊으면(refresh 폐기 / 사용 불가 계정) 로컬 프로필만 비우고 사유별로 안내 (문서 §8).
+    // 인증 오류는 절대 탈퇴 완료로 추정하지 않으므로 로컬 시음 기록은 건드리지 않는다.
     auth.setForcedLogoutHandler((reason) => {
-      const uid = stRef.current.profile?.sub;
-      void auth.handleForcedLogoutDuringPendingDeletion(uid).then((cleaned) => {
-        if (!alive) return;
-        if (cleaned) {
-          resetSignedOutAfterDelete();
-          return;
-        }
-        db.clearProfile();
-        set({ profile: null, authError: auth.errorMessage(reason), authErrorCode: null });
-      });
+      accountGenRef.current += 1;
+      void setAiConsentScope(null);
+      db.clearProfile();
+      set({ profile: null, authError: auth.errorMessage(reason), authErrorCode: null });
     });
     (async () => {
       const recovery = await auth.recoverPendingDeletion().catch(() => ({ status: 'none' as const }));
@@ -247,6 +248,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
         if (session) {
           // 저장된 세션이 있으면 서버 확인을 기다리지 않고 바로 로그인 상태로 진입한다(인트로를 건너뛴다).
           // 서버가 세션을 끊었으면 아래 loadMe 에서 강제 로그아웃 핸들러가 프로필을 비운다.
+          void setAiConsentScope(session.user.id);
           const quick = auth.toProfile(session.user, stored);
           quick.provider = stored?.provider ?? quick.provider;
           if (!alive) return;
@@ -254,6 +256,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
           let user = session.user;
           try {
             user = await auth.loadMe();
+            void auth.clearUnconfirmedDeletionForUser(user.id);
           } catch {
             // 서버가 세션을 끊었다면(invalid_refresh_token·user_unavailable) 강제 로그아웃 핸들러가 이미 토큰·프로필을
             // 정리하고 안내를 띄웠다 — 저장된 user 로 로그인 상태를 되살리지 않는다.
@@ -269,20 +272,32 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
         }
       } catch { /* 세션 복구 실패 — 로컬 폴백 */ }
       if (!alive) return;
+      void setAiConsentScope(null);
       const fallback = stored && stored.name ? stored : GHOST;
       set({ profile: fallback, authReady: true, ...(!fallback.ghost ? { introOn: false } : null) });
     })().catch(() => { /* 위에서 모두 처리 — 예외가 나도 인트로가 멈추지 않게 */ }).finally(() => { if (alive) set({ authReady: true }); });
     return () => { alive = false; auth.setForcedLogoutHandler(null); };
   }, [resetSignedOutAfterDelete, set]);
 
+  // 사용자별 AI 동의 스코프 동기화 — 로그인 사용자(userId)와 비로그인(guest)을 분리하고 계정 전환 즉시 재확인한다.
+  const consentUserId = st.profile?.sub ?? null;
+  useEffect(() => {
+    void setAiConsentScope(consentUserId);
+  }, [consentUserId]);
+
   // 계정별 시음 기록 로드 — 계정이 바뀌면 그 계정의 기록으로 교체(첫 접속=빈 기록→별자리·지구본 텅 빔)
   const acct = accountId(st.profile);
   useEffect(() => {
     let alive = true;
+    accountGenRef.current += 1;
+    const startGen = accountGenRef.current;
+    const startAuthEpoch = auth.getSessionEpoch();
+    const isCurrent = () =>
+      alive && accountGenRef.current === startGen && auth.getSessionEpoch() === startAuthEpoch && accountId(stRef.current.profile) === acct;
     const refresh = () => { bus.emit('bu-data-updated'); set((s) => ({ dataVersion: s.dataVersion + 1 })); };
     (async () => {
       const recs = await db.getTasted(acct);
-      if (!alive) return;
+      if (!isCurrent()) return;
       BU.resetTasted(recs);
       refresh();
       // 로그인 계정이면 서버 보관함과 합친다 — 서버에만 있는 기록은 받고, 로컬에만 있는 기록은 올린다.
@@ -290,10 +305,12 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       if (!syncsFor(acct)) return;
       try {
         const [localOnly, removed] = await Promise.all([db.getLocalOnly(acct), db.getRemoved(acct)]);
+        if (!isCurrent()) return;
         const out = await trackWrite(collection.syncTasted(BU.tastedList(), localOnly, serverToRecord, removed));
-        if (!alive) return;
+        if (!isCurrent()) return;
         await db.addLocalOnly(acct, out.unavailable);
         await db.dropRemoved(acct, out.removed);
+        if (!isCurrent()) return;
         if (out.pulled.length) {
           out.pulled.forEach((r) => { if (!BU.drunk.has(r.id)) BU.addTastedRec(r); });
           refresh();
@@ -376,18 +393,29 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   }, [set]);
 
   // 촬영 → 인식(VLM) → 후보 확인 팝업. 3단계 진행 애니메이션과 인식을 병렬로 돌려 최소 시간 뒤 결과.
+  // 탈퇴·계정 전환 뒤에 늦게 도착한 응답은 계정 세대(accountGenRef + auth epoch)로 판별해 폐기한다.
   const startScan = useCallback((imageBase64: string | null, captureUri: string | null) => {
     if (stRef.current.scanning) return;
+    const startGen = accountGenRef.current;
+    const startAcct = accountId(stRef.current.profile);
+    const startAuthEpoch = auth.getSessionEpoch();
     track('scan_start', { hasImage: !!imageBase64 });
     const u = 950 / SCAN_SPEED;
     set({ scanning: true, step: 0, capture: captureUri, scanResult: null, scanResultOn: false });
     timers.current = [
-      setTimeout(() => set({ step: 1 }), u * 0.9),
-      setTimeout(() => set({ step: 2 }), u * 1.9),
+      setTimeout(() => {
+        if (accountGenRef.current === startGen && auth.getSessionEpoch() === startAuthEpoch) set({ step: 1 });
+      }, u * 0.9),
+      setTimeout(() => {
+        if (accountGenRef.current === startGen && auth.getSessionEpoch() === startAuthEpoch) set({ step: 2 });
+      }, u * 1.9),
     ];
     const minDelay = new Promise<void>((r) => setTimeout(r, u * 2.6));
     Promise.all([recognizeImage(imageBase64), minDelay]).then(([result]) => {
       timers.current.forEach(clearTimeout);
+      if (accountGenRef.current !== startGen || auth.getSessionEpoch() !== startAuthEpoch || accountId(stRef.current.profile) !== startAcct) {
+        return;
+      }
       const outcome = result.candidates.length ? 'recognized' : result.error === 'NO_IMAGE' ? 'no_image' : result.error ? 'error' : 'no_match';
       track('scan_result', { outcome, path: result.source, candidates: result.candidates.length, confidence: result.extract?.confidence ?? null });
       set({ scanning: false, step: 0, scanResult: result, scanResultOn: true });
@@ -423,7 +451,10 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   // 결과 팝업 내 이름 재검색 (국가 무관 — 백엔드 /lookup 전역 조회)
   const scanManualSearch = useCallback((text: string) => {
     const iso = stRef.current.scanResult?.iso ?? null;
+    const startGen = accountGenRef.current;
+    const startAuthEpoch = auth.getSessionEpoch();
     recognizeText(text, iso).then((r) => {
+      if (accountGenRef.current !== startGen || auth.getSessionEpoch() !== startAuthEpoch) return;
       set((s) => ({ scanResult: s.scanResult ? { ...s.scanResult, candidates: r.candidates, source: 'manual' } : r }));
     });
   }, [set]);
@@ -432,7 +463,10 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   // 데이터셋에 없는 술도 찾아 후보로 채운다(enricher 켜져 있을 때).
   const scanWebSearch = useCallback(() => {
     const ex = stRef.current.scanResult?.extract;
+    const startGen = accountGenRef.current;
+    const startAuthEpoch = auth.getSessionEpoch();
     recognizeExtract(ex).then((res) => {
+      if (accountGenRef.current !== startGen || auth.getSessionEpoch() !== startAuthEpoch) return;
       set((s) => ({ scanResult: s.scanResult
         ? { ...s.scanResult, candidates: res.candidates, iso: res.iso ?? s.scanResult.iso, source: 'manual' }
         : res }));
@@ -480,6 +514,8 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     set({ authBusy: 'email', authError: null, authErrorCode: null });
     try {
       const session = await auth.emailLogin(email, password);
+      void auth.clearUnconfirmedDeletionForUser(session.user.id);
+      void setAiConsentScope(session.user.id);
       const prev = await db.getProfile().catch(() => null);
       const p = auth.toProfile(session.user, prev);
       await db.setProfile(p);
@@ -551,6 +587,8 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     set({ emailVerify: { status: 'verifying', message: null } });
     try {
       const session = await auth.verifyEmail(token);
+      void auth.clearUnconfirmedDeletionForUser(session.user.id);
+      void setAiConsentScope(session.user.id);
       const prev = await db.getProfile().catch(() => null);
       const p = auth.toProfile(session.user, prev);
       await db.setProfile(p);
@@ -596,6 +634,8 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       });
       pendingAppleName.current = undefined;
       pendingSignupToken.current = null;
+      void auth.clearUnconfirmedDeletionForUser(session.user.id);
+      void setAiConsentScope(session.user.id);
       const prev = await db.getProfile().catch(() => null);
       const p = auth.toProfile(session.user, prev);
       p.provider = provider;
@@ -641,6 +681,8 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       const session = await auth.completeSocialSignup(token, nickname);
       pendingSignupToken.current = null;
       pendingAppleName.current = undefined;
+      void auth.clearUnconfirmedDeletionForUser(session.user.id);
+      void setAiConsentScope(session.user.id);
       const prev = await db.getProfile().catch(() => null);
       const p = auth.toProfile(session.user, prev);
       p.provider = provider;
@@ -671,8 +713,10 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   }, [set]);
 
   const logout = useCallback(() => {
+    accountGenRef.current += 1;
     pendingSignupToken.current = null;
     pendingAppleName.current = undefined;
+    void setAiConsentScope(null);
     // 서버 refresh 폐기(실패 무시) + 기기 토큰 제거 (문서 §7·§9.9)
     auth.logout().catch(() => { /* 로컬 정리는 auth.logout 내부에서 보장 */ });
     db.clearProfile();
@@ -684,19 +728,39 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   }, [set]);
 
   // 회원 탈퇴 (App Store 5.1.1(v)) — 확인한 계정(userId + epoch)을 끝까지 바인딩하고,
-  // 204 유실·저장소 실패 시에도 다음 실행에서 이어서 정리되도록 pending 상태를 관리한다.
+  // 서버가 정확히 HTTP 204 를 돌려줬을 때만 로컬 전체 정리를 실행한다.
   const deleteAccount = useCallback(async (target?: auth.DeleteAccountTarget) => {
     const cur = stRef.current;
     const snap = auth.getSessionSnapshot();
-    const expected: auth.DeleteAccountTarget = {
-      userId: target?.userId ?? snap?.userId ?? cur.profile?.sub,
-      epoch: target?.epoch ?? snap?.epoch,
-    };
+    const expectedUserId = target?.userId ?? snap?.userId ?? cur.profile?.sub;
+    const expectedEpoch = target?.epoch ?? snap?.epoch;
+    if (!expectedUserId || !snap || snap.userId !== expectedUserId || (cur.profile?.sub && cur.profile.sub !== expectedUserId)) {
+      throw new auth.AuthError('session_changed', 'profile and session mismatch before account deletion');
+    }
     const extraFileUris = [cur.photo, cur.capture].filter((u): u is string => typeof u === 'string' && u.length > 0);
-    const targetAcctId = expected.userId || accountId(cur.profile);
-    const res = await auth.runAccountDeletion(expected, { accountId: targetAcctId, extraFileUris });
-    // 응답 대기 중 다른 계정으로 전환되지 않은 경우에만 현재 화면/세션 상태를 초기화한다.
+    const res = await auth.runAccountDeletion(
+      { userId: expectedUserId, epoch: expectedEpoch },
+      { accountId: expectedUserId, extraFileUris },
+    );
+    // 실제로 현재 활성 세션을 지웠을 때만 화면·메모리 상태를 초기화한다(타 계정으로 전환됐으면 건드리지 않음).
     if (res.clearedActiveSession) {
+      pendingAppleName.current = undefined;
+      pendingSignupToken.current = null;
+      resetSignedOutAfterDelete();
+    }
+  }, [resetSignedOutAfterDelete]);
+
+  // 응답 미확인 상태에서 사용자가 직접 "기기 데이터 삭제"를 선택한 경우에만 로컬 데이터를 정리한다.
+  const discardLocalAccountData = useCallback(async (target?: auth.DeleteAccountTarget) => {
+    const cur = stRef.current;
+    const snap = auth.getSessionSnapshot();
+    const userId = target?.userId ?? snap?.userId ?? cur.profile?.sub;
+    if (!userId) return;
+    const extraFileUris = cur.profile?.sub === userId
+      ? [cur.photo, cur.capture].filter((u): u is string => typeof u === 'string' && u.length > 0)
+      : [];
+    const clean = await auth.discardUnconfirmedLocalData(userId, { targetEpoch: target?.epoch, extraFileUris });
+    if (clean.clearedActiveSession || cur.profile?.sub === userId) {
       pendingAppleName.current = undefined;
       pendingSignupToken.current = null;
       resetSignedOutAfterDelete();
@@ -735,12 +799,12 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     () => ({
       st, set, startScan, pickCandidate, closeScanResult, scanManualSearch, scanWebSearch, registerManual, registerTasting,
       goBottle, markTasted, unmarkTasted, openProduct, login, emailLogin, emailSignup, resendVerification, verifyEmailToken, dismissEmailVerify,
-      socialLogin, submitSocialNickname, cancelSocialNickname, logout, deleteAccount, mode, dark,
+      socialLogin, submitSocialNickname, cancelSocialNickname, logout, deleteAccount, discardLocalAccountData, mode, dark,
     }),
     [
       st, set, startScan, pickCandidate, closeScanResult, scanManualSearch, scanWebSearch, registerManual, registerTasting,
       goBottle, markTasted, unmarkTasted, openProduct, login, emailLogin, emailSignup, resendVerification, verifyEmailToken, dismissEmailVerify,
-      socialLogin, submitSocialNickname, cancelSocialNickname, logout, deleteAccount, mode, dark,
+      socialLogin, submitSocialNickname, cancelSocialNickname, logout, deleteAccount, discardLocalAccountData, mode, dark,
     ],
   );
 

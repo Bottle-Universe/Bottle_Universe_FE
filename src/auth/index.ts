@@ -33,10 +33,11 @@ export type { SessionSnapshot, DeleteAccountTarget, DeleteAccountSessionResult }
 export {
   loadPendingDeletion,
   clearPendingDeletion,
+  clearUnconfirmedDeletionForUser,
   deleteAccountErrorAction,
+  discardUnconfirmedLocalData,
   finalizeAccountCleanup,
   runAccountDeletion,
-  handleForcedLogoutDuringPendingDeletion,
   recoverPendingDeletion,
 } from './deletion';
 export type {
@@ -46,7 +47,12 @@ export type {
   RunAccountDeletionResult,
   PendingDeletionRecoveryResult,
 } from './deletion';
-export { trackTempFileUri, getTrackedTempFiles, clearTrackedTempFiles, deleteTempFiles } from './tempFiles';
+export {
+  trackTempFileUri,
+  getTrackedTempFiles,
+  clearTrackedTempFilesMemory,
+  deleteTempFilesForAccount,
+} from './tempFiles';
 
 // 소셜 로그인 전체 흐름: 브라우저에서 code 받기 → 백엔드 교환 → 세션 저장.
 // nickname 은 요청 JSON 최상위 필드(백엔드 확정) — 신규 소셜 가입에는 필수, 기존 계정이면 생략 가능.

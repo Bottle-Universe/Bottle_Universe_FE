@@ -11,6 +11,7 @@ import { C, ink, paper, radius, shadow } from '../theme/tokens';
 import { Overline, T } from '../components/ui';
 import { CheckIcon } from '../components/Icons';
 import { useBU } from '../state/store';
+import { accountId } from '../data/db';
 import { trackTempFileUri } from '../auth';
 import { AiConsentModal } from '../components/AiConsentModal';
 import { setAiConsent, useAiConsent } from '../legal/aiConsent';
@@ -221,7 +222,7 @@ export default function ScannerScreen() {
       const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7, base64: true });
       const a = !res.canceled && res.assets ? res.assets[0] : null;
       if (a) {
-        trackTempFileUri(a.uri);
+        void trackTempFileUri(accountId(st.profile), a.uri);
         photoB64.current = a.base64 ?? null;
         set({ photo: a.uri });
       }
@@ -248,7 +249,7 @@ export default function ScannerScreen() {
       try {
         const p = await camRef.current?.takePictureAsync({ quality: 0.7, base64: true });
         cap = p?.uri ?? null;
-        if (cap) trackTempFileUri(cap);
+        if (cap) void trackTempFileUri(accountId(st.profile), cap);
         b64 = p?.base64 ?? null;
       } catch {
         cap = null;

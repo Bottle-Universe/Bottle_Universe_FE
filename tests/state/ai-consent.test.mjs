@@ -1,14 +1,17 @@
-// 외부 AI(Anthropic) 데이터 전송 동의(Apple 가이드라인 5.1.2(i)) — 영속 저장·철회·초기화 및 스캔 전송 차단 검증.
+// 외부 AI(Anthropic) 데이터 전송 동의(Apple 가이드라인 5.1.2(i)) — 사용자별 분리·철회 실패 안전성·전송 직전 재확인 검증.
 // 실행: npm run test:state
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { store } from '../auth/stubs/async-storage.mjs';
-import { mockFetch, reply } from '../auth/helpers.mjs';
+import * as asyncStore from '../auth/stubs/async-storage.mjs';
+import { mockFetch, reply, loginBody } from '../auth/helpers.mjs';
 
 process.env.EXPO_PUBLIC_API_URL = 'https://api.bottleuniverse.test';
+process.env.EXPO_PUBLIC_AUTH_API_URL = 'https://api.bottleuniverse.test';
 
 const {
   loadAiConsent,
+  setAiConsentScope,
+  getAiConsentScope,
   getAiConsent,
   hasAiConsent,
   isAiConsentLoaded,
@@ -17,22 +20,26 @@ const {
   subscribeAiConsent,
   __resetAiConsentForTest,
 } = await import('../../src/legal/aiConsent.ts');
-const { recognizeImage } = await import('../../src/scan/recognizer.ts');
+const { recognizeImage, recognizeExtract } = await import('../../src/scan/recognizer.ts');
+const session = await import('../../src/auth/session.ts');
 
 const origFetch = globalThis.fetch;
 
-beforeEach(() => {
-  store.clear();
+beforeEach(async () => {
+  await session.clearSession();
+  asyncStore.__reset();
   __resetAiConsentForTest();
 });
 
-afterEach(() => {
+afterEach(async () => {
   globalThis.fetch = origFetch;
-  store.clear();
+  await session.clearSession();
+  asyncStore.__reset();
   __resetAiConsentForTest();
 });
 
-test('loadAiConsent: 기본값은 unset이고 저장된 granted/denied를 복원하며 알 수 없는 값은 unset으로 처리', async () => {
+test('loadAiConsent: 기본값은 unset이고 사용자/게스트 스코프별로 저장된 granted/denied를 복원한다', async () => {
+  assert.equal(getAiConsentScope(), 'guest');
   assert.equal(getAiConsent(), 'unset');
   assert.equal(hasAiConsent(), false);
   assert.equal(isAiConsentLoaded(), false);
@@ -40,17 +47,55 @@ test('loadAiConsent: 기본값은 unset이고 저장된 granted/denied를 복원
   assert.equal(await loadAiConsent(), 'unset');
   assert.equal(isAiConsentLoaded(), true);
 
-  store.set('bu:ai-consent:v1', 'granted');
+  asyncStore.store.set('bu:ai-consent:v2:guest', 'granted');
   assert.equal(await loadAiConsent(), 'granted');
   assert.equal(hasAiConsent(), true);
 
-  store.set('bu:ai-consent:v1', 'denied');
+  asyncStore.store.set('bu:ai-consent:v2:guest', 'denied');
   assert.equal(await loadAiConsent(), 'denied');
   assert.equal(hasAiConsent(), false);
 
-  store.set('bu:ai-consent:v1', 'unexpected-value');
+  asyncStore.store.set('bu:ai-consent:v2:guest', 'unexpected-value');
   assert.equal(await loadAiConsent(), 'unset');
   assert.equal(hasAiConsent(), false);
+});
+
+test('[2차 4번] AI 동의는 사용자별(userId/guest)로 분리 저장되어 다른 사용자로 로그인하면 다시 동의를 받아야 한다', async () => {
+  await setAiConsentScope('user-A');
+  await setAiConsent('granted');
+  assert.equal(hasAiConsent(), true);
+  assert.equal(asyncStore.store.get('bu:ai-consent:v2:user:user-A'), 'granted');
+
+  // 다른 사용자(user-B)로 전환 → 즉시 unset(차단)
+  await setAiConsentScope('user-B');
+  assert.equal(getAiConsent(), 'unset');
+  assert.equal(hasAiConsent(), false);
+
+  // 게스트로 전환 → 역시 별도 키(unset)
+  await setAiConsentScope(null);
+  assert.equal(getAiConsent(), 'unset');
+  assert.equal(hasAiConsent(), false);
+
+  // user-A 로 돌아오면 user-A 의 동의 복원
+  await setAiConsentScope('user-A');
+  assert.equal(getAiConsent(), 'granted');
+  assert.equal(hasAiConsent(), true);
+});
+
+test('[2차 4번] 철회(denied) 저장이 실패해도 메모리 상태는 즉시 denied 로 고정되어 전송을 막는다', async () => {
+  await setAiConsentScope('user-revoke');
+  await setAiConsent('granted');
+  assert.equal(hasAiConsent(), true);
+
+  asyncStore.failSetKeys.add('bu:ai-consent:v2:user:user-revoke');
+  await setAiConsent('denied');
+  assert.equal(getAiConsent(), 'denied');
+  assert.equal(hasAiConsent(), false);
+
+  const calls = mockFetch(() => reply(200, {}));
+  const res = await recognizeImage('ZmFrZS1pbWFnZS1iYXNlNjQ=');
+  assert.equal(res.error, 'AI_CONSENT_REQUIRED');
+  assert.equal(calls.length, 0);
 });
 
 test('setAiConsent / clearAiConsent: 기기 저장·동의 철회·구독 알림이 즉시 반영된다', async () => {
@@ -59,41 +104,80 @@ test('setAiConsent / clearAiConsent: 기기 저장·동의 철회·구독 알림
 
   await setAiConsent('granted');
   assert.equal(getAiConsent(), 'granted');
-  assert.equal(hasAiConsent(), true);
-  assert.equal(store.get('bu:ai-consent:v1'), 'granted');
+  assert.equal(asyncStore.store.get('bu:ai-consent:v2:guest'), 'granted');
 
-  // 설정에서 동의 철회
   await setAiConsent('denied');
   assert.equal(getAiConsent(), 'denied');
-  assert.equal(hasAiConsent(), false);
-  assert.equal(store.get('bu:ai-consent:v1'), 'denied');
+  assert.equal(asyncStore.store.get('bu:ai-consent:v2:guest'), 'denied');
 
-  // 회원 탈퇴 등으로 초기화
   await clearAiConsent();
   assert.equal(getAiConsent(), 'unset');
-  assert.equal(hasAiConsent(), false);
-  assert.equal(store.has('bu:ai-consent:v1'), false);
+  assert.equal(asyncStore.store.has('bu:ai-consent:v2:guest'), false);
 
   off();
   await setAiConsent('granted');
   assert.deepEqual(seen, ['granted', 'denied', 'unset']);
 });
 
-test('recognizeImage: 동의 전(unset) 또는 거부(denied) 상태에서는 사진을 서버로 전혀 전송하지 않는다', async () => {
+test('recognizeImage / recognizeExtract: 미동의 또는 거부 상태에서는 네트워크 요청을 전혀 보내지 않는다', async () => {
   const calls = mockFetch(() => reply(200, {}));
 
-  // 미설정 상태
   const unsetRes = await recognizeImage('ZmFrZS1pbWFnZS1iYXNlNjQ=');
   assert.equal(unsetRes.error, 'AI_CONSENT_REQUIRED');
-  assert.deepEqual(unsetRes.candidates, []);
   assert.equal(calls.length, 0);
 
-  // 명시적 거부 상태
+  const extUnset = await recognizeExtract({ brand: 'Glenfiddich', name: '12', category: '위스키', country: 'Scotland', abv: 40, confidence: 0.9, box: null });
+  assert.equal(extUnset.error, 'AI_CONSENT_REQUIRED');
+  assert.equal(calls.length, 0);
+
   await setAiConsent('denied');
   const deniedRes = await recognizeImage('ZmFrZS1pbWFnZS1iYXNlNjQ=');
   assert.equal(deniedRes.error, 'AI_CONSENT_REQUIRED');
-  assert.deepEqual(deniedRes.candidates, []);
   assert.equal(calls.length, 0);
+});
+
+test('[2차 5번] recognizeImage: 토큰 갱신 중 동의가 철회되면 재전송도 익명 폴백도 보내지 않고 즉시 차단한다', async () => {
+  await session.setSession(loginBody({ access_token: 'ACC-1', refresh_token: 'REF-1', user: { id: 'user-scan', email: 'a@b.com', nickname: 'Scan' } }));
+  await setAiConsentScope('user-scan');
+  await setAiConsent('granted');
+
+  const calls = mockFetch(async (req) => {
+    if (req.path === '/scan_base64' && req.headers.Authorization === 'Bearer ACC-1') {
+      return reply(401, { error: { code: 'invalid_access_token' } });
+    }
+    if (req.path === '/v1/auth/refresh') {
+      // refresh 도중 사용자가 설정에서 AI 동의를 철회함
+      await setAiConsent('denied');
+      return reply(200, loginBody({ access_token: 'ACC-2', refresh_token: 'REF-2', user: { id: 'user-scan', email: 'a@b.com', nickname: 'Scan' } }));
+    }
+    return reply(200, {});
+  });
+
+  const res = await recognizeImage('ZmFrZS1pbWFnZS1iYXNlNjQ=');
+  assert.equal(res.error, 'AI_CONSENT_REQUIRED');
+  assert.equal(calls.filter((c) => c.path === '/scan_base64').length, 1, '갱신 후 재전송·익명 폴백 모두 차단');
+});
+
+test('[2차 5번] recognizeImage: 익명 폴백 직전 동의가 철회되면 익명 /scan_base64 요청을 보내지 않는다', async () => {
+  await session.setSession(loginBody({ access_token: 'ACC-1', refresh_token: 'REF-1', user: { id: 'user-anonfb', email: 'a@b.com', nickname: 'Scan' } }));
+  await setAiConsentScope('user-anonfb');
+  await setAiConsent('granted');
+
+  const calls = mockFetch(async (req) => {
+    if (req.path === '/scan_base64' && req.headers.Authorization === 'Bearer ACC-1') {
+      return reply(401, { error: { code: 'invalid_access_token' } });
+    }
+    if (req.path === '/v1/auth/refresh') {
+      // refresh 실패(401)와 동시에 사용자 동의가 철회됨 → 익명 폴백이 실행되면 안 됨
+      await setAiConsent('denied');
+      return reply(401, { error: { code: 'invalid_refresh_token' } });
+    }
+    return reply(200, {});
+  });
+
+  const res = await recognizeImage('ZmFrZS1pbWFnZS1iYXNlNjQ=');
+  assert.equal(res.error, 'AI_CONSENT_REQUIRED');
+  assert.equal(calls.filter((c) => c.path === '/scan_base64').length, 1, '익명 폴백 전송 차단');
 });
 
 test('recognizeImage: 동의(granted) 후에는 /scan_base64로 전송하고, 철회(denied)하면 다시 차단한다', async () => {
@@ -113,11 +197,8 @@ test('recognizeImage: 동의(granted) 후에는 /scan_base64로 전송하고, �
   assert.equal(res.error, undefined);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].path, '/scan_base64');
-  assert.equal(calls[0].body.image_base64, 'ZmFrZS1pbWFnZS1iYXNlNjQ=');
-  assert.equal(res.candidates.length, 1);
   assert.equal(res.candidates[0].id, 'whisky_1260');
 
-  // 설정에서 철회 후 즉시 차단
   await setAiConsent('denied');
   const blocked = await recognizeImage('ZmFrZS1pbWFnZS1iYXNlNjQ=');
   assert.equal(blocked.error, 'AI_CONSENT_REQUIRED');

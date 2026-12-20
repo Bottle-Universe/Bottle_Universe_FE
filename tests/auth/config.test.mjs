@@ -125,13 +125,20 @@ test('[Important 5] 운영 네이티브 빌드(__DEV__=false)에서는 커스텀
     }, 'ios');
     assert.equal(mismatch.isProviderConfigured('google'), false);
 
-    // 3) 커스텀 스킴 명시 redirect 차단
+    // 3) 커스텀 스킴 또는 공급자별 정확한 경로가 아닌 redirect 차단
     const customScheme = await load({
       EXPO_PUBLIC_AUTH_LINK_HOST: 'auth.bottleuniverse.app',
       EXPO_PUBLIC_KAKAO_CLIENT_ID: 'k',
       EXPO_PUBLIC_KAKAO_REDIRECT_URI: 'bottleuniverse://oauth/kakao/callback',
     }, 'android');
     assert.equal(customScheme.isProviderConfigured('kakao'), false);
+
+    const wrongPath = await load({
+      EXPO_PUBLIC_AUTH_LINK_HOST: 'auth.bottleuniverse.app',
+      EXPO_PUBLIC_GOOGLE_CLIENT_ID: 'g',
+      EXPO_PUBLIC_GOOGLE_REDIRECT_URI: 'https://auth.bottleuniverse.app/oauth/kakao/callback',
+    }, 'ios');
+    assert.equal(wrongPath.isProviderConfigured('google'), false);
 
     // 4) USE_PKCE=false 여도 운영 빌드에서는 PKCE 를 강제 유지
     const pkceForced = await load({

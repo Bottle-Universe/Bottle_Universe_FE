@@ -12,6 +12,7 @@
 import { AUTH_API_URL } from '../auth/config';
 import { tr } from '../i18n';
 import { AuthError, authorizedFetch, getSession } from '../auth';
+import { getAiConsentScope, hasAiConsent } from '../legal/aiConsent';
 import { normalizeScores } from './axes';
 import type { FlavorScores } from './axes';
 
@@ -45,6 +46,7 @@ export type ReviewErrorCode =
   | 'product_unavailable' // 404 product_not_found — 없거나 비활성 상품
   | 'validation_error' // 400/422 입력 검증 실패
   | 'not_retryable' // 409 analysis_not_retryable — failed 상태의 긴 리뷰만 재시도 가능
+  | 'ai_consent_required' // 외부 AI 데이터 전송 미동의(글 리뷰 등록/재분석 차단)
   | 'rate_limited' // 429
   | 'network_error'
   | 'server_error';
@@ -70,6 +72,7 @@ export const reviewErrorMessage = (e: unknown): string => {
     // 서버 message 는 화면에 노출하지 않는다 — 프론트 상수만 사용(OAuth 명세 v1.0 §7·§10)
     case 'validation_error': return tr('Please check your review and try again.', '리뷰 내용을 확인하고 다시 시도해 주세요.');
     case 'not_retryable': return tr('This review can’t be re-analyzed right now.', '지금은 이 리뷰를 다시 분석할 수 없어요.');
+    case 'ai_consent_required': return tr('External AI data sharing consent is required for written review analysis.', '글 리뷰 AI 향미 분석을 사용하려면 외부 AI 데이터 전송 동의가 필요해요.');
     case 'rate_limited': return tr('Too many requests — please try again in a moment.', '요청이 너무 많아요 — 잠시 후 다시 시도해 주세요.');
     case 'network_error': return tr('Could not reach the server. Check your connection.', '서버에 연결하지 못했어요. 네트워크를 확인해 주세요.');
     default: return tr('Something went wrong. Please try again.', '문제가 생겼어요. 다시 시도해 주세요.');
@@ -129,18 +132,28 @@ interface Resp { status: number; data: unknown; code: string | null }
 
 // 인증 요청 — 토큰 첨부·401 invalid_access_token 1회 갱신·403 user_unavailable 세션 종료는
 // auth.authorizedFetch 가 v0.2 §6 규칙대로 처리한다. 여기선 응답만 돌려준다(상태 판정은 호출자).
-async function send(method: string, path: string, body?: unknown): Promise<Resp> {
+async function send(
+  method: string,
+  path: string,
+  body?: unknown,
+  opts?: { beforeSend?: () => void },
+): Promise<Resp> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   let res: Response;
   try {
-    res = await authorizedFetch(AUTH_API_URL + path, {
-      method,
-      headers: body !== undefined ? { 'Content-Type': 'application/json' } : {},
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-      signal: ctrl.signal,
-    });
+    res = await authorizedFetch(
+      AUTH_API_URL + path,
+      {
+        method,
+        headers: body !== undefined ? { 'Content-Type': 'application/json' } : {},
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+        signal: ctrl.signal,
+      },
+      { beforeSend: opts?.beforeSend },
+    );
   } catch (e) {
+    if (e instanceof ReviewError) throw e;
     // 세션 없음·갱신 실패(invalid_refresh_token 등) → 로그인 필요. 그 외 fetch 실패 → 네트워크 오류
     if (e instanceof AuthError) throw new ReviewError(e.code === 'network_error' ? 'network_error' : 'login_required', e.message, e.status, e.code);
     throw new ReviewError('network_error', (e as Error)?.message);
@@ -182,11 +195,22 @@ export const reviewApi = {
 
   // 작성(POST) / 수정(PUT). exists 는 화면이 알고 있는 "내 리뷰 있음" 상태.
   // 화면 상태가 서버와 어긋난 경우(다른 기기에서 작성·삭제)도 한 번만 반대 메서드로 다시 보내 복구한다.
+  // 긴 리뷰(long)는 초기 전송·토큰 갱신 후 재전송·POST↔PUT 재전송 직전마다 외부 AI 동의를 다시 확인한다.
   async save(productId: string, input: ReviewInput, exists: boolean): Promise<Review> {
     const payload = toPayload(input);
-    let r = exists ? await send('PUT', mePath(productId), payload) : await send('POST', reviewsPath(productId), payload);
-    if (!exists && r.status === 409 && r.code === 'review_already_exists') r = await send('PUT', mePath(productId), payload);
-    else if (exists && r.status === 404 && r.code === 'review_not_found') r = await send('POST', reviewsPath(productId), payload);
+    const scope = getAiConsentScope();
+    const sendOpts = input.type === 'long'
+      ? {
+          beforeSend: () => {
+            if (!hasAiConsent(scope)) throw new ReviewError('ai_consent_required');
+          },
+        }
+      : undefined;
+    let r = exists
+      ? await send('PUT', mePath(productId), payload, sendOpts)
+      : await send('POST', reviewsPath(productId), payload, sendOpts);
+    if (!exists && r.status === 409 && r.code === 'review_already_exists') r = await send('PUT', mePath(productId), payload, sendOpts);
+    else if (exists && r.status === 404 && r.code === 'review_not_found') r = await send('POST', reviewsPath(productId), payload, sendOpts);
     if (ok(r)) return toReview(r.data as RawReview, productId);
     fail(r);
   },
@@ -198,9 +222,14 @@ export const reviewApi = {
     fail(r);
   },
 
-  // 분석 실패(failed)한 긴 리뷰 재분석 요청 — 202, 다시 대기열에 들어간 리뷰를 돌려준다
+  // 분석 실패(failed)한 긴 리뷰 재분석 요청 — 202, 다시 대기열에 들어간 리뷰를 돌려준다. 전송 직전 AI 동의를 재확인한다.
   async retryAnalysis(productId: string): Promise<Review> {
-    const r = await send('POST', `${mePath(productId)}/analysis/retry`);
+    const scope = getAiConsentScope();
+    const r = await send('POST', `${mePath(productId)}/analysis/retry`, undefined, {
+      beforeSend: () => {
+        if (!hasAiConsent(scope)) throw new ReviewError('ai_consent_required');
+      },
+    });
     if (ok(r)) return toReview(r.data as RawReview, productId);
     fail(r);
   },

@@ -59,8 +59,8 @@ const defaultRedirect = (provider: Provider): string => {
   return makeRedirectUri({ scheme: 'bottleuniverse', path: `oauth/${provider}/callback` });
 };
 
-// 운영 네이티브 빌드에서는 HTTPS redirect, Associated Domains(AUTH_LINK_HOST), /oauth/ 경로, PKCE 가 모두 일치해야 한다.
-export function isValidOAuthRedirect(redirectUri: string, usePKCE: boolean): boolean {
+// 운영 네이티브 빌드에서는 HTTPS redirect, Associated Domains(AUTH_LINK_HOST), 공급자별 정확한 callback 경로, PKCE 가 모두 일치해야 한다.
+export function isValidOAuthRedirect(provider: Provider, redirectUri: string, usePKCE: boolean): boolean {
   if (!isReleaseBuild() || !isNativePlatform()) return !!redirectUri;
   if (!AUTH_LINK_HOST || !usePKCE || !redirectUri) return false;
   try {
@@ -68,7 +68,7 @@ export function isValidOAuthRedirect(redirectUri: string, usePKCE: boolean): boo
     return (
       u.protocol === 'https:' &&
       u.host.toLowerCase() === AUTH_LINK_HOST.toLowerCase() &&
-      u.pathname.startsWith('/oauth/')
+      u.pathname === `/oauth/${provider}/callback`
     );
   } catch {
     return false;
@@ -119,5 +119,5 @@ export function providerConfig(provider: Provider): ProviderConfig {
 
 export const isProviderConfigured = (provider: Provider): boolean => {
   const cfg = providerConfig(provider);
-  return !!cfg.clientId && isValidOAuthRedirect(cfg.redirectUri, cfg.usePKCE);
+  return !!cfg.clientId && isValidOAuthRedirect(provider, cfg.redirectUri, cfg.usePKCE);
 };

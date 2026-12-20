@@ -33,17 +33,25 @@ function validateProductionOAuth(env, host, existingDomains) {
   const providers = [
     {
       name: 'google',
+      clientIdEnv: 'EXPO_PUBLIC_GOOGLE_CLIENT_ID',
       redirectEnv: 'EXPO_PUBLIC_GOOGLE_REDIRECT_URI',
       pkceEnv: 'EXPO_PUBLIC_GOOGLE_USE_PKCE',
+      expectedPath: '/oauth/google/callback',
     },
     {
       name: 'kakao',
+      clientIdEnv: 'EXPO_PUBLIC_KAKAO_CLIENT_ID',
       redirectEnv: 'EXPO_PUBLIC_KAKAO_REDIRECT_URI',
       pkceEnv: 'EXPO_PUBLIC_KAKAO_USE_PKCE',
+      expectedPath: '/oauth/kakao/callback',
     },
   ];
 
   for (const p of providers) {
+    if (!clean(env[p.clientIdEnv])) {
+      errors.push(`${p.clientIdEnv} is required in production builds.`);
+    }
+
     if (clean(env[p.pkceEnv]).toLowerCase() === 'false') {
       errors.push(`${p.pkceEnv}=false is forbidden in production builds; PKCE must stay enabled.`);
     }
@@ -67,8 +75,8 @@ function validateProductionOAuth(env, host, existingDomains) {
         `${p.redirectEnv} host ("${parsed.host}") must match EXPO_PUBLIC_AUTH_LINK_HOST ("${host}") so iOS Universal Links and Android App Links can intercept the callback.`,
       );
     }
-    if (!parsed.pathname.startsWith('/oauth/')) {
-      errors.push(`${p.redirectEnv} path ("${parsed.pathname}") must start with "/oauth/" to match AASA/assetlinks.`);
+    if (parsed.pathname !== p.expectedPath) {
+      errors.push(`${p.redirectEnv} path ("${parsed.pathname}") must be exactly "${p.expectedPath}".`);
     }
   }
 

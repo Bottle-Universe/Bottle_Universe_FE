@@ -54,7 +54,7 @@ function Initial({ name }: { name: string }) {
 }
 
 export default function SettingsScreen() {
-  const { st, set, logout, deleteAccount, markTasted } = useBU();
+  const { st, set, logout, deleteAccount, discardLocalAccountData, markTasted } = useBU();
   useLang(); // 언어를 바꾸면 이 화면 문구도 바로 바뀐다
   const prof = st.profile;
   const signedIn = isSignedIn(prof);
@@ -115,6 +115,10 @@ export default function SettingsScreen() {
         if (window.confirm(`${title}\n\n${msg}\n\n${tr('Try again now?', '지금 다시 시도할까요?')}`)) void runDelete(target);
       } else if (action === 'support') {
         if (window.confirm(`${title}\n\n${msg}\n\n${tr('Open support page?', '고객센터 페이지를 열까요?')}`)) void openSupportPage();
+      } else if (action === 'unconfirmed') {
+        if (window.confirm(`${title}\n\n${msg}\n\n${tr('Clear data on this device now?', '이 기기의 데이터만 지금 지울까요?')}`)) {
+          void discardLocalAccountData(target);
+        }
       } else {
         window.alert(msg);
       }
@@ -130,6 +134,11 @@ export default function SettingsScreen() {
         { text: tr('Close', '닫기'), style: 'cancel' },
         { text: tr('Contact support', '고객센터 문의'), onPress: () => { void openSupportPage(); } },
       ]);
+    } else if (action === 'unconfirmed') {
+      Alert.alert(title, msg, [
+        { text: tr('Keep & sign in later', '보관하고 나중에 확인'), style: 'cancel' },
+        { text: tr('Clear device data', '기기 데이터 삭제'), style: 'destructive', onPress: () => { void discardLocalAccountData(target); } },
+      ]);
     } else {
       Alert.alert(title, msg);
     }
@@ -137,10 +146,14 @@ export default function SettingsScreen() {
   const confirmDelete = () => {
     if (deleting) return;
     const snap = auth.getSessionSnapshot();
-    const target: auth.DeleteAccountTarget = {
-      userId: snap?.userId ?? prof?.sub,
-      epoch: snap?.epoch,
-    };
+    // 화면 계정(prof.sub)과 현재 활성 세션(snap.userId)이 일치하지 않으면 탈퇴 확인을 열지 않는다.
+    if (!snap || !prof?.sub || snap.userId !== prof.sub) {
+      const msg = auth.errorMessage(new auth.AuthError('session_changed'));
+      if (Platform.OS === 'web') window.alert(msg);
+      else Alert.alert(tr('Couldn’t delete account', '회원 탈퇴에 실패했어요'), msg);
+      return;
+    }
+    const target: auth.DeleteAccountTarget = { userId: snap.userId, epoch: snap.epoch };
     const title = tr('Delete account?', '회원 탈퇴할까요?');
     const body = tr(
       'This permanently deletes your account, tasting records, reviews, and scan history. This action cannot be undone.',

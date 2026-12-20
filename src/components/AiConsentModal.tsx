@@ -38,8 +38,8 @@ export function AiConsentModal({
     )
     : context === 'settings'
       ? tr(
-        'Manage your consent for sending label photos and written reviews to third-party AI. Changes apply immediately.',
-        '라벨 사진과 글 리뷰의 외부 AI 전송 동의를 확인하거나 철회할 수 있어요. 변경 사항은 즉시 반영됩니다.',
+        'Manage your consent for sending label photos and written reviews to third-party AI. If you withdraw consent, no further data will be sent.',
+        '라벨 사진과 글 리뷰의 외부 AI 전송 동의를 확인하거나 철회할 수 있어요. 철회하면 이후 전송이 중단됩니다.',
       )
       : tr(
         'Before scanning a label photo, please review and choose whether to allow sending your data to a third-party AI service.',

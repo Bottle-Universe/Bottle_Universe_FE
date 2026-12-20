@@ -1,77 +1,119 @@
-// auth/tempFiles.ts — 스캐너(카메라 촬영·사진 선택)가 만든 앱 임시 파일 URI 추적 및 삭제.
-// 회원 탈퇴 시 앱이 만든 임시 이미지 파일이 기기 캐시에 남지 않도록 정리한다.
+// auth/tempFiles.ts — 스캐너(카메라 촬영·사진 선택)가 만든 앱 임시 파일 URI 를 계정별로 영속 저장·삭제한다.
+// 앱이 종료됐다 재시작되거나 다른 계정으로 전환돼도, 해당 계정 소유의 임시 파일만 정확히 정리할 수 있다.
 import { Platform } from 'react-native';
+import { storage } from '../data/storage';
 
-const tracked = new Set<string>();
+const keyFor = (accountId: string) => `bu:temp-files:v1:${accountId || 'anon'}`;
+const memory = new Map<string, Set<string>>();
 
-export function trackTempFileUri(uri: string | null | undefined): void {
+const isTrackableUri = (u: string): boolean => u.startsWith('file://') || u.startsWith('blob:');
+
+async function readStored(accountId: string): Promise<string[]> {
+  try {
+    const raw = await storage.getItem(keyFor(accountId));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string' && isTrackableUri(x)) : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function trackTempFileUri(accountId: string, uri: string | null | undefined): Promise<void> {
   if (!uri || typeof uri !== 'string') return;
   const trimmed = uri.trim();
-  if (!trimmed) return;
-  if (trimmed.startsWith('file://') || trimmed.startsWith('blob:')) {
-    tracked.add(trimmed);
+  if (!trimmed || !isTrackableUri(trimmed)) return;
+  const acct = accountId || 'anon';
+  let set = memory.get(acct);
+  if (!set) {
+    set = new Set();
+    memory.set(acct, set);
+  }
+  set.add(trimmed);
+  try {
+    const existing = await readStored(acct);
+    const merged = [...new Set([...existing, ...set])];
+    await storage.setItem(keyFor(acct), JSON.stringify(merged));
+  } catch {
+    /* 저장소 장애 시 메모리 목록은 유지 */
   }
 }
 
-export function getTrackedTempFiles(): string[] {
-  return [...tracked];
+export async function getTrackedTempFiles(accountId: string): Promise<string[]> {
+  const acct = accountId || 'anon';
+  const stored = await readStored(acct);
+  const mem = memory.get(acct);
+  return [...new Set([...stored, ...(mem ? [...mem] : [])])];
 }
 
-export function clearTrackedTempFiles(uris?: string[]): void {
-  if (!uris) {
-    tracked.clear();
+export function clearTrackedTempFilesMemory(accountId?: string): void {
+  if (!accountId) {
+    memory.clear();
     return;
   }
-  for (const u of uris) tracked.delete(u);
+  memory.delete(accountId);
 }
 
-// 앱이 만든 임시 파일(file:// 또는 web blob:)을 삭제한다.
-// 이미 없는 파일은 성공으로 처리하고, 삭제에 실패한 URI 목록을 돌려줘 다음 실행에서 재시도할 수 있게 한다.
-export async function deleteTempFiles(uris: string[]): Promise<{ failedUris: string[]; firstError: unknown }> {
-  const unique = [...new Set(uris.filter((u): u is string => typeof u === 'string' && u.trim().length > 0))];
-  if (!unique.length) return { failedUris: [], firstError: null };
+// 특정 계정이 만든 임시 파일 목록을 저장소에서 읽어 모두 삭제한다.
+// 삭제에 실패한 URI 만 저장소에 남겨 다음 실행에서 재시도하고, 모두 지워지면 저장소 키를 제거한다.
+export async function deleteTempFilesForAccount(
+  accountId: string,
+  extraUris: string[] = [],
+): Promise<{ failedUris: string[]; firstError: unknown }> {
+  const acct = accountId || 'anon';
+  const existing = await getTrackedTempFiles(acct);
+  const unique = [...new Set([...existing, ...extraUris].filter((u): u is string => typeof u === 'string' && isTrackableUri(u.trim())).map((u) => u.trim()))];
 
   const failedUris: string[] = [];
   let firstError: unknown = null;
 
-  if (Platform.OS === 'web') {
-    for (const u of unique) {
-      if (u.startsWith('blob:') && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
-        try {
-          URL.revokeObjectURL(u);
-          tracked.delete(u);
-        } catch (e) {
-          failedUris.push(u);
-          if (!firstError) firstError = e;
+  if (unique.length) {
+    if (Platform.OS === 'web') {
+      for (const u of unique) {
+        if (u.startsWith('blob:') && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+          try {
+            URL.revokeObjectURL(u);
+          } catch (e) {
+            failedUris.push(u);
+            if (!firstError) firstError = e;
+          }
         }
-      } else {
-        tracked.delete(u);
+      }
+    } else {
+      let FileCtor: { new (uri: string): { exists: boolean; delete: () => void } } | null = null;
+      try {
+        const fs = await import('expo-file-system');
+        FileCtor = fs.File as unknown as { new (uri: string): { exists: boolean; delete: () => void } };
+      } catch (e) {
+        firstError = e;
+        for (const u of unique) if (u.startsWith('file://')) failedUris.push(u);
+      }
+
+      if (FileCtor) {
+        for (const u of unique) {
+          if (!u.startsWith('file://')) continue;
+          try {
+            const f = new FileCtor(u);
+            if (f.exists) f.delete();
+          } catch (e) {
+            failedUris.push(u);
+            if (!firstError) firstError = e;
+          }
+        }
       }
     }
-    return { failedUris, firstError };
   }
 
-  let FileCtor: { new (uri: string): { exists: boolean; delete: () => void } } | null = null;
   try {
-    const fs = await import('expo-file-system');
-    FileCtor = fs.File as unknown as { new (uri: string): { exists: boolean; delete: () => void } };
+    if (failedUris.length === 0) {
+      memory.delete(acct);
+      await storage.removeItem(keyFor(acct));
+    } else {
+      memory.set(acct, new Set(failedUris));
+      await storage.setItem(keyFor(acct), JSON.stringify(failedUris));
+    }
   } catch (e) {
-    return { failedUris: unique.filter((u) => u.startsWith('file://')), firstError: e };
-  }
-
-  for (const u of unique) {
-    if (!u.startsWith('file://')) {
-      tracked.delete(u);
-      continue;
-    }
-    try {
-      const f = new FileCtor(u);
-      if (f.exists) f.delete();
-      tracked.delete(u);
-    } catch (e) {
-      failedUris.push(u);
-      if (!firstError) firstError = e;
-    }
+    if (!firstError) firstError = e;
   }
 
   return { failedUris, firstError };

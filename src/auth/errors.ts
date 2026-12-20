@@ -27,10 +27,12 @@ export type AuthErrorCode =
   | 'method_not_allowed' // 405
   | 'internal_server_error' // 500 — 무한 재시도 금지
   | 'email_delivery_failed' // 503 — 가입 계정은 이미 생겼을 수 있음 → 가입 반복 대신 재발송
-  | 'provider_revoke_failed' // 503 — Apple 탈퇴 시 /auth/revoke 일시 실패(로컬 삭제 중단 → 재시도 안내, 계정 보존)
-  | 'provider_revoke_misconfigured' // 500 — 서버 Apple revoke 설정 오류(자동 재시도 금지 → 고객센터 안내, 계정 보존)
+  | 'provider_revoke_failed' // 503 — 연결된 로그인 서비스 해제 일시 실패(로컬 삭제 중단 → 재시도 안내, 계정 보존)
+  | 'provider_revoke_misconfigured' // 500 — 서버 해제 설정 오류(자동 재시도 금지 → 고객센터 안내, 계정 보존)
   // ── 프론트 전용 ──
   | 'network_error'
+  | 'deletion_unconfirmed' // DELETE 응답 미확인(네트워크 오류 등) — 로컬 데이터 보존 후 재로그인 확인 안내
+  | 'storage_error' // 기기 저장소 쓰기 실패로 요청을 안전하게 시작할 수 없음
   | 'cancelled' // 사용자가 브라우저에서 로그인 취소
   | 'session_changed' // 요청 중 계정이 로그아웃되거나 다른 계정으로 전환됨
   | 'state_mismatch' // CSRF state 불일치 (프론트 검증 실패)
@@ -193,13 +195,23 @@ export function authErrorMessage(e: AuthError): string {
       return tr('We couldn’t send the verification email. Please tap Resend verification email in a moment.', '인증 메일을 보내지 못했습니다. 잠시 후 인증 메일 재발송을 눌러 주세요.');
     case 'provider_revoke_failed':
       return tr(
-        'A temporary error occurred while disconnecting your Apple account. Your account has been kept safe — please try again.',
-        '연동된 Apple 계정 해제 중 일시적인 오류가 발생했어요. 계정은 그대로 보존되었으니 잠시 후 다시 시도해 주세요.',
+        'A temporary error occurred while disconnecting your linked sign-in service. Your account has been kept safe — please try again.',
+        '연결된 로그인 서비스 해제 중 일시적인 오류가 발생했어요. 계정은 그대로 보존되었으니 잠시 후 다시 시도해 주세요.',
       );
     case 'provider_revoke_misconfigured':
       return tr(
         'Account deletion is temporarily unavailable due to a server configuration issue. Your account has been kept safe — please contact support.',
         '서버 설정 오류로 지금 회원 탈퇴를 처리할 수 없어요. 계정은 그대로 보존되었으니 고객센터로 문의해 주세요.',
+      );
+    case 'deletion_unconfirmed':
+      return tr(
+        'We couldn’t confirm whether account deletion completed. Your local data was kept safe — please sign in again to check.',
+        '탈퇴 처리 결과를 확인하지 못했어요. 기기 데이터는 그대로 두었으니 다시 로그인해 확인해 주세요.',
+      );
+    case 'storage_error':
+      return tr(
+        'Couldn’t start account deletion because device storage is unavailable. Please try again.',
+        '기기 저장소 오류로 탈퇴를 시작하지 못했어요. 잠시 후 다시 시도해 주세요.',
       );
     case 'session_changed':
       return tr('Your account session changed, so the request was cancelled.', '계정 세션이 변경되어 요청이 중단되었어요.');

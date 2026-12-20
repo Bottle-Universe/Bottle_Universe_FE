@@ -161,11 +161,24 @@ export async function loadMe(): Promise<AuthUser> {
 //  - 재시도도 401 이면 그대로 돌려준다(무한 루프 없음). refresh 실패(invalid_refresh_token)는 doRefresh 가 세션을 정리
 //  - 403 user_unavailable 은 세션을 끊는다
 // 응답 본문은 호출자가 읽는다(오류 판별용으로 복제본만 읽음). 운영 빌드에서 http 주소는 요청 전에 막는다(§3).
-export async function authorizedFetch(url: string, init: RequestInit = {}): Promise<Response> {
-  if (isInsecureAuthApi(url)) throw new AuthError('config_missing', 'protected API must use HTTPS in release builds');
-  const send = (token: string) =>
-    fetch(url, { ...init, headers: { ...(init.headers as Record<string, string> | undefined), Authorization: `Bearer ${token}` } });
+export interface AuthorizedFetchOptions {
+  // 실제 네트워크 fetch 직전(초기 전송 전, 401 refresh 후 재전송 전) 매번 호출되는 사전 검증 훅.
+  // 외부 AI 동의 철회·계정 전환 시 지연된 요청이 전송되지 않게 차단하는 데 쓴다.
+  beforeSend?: () => void;
+}
 
+export async function authorizedFetch(
+  url: string,
+  init: RequestInit = {},
+  opts?: AuthorizedFetchOptions,
+): Promise<Response> {
+  if (isInsecureAuthApi(url)) throw new AuthError('config_missing', 'protected API must use HTTPS in release builds');
+  const send = (token: string) => {
+    opts?.beforeSend?.();
+    return fetch(url, { ...init, headers: { ...(init.headers as Record<string, string> | undefined), Authorization: `Bearer ${token}` } });
+  };
+
+  opts?.beforeSend?.();
   const s = await ensureFreshSession();
   const startEpoch = epoch;
   let res = await send(s.accessToken);

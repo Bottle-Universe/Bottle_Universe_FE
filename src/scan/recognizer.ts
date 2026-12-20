@@ -12,7 +12,13 @@ import type { Candidate } from './match';
 import { catKey, cleanField } from './label';
 import { clusterFor } from '../data/adapter';
 import { AuthError, authorizedFetch, getSession } from '../auth';
-import { hasAiConsent } from '../legal/aiConsent';
+import { getAiConsentScope, hasAiConsent } from '../legal/aiConsent';
+
+class AiConsentRequiredError extends Error {}
+
+function assertAiConsent(expectedScope: string): void {
+  if (!hasAiConsent(expectedScope)) throw new AiConsentRequiredError('AI_CONSENT_REQUIRED');
+}
 
 export type { Candidate } from './match';
 export { categoryLabel, cleanField } from './label';
@@ -124,10 +130,13 @@ function toRecognition(extraction: BackExtraction, result: BackResult, source: '
 }
 
 // 이미지(base64) → 인식 결과. 실패해도 throw 하지 않고 error 필드로 반환.
+// 초기 전송 전, 토큰 갱신 후 재전송 전, 익명 폴백 직전마다 현재 사용자 스코프의 AI 동의를 다시 확인한다.
 export async function recognizeImage(imageBase64: string | null): Promise<RecognitionResult> {
-  if (!hasAiConsent()) return { candidates: [], source: 'vlm', error: 'AI_CONSENT_REQUIRED' };
+  const scope = getAiConsentScope();
+  if (!hasAiConsent(scope)) return { candidates: [], source: 'vlm', error: 'AI_CONSENT_REQUIRED' };
   if (!imageBase64) return { candidates: [], source: 'vlm', error: 'NO_IMAGE' };
   if (!hasApiBase()) return { candidates: [], source: 'vlm', error: 'NO_KEY' };
+  const guard = () => assertAiConsent(scope);
   try {
     const init: RequestInit = {
       method: 'POST',
@@ -137,17 +146,23 @@ export async function recognizeImage(imageBase64: string | null): Promise<Recogn
     // 로그인 상태면 토큰을 붙여 서버 스캔 기록(GET /v1/users/me/scans)에 남긴다. 토큰 문제로 실패하면 비로그인 스캔으로 다시 보낸다.
     let res: Response;
     if (getSession()) {
-      try { res = await authorizedFetch(`${API_BASE}/scan_base64`, init); } catch (e) {
+      try {
+        res = await authorizedFetch(`${API_BASE}/scan_base64`, init, { beforeSend: guard });
+      } catch (e) {
+        if (e instanceof AiConsentRequiredError) return { candidates: [], source: 'vlm', error: 'AI_CONSENT_REQUIRED' };
         if (!(e instanceof AuthError) || e.code === 'network_error') throw e;
+        guard();
         res = await fetch(`${API_BASE}/scan_base64`, init);
       }
     } else {
+      guard();
       res = await fetch(`${API_BASE}/scan_base64`, init);
     }
     if (!res.ok) return { candidates: [], source: 'vlm', error: 'HTTP_' + res.status };
     const payload = (await res.json()) as { extraction?: BackExtraction; result?: BackResult };
     return toRecognition(payload.extraction ?? {}, payload.result ?? {}, 'vlm');
   } catch (e) {
+    if (e instanceof AiConsentRequiredError) return { candidates: [], source: 'vlm', error: 'AI_CONSENT_REQUIRED' };
     return { candidates: [], source: 'vlm', error: (e as Error).message || 'NET_FAIL' };
   }
 }
@@ -174,6 +189,8 @@ export async function recognizeText(text: string, iso: string | null): Promise<R
 // "웹에서 찾기" — 읽은 라벨 전체를 /lookup에 보내 재조회. 로컬 미스면 백엔드가 웹 검색 폴백을
 // 자동 실행(enricher 켜져 있을 때)해 데이터셋에 없는 술도 찾아 ENRICHED로 돌려준다.
 export async function recognizeExtract(extract: VlmExtract | undefined | null): Promise<RecognitionResult> {
+  const scope = getAiConsentScope();
+  if (!hasAiConsent(scope)) return { candidates: [], source: 'manual', error: 'AI_CONSENT_REQUIRED' };
   if (!hasApiBase()) return { candidates: [], source: 'manual', error: 'NO_KEY' };
   const e = extract || ({} as VlmExtract);
   const body = {
@@ -184,6 +201,7 @@ export async function recognizeExtract(extract: VlmExtract | undefined | null): 
     abv: typeof e.abv === 'number' ? e.abv : undefined,
   };
   try {
+    assertAiConsent(scope);
     const res = await fetch(`${API_BASE}/lookup`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
@@ -191,6 +209,7 @@ export async function recognizeExtract(extract: VlmExtract | undefined | null): 
     const result = (await res.json()) as BackResult;
     return toRecognition(e as BackExtraction, result, 'manual');
   } catch (err) {
+    if (err instanceof AiConsentRequiredError) return { candidates: [], source: 'manual', error: 'AI_CONSENT_REQUIRED' };
     return { candidates: [], source: 'manual', error: (err as Error).message || 'NET_FAIL' };
   }
 }

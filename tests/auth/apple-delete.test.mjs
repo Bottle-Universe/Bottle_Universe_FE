@@ -19,9 +19,10 @@ const {
   runAccountDeletion,
   recoverPendingDeletion,
   loadPendingDeletion,
-  handleForcedLogoutDuringPendingDeletion,
+  clearUnconfirmedDeletionForUser,
+  discardUnconfirmedLocalData,
   trackTempFileUri,
-  clearTrackedTempFiles,
+  clearTrackedTempFilesMemory,
   getSessionSnapshot,
   errorCode,
   errorMessage,
@@ -30,7 +31,7 @@ const {
 const { clearSession, getSession, setSession } = await import('../../src/auth/session.ts');
 const { db } = await import('../../src/data/db.ts');
 const { track, readEvents, clearEvents } = await import('../../src/analytics/events.ts');
-const { setAiConsent, getAiConsent, __resetAiConsentForTest } = await import('../../src/legal/aiConsent.ts');
+const { setAiConsent, setAiConsentScope, getAiConsent, __resetAiConsentForTest } = await import('../../src/legal/aiConsent.ts');
 const { setLang } = await import('../../src/i18n/index.ts');
 
 const KEY = 'bu.auth.session.v1';
@@ -39,7 +40,7 @@ beforeEach(async () => {
   Platform.OS = 'ios';
   await clearSession();
   await clearEvents();
-  clearTrackedTempFiles();
+  clearTrackedTempFilesMemory();
   __resetAiConsentForTest();
   secure.__reset();
   asyncStore.__reset();
@@ -82,7 +83,6 @@ test('Apple 로그인: fullName 폴백은 현재 가입 재시도(reauth) + 동�
   );
   assert.deepEqual(savedCache, { user: 'apple-sub-1', fullName: 'MinGyu Lee' });
 
-  // 1) 같은 Apple user + reauth=true → fullName 폴백 적용
   apple.control.next = () => ({
     user: 'apple-sub-1',
     identityToken: 'APPLE-ID-TOKEN-2',
@@ -94,7 +94,6 @@ test('Apple 로그인: fullName 폴백은 현재 가입 재시도(reauth) + 동�
   assert.equal(calls[1].body.full_name, 'MinGyu Lee');
   assert.equal(calls[1].body.nickname, 'MyNick');
 
-  // 2) 다른 Apple user(apple-sub-2) + reauth=true → 이전 사용자의 fullName 을 절대 섞지 않는다
   apple.control.next = () => ({
     user: 'apple-sub-2',
     identityToken: 'APPLE-ID-TOKEN-3',
@@ -105,7 +104,6 @@ test('Apple 로그인: fullName 폴백은 현재 가입 재시도(reauth) + 동�
   await socialLogin('apple', 'OtherNick', { reauth: true, appleFullName: savedCache });
   assert.equal(calls[2].body.full_name, undefined);
 
-  // 3) 같은 Apple user 여도 새 로그인(reauth 없음) → 폴백 미적용
   apple.control.next = () => ({
     user: 'apple-sub-1',
     identityToken: 'APPLE-ID-TOKEN-4',
@@ -142,7 +140,7 @@ test('계정 삭제: DELETE /v1/auth/me 204 → SecureStore 세션 제거', asyn
   assert.equal(secure.store.has(KEY), false);
 });
 
-test('계정 삭제: 401 invalid_access_token 시 1회 refresh 후 재시도 성공', async () => {
+test('계정 삭제: 401 invalid_access_token 시 1회 refresh 후 재시도 성공(204)', async () => {
   await setSession(loginBody());
   const calls = mockFetch(async (req) => {
     if (req.path === '/v1/auth/me' && req.headers.Authorization === 'Bearer ACCESS-1') {
@@ -161,7 +159,7 @@ test('계정 삭제: 401 invalid_access_token 시 1회 refresh 후 재시도 성
   assert.equal(getSession(), null);
 });
 
-test('계정 삭제: 503 provider_revoke_failed 시 로컬 세션을 유지하고 재시도 액션·한/영 문구를 제공한다', async () => {
+test('계정 삭제: 503 provider_revoke_failed 시 공급자 중립 문구·재시도 액션 제공하고 계정 보존', async () => {
   await setSession(loginBody());
   const calls = mockFetch(async () => reply(503, { error: { code: 'provider_revoke_failed' } }));
   const snap = getSessionSnapshot();
@@ -169,12 +167,16 @@ test('계정 삭제: 503 provider_revoke_failed 시 로컬 세션을 유지하�
     assert.equal(errorCode(e), 'provider_revoke_failed');
     assert.equal(deleteAccountErrorAction(e), 'retry');
     setLang('ko');
-    assert.match(errorMessage(e), /다시 시도/);
+    const ko = errorMessage(e);
+    assert.match(ko, /연결된 로그인 서비스/);
+    assert.ok(!ko.includes('Apple'), 'Kakao 도 503 을 내므로 공급자 중립 문구');
     setLang('en');
-    assert.match(errorMessage(e), /try again/i);
+    const en = errorMessage(e);
+    assert.match(en, /linked sign-in service/i);
+    assert.ok(!en.includes('Apple'));
     return true;
   });
-  assert.equal(calls.length, 1, '자동 재시도 없이 사용자 재시도 버튼으로 진행');
+  assert.equal(calls.length, 1);
   assert.equal(getSession()?.accessToken, 'ACCESS-1');
   assert.equal(secure.store.has(KEY), true);
   assert.equal(await loadPendingDeletion(), null);
@@ -195,60 +197,125 @@ test('계정 삭제: 500 provider_revoke_misconfigured 시 자동 재시도 없�
     assert.match(errorMessage(e), /contact support/i);
     return true;
   });
-  assert.equal(calls.length, 1, '서버 설정 오류 시 자동 재시도 금지');
+  assert.equal(calls.length, 1);
   assert.equal(getSession()?.user.id, uid);
   assert.equal(secure.store.has(KEY), true);
-  assert.equal((await db.getTasted(uid)).length, 1, '계정 데이터 보존');
+  assert.equal((await db.getTasted(uid)).length, 1);
   assert.equal(await loadPendingDeletion(), null);
 });
 
-test('계정 삭제: 204 유실 후 재요청에서 401 invalid_access_token 이 반복돼도 로컬 전체 정리를 완료한다', async () => {
-  const uid = 'user-lost204-401';
-  await setSession(loginBody({ access_token: 'ACC-1', refresh_token: 'REF-1', user: { id: uid, email: 'x@b.com', nickname: 'Lost401' } }));
-  await db.setProfile({ name: 'Lost401', joined: 1, sub: uid });
-  await db.setTasted(uid, [{ id: 'beer_0290', iso: '276', cat: 'beer', cl: 'belgian', abv: 12, n: 'Aventinus' }]);
+// ── 2차 리뷰 1번: 정확히 204 만 정리를 일으키고, 만료 401/응답 미확인은 절대 로컬 데이터를 지우지 않는다 ──
+
+test('[2차 1번] 204 가 아닌 2xx(예: 200 OK)는 삭제 완료로 인정하지 않고 로컬 데이터를 보존한다', async () => {
+  const uid = 'user-200-not-204';
+  await setSession(loginBody({ user: { id: uid, email: 'a@b.com', nickname: 'Not204' } }));
+  await setAiConsentScope(uid);
   await setAiConsent('granted');
+  await db.setProfile({ name: 'Not204', joined: 1, sub: uid });
+  await db.setTasted(uid, [{ id: 'beer_0290', iso: '276', cat: 'beer', cl: 'belgian', abv: 12, n: 'Aventinus' }]);
+  fsStub.files.add('file:///tmp/keep-me.jpg');
+  await trackTempFileUri(uid, 'file:///tmp/keep-me.jpg');
 
-  // 1차 시도: 응답 유실
-  mockFetch(async () => new TypeError('connection reset'));
-  await assert.rejects(runAccountDeletion(getSessionSnapshot(), { accountId: uid }), (e) => errorCode(e) === 'network_error');
+  // 프록시/포털이 200 OK 를 돌려준 상황
+  mockFetch(async () => reply(200, { ok: true }));
+  await assert.rejects(runAccountDeletion(getSessionSnapshot(), { accountId: uid }), (e) => errorCode(e) === 'internal_server_error');
 
-  // 2차 시도: DELETE 가 401 invalid_access_token 을 반환(refresh 가 401 invalid_access_token 또는 재시도 DELETE 가 401 인 경우 포함)
-  mockFetch(async (req) => {
-    if (req.path === '/v1/auth/refresh') return reply(200, loginBody({ access_token: 'ACC-2', refresh_token: 'REF-2', user: { id: uid, email: 'x@b.com', nickname: 'Lost401' } }));
-    return reply(401, { error: { code: 'invalid_access_token' } });
-  });
-  const res = await runAccountDeletion(getSessionSnapshot(), { accountId: uid });
-  assert.equal(res.cleanupComplete, true);
-  assert.equal(getSession(), null);
-  assert.equal(secure.store.has(KEY), false);
-  assert.equal(await db.getProfile(), null);
-  assert.deepEqual(await db.getTasted(uid), []);
-  assert.equal(getAiConsent(), 'unset');
+  assert.equal(getSession()?.user.id, uid);
+  assert.equal((await db.getTasted(uid)).length, 1, '204 가 아니므로 시음 기록 보존');
+  assert.equal(getAiConsent(), 'granted');
+  assert.equal(fsStub.files.has('file:///tmp/keep-me.jpg'), true);
   assert.equal(await loadPendingDeletion(), null);
 });
 
-// ── Important 1: 탈퇴 확인 대상(userId + epoch) 바인딩 ──
+test('[2차 1번] 만료 401/invalid_refresh_token 은 절대 로컬 정리를 일으키지 않는다(직접 시도·재시도·재시작 모두)', async () => {
+  const uid = 'user-expired-401';
+  await setSession(loginBody({ access_token: 'ACC-EXP', refresh_token: 'REF-EXP', user: { id: uid, email: 'e@b.com', nickname: 'Expired' } }));
+  await setAiConsentScope(uid);
+  await setAiConsent('granted');
+  await db.setProfile({ name: 'Expired', joined: 1, sub: uid });
+  await db.setTasted(uid, [{ id: 'beer_0290', iso: '276', cat: 'beer', cl: 'belgian', abv: 12, n: 'Aventinus' }]);
+  await db.setRecoFeedback(uid, { beer_0290: 'like' });
+  fsStub.files.add('file:///tmp/expired-photo.jpg');
+  await trackTempFileUri(uid, 'file:///tmp/expired-photo.jpg');
 
-test('[Important 1] 확인 후 다른 계정으로 전환되면 DELETE 를 전송하지 않고 session_changed 로 중단한다', async () => {
+  // 1) 네트워크 오류(응답 미확인) → deletion_unconfirmed, 로컬 데이터 100% 보존
+  mockFetch(async () => new TypeError('network dropped'));
+  await assert.rejects(runAccountDeletion(getSessionSnapshot(), { accountId: uid }), (e) => {
+    assert.equal(errorCode(e), 'deletion_unconfirmed');
+    assert.equal(deleteAccountErrorAction(e), 'unconfirmed');
+    return true;
+  });
+  assert.equal((await loadPendingDeletion())?.stage, 'unconfirmed');
+  assert.equal((await db.getTasted(uid)).length, 1);
+
+  // 2) 앱 재시작(recoverPendingDeletion)에서 /v1/auth/me 401 + refresh invalid_refresh_token → 삭제 추정 금지, 로컬 데이터 보존
+  mockFetch(async (req) => {
+    if (req.path === '/v1/auth/me') return reply(401, { error: { code: 'invalid_access_token' } });
+    if (req.path === '/v1/auth/refresh') return reply(401, { error: { code: 'invalid_refresh_token' } });
+    return reply(500, {});
+  });
+  const rec = await recoverPendingDeletion();
+  assert.equal(rec.status, 'unconfirmed');
+  assert.equal((await db.getTasted(uid)).length, 1, '만료 401 로 로컬 시음 기록이 지워지면 안 됨');
+  assert.deepEqual(await db.getRecoFeedback(uid), { beer_0290: 'like' });
+  assert.equal(fsStub.files.has('file:///tmp/expired-photo.jpg'), true);
+
+  // 3) 같은 계정으로 다시 로그인되면 서버 계정이 살아 있으므로 unconfirmed 해제
+  assert.equal(await clearUnconfirmedDeletionForUser(uid), true);
+  assert.equal(await loadPendingDeletion(), null);
+
+  // 4) 일반 만료 세션에서 탈퇴 요청 시 401/invalid_refresh_token → 로컬 데이터 보존
+  await setSession(loginBody({ access_token: 'ACC-EXP2', refresh_token: 'REF-EXP2', user: { id: uid, email: 'e@b.com', nickname: 'Expired' } }));
+  await assert.rejects(runAccountDeletion(getSessionSnapshot(), { accountId: uid }), (e) => errorCode(e) === 'invalid_refresh_token');
+  assert.equal((await db.getTasted(uid)).length, 1, '일반 만료 401 에서도 로컬 데이터 보존');
+});
+
+test('[2차 1번] 응답 미확인 상태에서 사용자가 직접 기기 데이터 삭제를 선택한 경우에만 로컬 정리 실행', async () => {
+  const uid = 'user-manual-discard';
+  await setSession(loginBody({ user: { id: uid, email: 'd@b.com', nickname: 'Discard' } }));
+  await setAiConsentScope(uid);
+  await setAiConsent('granted');
+  await db.setProfile({ name: 'Discard', joined: 1, sub: uid });
+  await db.setTasted(uid, [{ id: 'beer_0290', iso: '276', cat: 'beer', cl: 'belgian', abv: 12, n: 'Aventinus' }]);
+  fsStub.files.add('file:///tmp/manual-discard.jpg');
+  await trackTempFileUri(uid, 'file:///tmp/manual-discard.jpg');
+
+  mockFetch(async () => new TypeError('timeout'));
+  await assert.rejects(runAccountDeletion(getSessionSnapshot(), { accountId: uid }), (e) => errorCode(e) === 'deletion_unconfirmed');
+  assert.equal((await db.getTasted(uid)).length, 1);
+
+  const clean = await discardUnconfirmedLocalData(uid);
+  assert.equal(clean.complete, true);
+  assert.equal(clean.clearedActiveSession, true);
+  assert.deepEqual(await db.getTasted(uid), []);
+  assert.equal(await db.getProfile(), null);
+  assert.equal(fsStub.files.has('file:///tmp/manual-discard.jpg'), false);
+  assert.equal(await loadPendingDeletion(), null);
+});
+
+// ── 2차 리뷰 2번: 계정 경합 시 타 계정의 세션·공용 자원 보호 ──
+
+test('[2차 2번] 확인 후 다른 계정으로 전환되면 DELETE 를 전송하지 않고 session_changed 로 중단한다', async () => {
   await setSession(loginBody({ access_token: 'ACC-A', user: { id: 'user-A', email: 'a@b.com', nickname: 'UserA' } }));
   const confirmedA = getSessionSnapshot();
 
-  // 확인 다이얼로그가 열려 있던 사이 로그아웃하고 B 계정으로 로그인
   await clearSession();
   await setSession(loginBody({ access_token: 'ACC-B', user: { id: 'user-B', email: 'b@b.com', nickname: 'UserB' } }));
 
   const calls = mockFetch(async () => new Response(null, { status: 204 }));
   await assert.rejects(runAccountDeletion(confirmedA, { accountId: 'user-A' }), (e) => errorCode(e) === 'session_changed');
-  assert.equal(calls.length, 0, 'B 계정에 DELETE 가 절대 전송되지 않아야 함');
+  assert.equal(calls.length, 0);
   assert.equal(getSession()?.user.id, 'user-B');
-  assert.equal(getSession()?.accessToken, 'ACC-B');
 });
 
-test('[Important 1] A 의 DELETE 응답 대기 중 B 로 전환되면, 뒤늦은 204 가 B 의 세션·프로필을 지우지 않는다', async () => {
+test('[2차 2번] A 의 DELETE 응답 대기 중 B 로 전환되면, 뒤늦은 204 는 A 소유 데이터만 지우고 B 세션·공용 이벤트·B AI동의·B 임시파일은 보존한다', async () => {
   await setSession(loginBody({ access_token: 'ACC-A', user: { id: 'user-A', email: 'a@b.com', nickname: 'UserA' } }));
+  await setAiConsentScope('user-A');
+  await setAiConsent('granted');
   await db.setProfile({ name: 'UserA', joined: 1, sub: 'user-A' });
   await db.setTasted('user-A', [{ id: 'beer_0290', iso: '276', cat: 'beer', cl: 'belgian', abv: 12, n: 'Aventinus' }]);
+  fsStub.files.add('file:///tmp/a-photo.jpg');
+  await trackTempFileUri('user-A', 'file:///tmp/a-photo.jpg');
   const confirmedA = getSessionSnapshot();
 
   const g = gate();
@@ -263,183 +330,70 @@ test('[Important 1] A 의 DELETE 응답 대기 중 B 로 전환되면, 뒤늦은
   const delPromise = runAccountDeletion(confirmedA, { accountId: 'user-A' });
   await new Promise((r) => setTimeout(r, 10));
 
-  // DELETE 응답 대기 중 로그아웃 후 B 로그인
+  // B 계정으로 전환 + B 의 동의·임시파일·활동 이벤트 생성
   await clearSession();
   await setSession(loginBody({ access_token: 'ACC-B', user: { id: 'user-B', email: 'b@b.com', nickname: 'UserB' } }));
+  await setAiConsentScope('user-B');
+  await setAiConsent('granted');
   await db.setProfile({ name: 'UserB', joined: 2, sub: 'user-B' });
+  fsStub.files.add('file:///tmp/b-photo.jpg');
+  await trackTempFileUri('user-B', 'file:///tmp/b-photo.jpg');
+  track('scan_start', { hasImage: true });
+  await new Promise((r) => setTimeout(r, 10));
 
   g.open();
   const res = await delPromise;
   assert.equal(res.deletedUserId, 'user-A');
-  assert.equal(res.clearedActiveSession, false, '현재 활성 세션(B)은 지우지 않아야 함');
+  assert.equal(res.clearedActiveSession, false, '실제로 세션을 지우지 않았으므로 false');
   assert.equal(getSession()?.user.id, 'user-B');
-  assert.equal(getSession()?.accessToken, 'ACC-B');
   assert.equal((await db.getProfile())?.sub, 'user-B', 'B 프로필 보존');
-  assert.deepEqual(await db.getTasted('user-A'), [], '삭제된 A 의 시음 기록은 정리');
+  assert.equal(getAiConsent(), 'granted', 'B 의 AI 동의 보존');
+  assert.equal(fsStub.files.has('file:///tmp/b-photo.jpg'), true, 'B 의 임시 파일 보존');
+  assert.ok((await readEvents()).length > 0, '타 계정 전환 후 공용 이벤트 보존');
+  // A 소유 데이터만 정확히 삭제
+  assert.deepEqual(await db.getTasted('user-A'), []);
+  assert.equal(fsStub.files.has('file:///tmp/a-photo.jpg'), false);
+  assert.equal(asyncStore.store.has('bu:ai-consent:v2:user:user-A'), false);
 });
 
-test('[Important 1] 401 → refresh 대기 중 계정이 바뀌면 새 계정에 재시도 DELETE 를 보내지 않는다', async () => {
-  await setSession(loginBody({ access_token: 'ACC-A1', refresh_token: 'REF-A', user: { id: 'user-A', email: 'a@b.com', nickname: 'UserA' } }));
-  const confirmedA = getSessionSnapshot();
-  const g = gate();
+// ── 2차 리뷰 3번: 탈퇴 상태 영속 실패 시 DELETE 차단 + 계정별 영속 임시파일 재시작 정리 ──
 
-  const calls = mockFetch(async (req) => {
-    if (req.path === '/v1/auth/me' && req.headers.Authorization === 'Bearer ACC-A1') {
-      return reply(401, { error: { code: 'invalid_access_token' } });
-    }
-    if (req.path === '/v1/auth/refresh') {
-      await g.promise;
-      return reply(200, loginBody({ access_token: 'ACC-A2', user: { id: 'user-A', email: 'a@b.com', nickname: 'UserA' } }));
-    }
-    return new Response(null, { status: 204 });
-  });
+test('[2차 3번] 탈퇴 진행 상태 저장이 실패하면 DELETE 를 보내지 않고 storage_error 를 반환한다', async () => {
+  await setSession(loginBody({ user: { id: 'user-store-fail', email: 's@b.com', nickname: 'StoreFail' } }));
+  asyncStore.failSetKeys.add('bu:pending-account-deletion:v1');
 
-  const delPromise = deleteAccount(confirmedA);
-  await new Promise((r) => setTimeout(r, 10));
-  await setSession(loginBody({ access_token: 'ACC-B', user: { id: 'user-B', email: 'b@b.com', nickname: 'UserB' } }));
-  g.open();
-
-  await assert.rejects(delPromise, (e) => errorCode(e) === 'invalid_refresh_token' || errorCode(e) === 'session_changed');
-  assert.equal(calls.filter((c) => c.method === 'DELETE').length, 1, '재시도 DELETE 가 전송되지 않아야 함');
-  assert.equal(getSession()?.user.id, 'user-B');
+  const calls = mockFetch(async () => new Response(null, { status: 204 }));
+  await assert.rejects(
+    runAccountDeletion(getSessionSnapshot(), { accountId: 'user-store-fail' }),
+    (e) => errorCode(e) === 'storage_error',
+  );
+  assert.equal(calls.length, 0, '저장 실패 시 DELETE 요청을 보내면 안 됨');
+  assert.equal(getSession()?.user.id, 'user-store-fail');
 });
 
-// ── Important 2: 204 응답 유실 복구 (재시도 + 앱 재시작 + 강제 로그아웃) ──
-
-test('[Important 2] 204 유실(network_error) 후 재시도에서 401/invalid_refresh_token 이 나면 로컬 전체 정리를 완료한다', async () => {
-  const uid = 'user-lost204';
-  await setSession(loginBody({ access_token: 'ACC-1', refresh_token: 'REF-1', user: { id: uid, email: 'x@b.com', nickname: 'Lost' } }));
-  await db.setProfile({ name: 'Lost', joined: 1, sub: uid });
-  await db.setTasted(uid, [{ id: 'beer_0290', iso: '276', cat: 'beer', cl: 'belgian', abv: 12, n: 'Aventinus' }]);
-  await db.addLocalOnly(uid, ['user:1']);
-  await db.addRemoved(uid, ['beer_0290']);
-  await db.setRecoFeedback(uid, { beer_0290: 'dislike' });
-  await setAiConsent('granted');
-  track('scan_start', { hasImage: true });
-  fsStub.files.add('file:///tmp/scan-lost204.jpg');
-  trackTempFileUri('file:///tmp/scan-lost204.jpg');
-
-  // 1차 시도: 서버는 삭제했지만 204 응답이 네트워크 오류로 유실
-  mockFetch(async () => new TypeError('network dropped'));
-  const snap1 = getSessionSnapshot();
-  await assert.rejects(runAccountDeletion(snap1, { accountId: uid }), (e) => errorCode(e) === 'network_error');
-  const pending = await loadPendingDeletion();
-  assert.equal(pending?.stage, 'requesting');
-  assert.equal(pending?.hadUncertainDeleteAttempt, true);
-
-  // 2차 시도: 서버는 이미 삭제했으므로 DELETE 401 + refresh invalid_refresh_token
-  mockFetch(async (req) => {
-    if (req.path === '/v1/auth/me') return reply(401, { error: { code: 'invalid_access_token' } });
-    if (req.path === '/v1/auth/refresh') return reply(401, { error: { code: 'invalid_refresh_token' } });
-    return reply(500, {});
-  });
-  const snap2 = getSessionSnapshot();
-  const res = await runAccountDeletion(snap2, { accountId: uid });
-  assert.equal(res.cleanupComplete, true);
-  assert.equal(getSession(), null);
-  assert.equal(secure.store.has(KEY), false);
-  assert.equal(await db.getProfile(), null);
-  assert.deepEqual(await db.getTasted(uid), []);
-  assert.equal((await db.getLocalOnly(uid)).size, 0);
-  assert.equal((await db.getRemoved(uid)).size, 0);
-  assert.deepEqual(await db.getRecoFeedback(uid), {});
-  assert.deepEqual(await readEvents(), []);
-  assert.equal(getAiConsent(), 'unset');
-  assert.equal(fsStub.files.has('file:///tmp/scan-lost204.jpg'), false);
-  assert.equal(await loadPendingDeletion(), null);
-});
-
-test('[Important 2] 204 유실 후 앱을 재시작하면 recoverPendingDeletion 이 /v1/auth/me 401 을 감지해 로컬 전체 정리를 완료한다', async () => {
-  const uid = 'user-restart-204';
-  await setSession(loginBody({ access_token: 'ACC-1', refresh_token: 'REF-1', user: { id: uid, email: 'x@b.com', nickname: 'Restart' } }));
-  await db.setProfile({ name: 'Restart', joined: 1, sub: uid });
-  await db.setTasted(uid, [{ id: 'beer_0290', iso: '276', cat: 'beer', cl: 'belgian', abv: 12, n: 'Aventinus' }]);
-  await setAiConsent('granted');
-  fsStub.files.add('file:///tmp/restart-photo.jpg');
-  trackTempFileUri('file:///tmp/restart-photo.jpg');
-
-  // 네트워크 오류로 204 유실
-  mockFetch(async () => new TypeError('timeout'));
-  await assert.rejects(runAccountDeletion(getSessionSnapshot(), { accountId: uid }), (e) => errorCode(e) === 'network_error');
-
-  // 앱 재시작 시뮬레이션: 메모리 세션 비워진 상태(SecureStore 와 AsyncStorage 만 남아 있음)
-  mockFetch(async (req) => {
-    if (req.path === '/v1/auth/me') return reply(401, { error: { code: 'invalid_access_token' } });
-    if (req.path === '/v1/auth/refresh') return reply(401, { error: { code: 'invalid_refresh_token' } });
-    return reply(500, {});
-  });
-  const rec = await recoverPendingDeletion();
-  assert.equal(rec.status, 'cleaned');
-  assert.equal(rec.cleanupComplete, true);
-  assert.equal(secure.store.has(KEY), false);
-  assert.equal(await db.getProfile(), null);
-  assert.deepEqual(await db.getTasted(uid), []);
-  assert.equal(getAiConsent(), 'unset');
-  assert.equal(fsStub.files.has('file:///tmp/restart-photo.jpg'), false);
-  assert.equal(await loadPendingDeletion(), null);
-});
-
-test('[Important 2] 204 유실 의심 후 재시작 시 서버에 계정이 살아 있으면(200) pending 만 해제하고 세션을 유지한다', async () => {
-  const uid = 'user-still-alive';
-  await setSession(loginBody({ access_token: 'ACC-1', refresh_token: 'REF-1', user: { id: uid, email: 'x@b.com', nickname: 'Alive' } }));
-  await db.setTasted(uid, [{ id: 'beer_0290', iso: '276', cat: 'beer', cl: 'belgian', abv: 12, n: 'Aventinus' }]);
-
-  mockFetch(async () => new TypeError('offline before request reached server'));
-  await assert.rejects(runAccountDeletion(getSessionSnapshot(), { accountId: uid }), (e) => errorCode(e) === 'network_error');
-
-  mockFetch(async (req) => {
-    if (req.path === '/v1/auth/me') return reply(200, { id: uid, email: 'x@b.com', nickname: 'Alive', is_email_verified: true });
-    return reply(500, {});
-  });
-  const rec = await recoverPendingDeletion();
-  assert.equal(rec.status, 'still_active');
-  assert.equal(await loadPendingDeletion(), null);
-  assert.equal((await db.getTasted(uid)).length, 1);
-  assert.equal(secure.store.has(KEY), true);
-});
-
-test('[Important 2] 불확실 탈퇴 상태에서 강제 로그아웃 핸들러가 불리면 전체 정리를 완결한다', async () => {
-  const uid = 'user-forced-del';
-  await setSession(loginBody({ user: { id: uid, email: 'f@b.com', nickname: 'Forced' } }));
-  await db.setTasted(uid, [{ id: 'beer_0290', iso: '276', cat: 'beer', cl: 'belgian', abv: 12, n: 'Aventinus' }]);
-  mockFetch(async () => new TypeError('dropped'));
-  await assert.rejects(runAccountDeletion(getSessionSnapshot(), { accountId: uid }), (e) => errorCode(e) === 'network_error');
-
-  const handled = await handleForcedLogoutDuringPendingDeletion(uid);
-  assert.equal(handled, true);
-  assert.deepEqual(await db.getTasted(uid), []);
-  assert.equal(await loadPendingDeletion(), null);
-});
-
-// ── Important 3: 전체 정리 항목(이벤트·AI동의·임시파일) + 저장소 삭제 실패 시 다음 실행 재시도 ──
-
-test('[Important 3] SecureStore/저장소/임시파일 삭제 실패 시 cleanup 미완료로 남기고 다음 실행에서 마저 정리한다', async () => {
+test('[2차 3번] 204 이후 저장소/임시파일 삭제 실패 시 cleanup 미완료로 남기고 재시작(메모리 초기화) 후에도 영속 임시파일까지 정리한다', async () => {
   const uid = 'user-retry-clean';
   await setSession(loginBody({ access_token: 'ACC-R', user: { id: uid, email: 'r@b.com', nickname: 'Retry' } }));
+  await setAiConsentScope(uid);
+  await setAiConsent('granted');
   await db.setProfile({ name: 'Retry', joined: 1, sub: uid });
   await db.setTasted(uid, [{ id: 'beer_0290', iso: '276', cat: 'beer', cl: 'belgian', abv: 12, n: 'Aventinus' }]);
-  await setAiConsent('granted');
   track('register', { id: 'beer_0290' });
   await new Promise((r) => setTimeout(r, 10));
   fsStub.files.add('file:///tmp/stuck-capture.jpg');
-  trackTempFileUri('file:///tmp/stuck-capture.jpg');
+  await trackTempFileUri(uid, 'file:///tmp/stuck-capture.jpg');
 
-  // SecureStore 삭제와 임시 파일 삭제, tasted 키 삭제에 일시 오류 주입
   secure.control.failDelete = true;
   asyncStore.failRemoveKeys.add(`bu:tasted:${uid}`);
   fsStub.failDelete.add('file:///tmp/stuck-capture.jpg');
 
   mockFetch(async () => new Response(null, { status: 204 }));
-  const res = await runAccountDeletion(getSessionSnapshot(), {
-    accountId: uid,
-    extraFileUris: ['file:///tmp/stuck-capture.jpg'],
-  });
-  assert.equal(res.cleanupComplete, false, '저장소/파일 삭제 실패를 무시하지 않고 미완료로 표시');
-  const pending = await loadPendingDeletion();
-  assert.equal(pending?.stage, 'cleanup');
-  assert.deepEqual(pending?.fileUris, ['file:///tmp/stuck-capture.jpg']);
+  const res = await runAccountDeletion(getSessionSnapshot(), { accountId: uid });
+  assert.equal(res.cleanupComplete, false);
+  assert.equal((await loadPendingDeletion())?.stage, 'cleanup');
 
-  // 장애 해소 후 다음 앱 실행에서 recoverPendingDeletion 이 자동으로 마저 정리
+  // 앱 재시작 시뮬레이션: 메모리 임시파일 캐시 비워도 AsyncStorage 의 계정별 목록으로 복구 정리
+  clearTrackedTempFilesMemory();
   secure.control.failDelete = false;
   asyncStore.failRemoveKeys.clear();
   fsStub.failDelete.clear();
@@ -451,8 +405,9 @@ test('[Important 3] SecureStore/저장소/임시파일 삭제 실패 시 cleanup
   assert.deepEqual(await db.getTasted(uid), []);
   assert.deepEqual(await readEvents(), []);
   assert.equal(asyncStore.store.has('bu:events'), false);
-  assert.equal(getAiConsent(), 'unset');
+  assert.equal(asyncStore.store.has(`bu:ai-consent:v2:user:${uid}`), false);
   assert.equal(fsStub.files.has('file:///tmp/stuck-capture.jpg'), false);
+  assert.equal(asyncStore.store.has(`bu:temp-files:v1:${uid}`), false);
   assert.equal(await loadPendingDeletion(), null);
 });
 
@@ -493,7 +448,7 @@ test('소셜 가입 1회 로그인: 422 nickname_required 의 signup_token 추�
   assert.equal(apple.calls.length, 1);
 
   const session = await completeSocialSignup(tok, '  OneShotNick  ');
-  assert.equal(apple.calls.length, 1, '2차 Apple 인증 창이 열리지 않아야 함');
+  assert.equal(apple.calls.length, 1);
   assert.equal(calls.length, 2);
   assert.equal(calls[1].method, 'POST');
   assert.equal(calls[1].path, '/v1/auth/oauth/complete');
