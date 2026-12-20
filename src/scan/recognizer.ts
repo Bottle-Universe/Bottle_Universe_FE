@@ -7,10 +7,12 @@
 //   POST {API_BASE}/lookup       { producer,expression } → result
 //   result.status ∈ HIT | AMBIGUOUS | LOW_CONFIDENCE | ENRICHED | MISS
 //   result.product / result.candidates[].product = {id,name,category(한글),variety,country,region,abv,attributes,description}
-import { Candidate, countryToIso } from './match';
+import { countryToIso } from './match';
+import type { Candidate } from './match';
 import { catKey, cleanField } from './label';
 import { clusterFor } from '../data/adapter';
 import { AuthError, authorizedFetch, getSession } from '../auth';
+import { hasAiConsent } from '../legal/aiConsent';
 
 export type { Candidate } from './match';
 export { categoryLabel, cleanField } from './label';
@@ -123,6 +125,7 @@ function toRecognition(extraction: BackExtraction, result: BackResult, source: '
 
 // 이미지(base64) → 인식 결과. 실패해도 throw 하지 않고 error 필드로 반환.
 export async function recognizeImage(imageBase64: string | null): Promise<RecognitionResult> {
+  if (!hasAiConsent()) return { candidates: [], source: 'vlm', error: 'AI_CONSENT_REQUIRED' };
   if (!imageBase64) return { candidates: [], source: 'vlm', error: 'NO_IMAGE' };
   if (!hasApiBase()) return { candidates: [], source: 'vlm', error: 'NO_KEY' };
   try {

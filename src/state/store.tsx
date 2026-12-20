@@ -15,6 +15,7 @@ import * as collection from '../collection/api';
 import { serverToDogam, serverToRecord } from '../collection/records';
 import { clearAtlasListCache, refreshAtlas } from '../data/atlas';
 import { clearFavorites, loadFavorites } from '../collection/favorites';
+import { clearAiConsent } from '../legal/aiConsent';
 import * as Linking from 'expo-linking';
 import { Platform } from 'react-native';
 import { tr } from '../i18n';
@@ -628,6 +629,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     pendingAppleName.current = undefined;
     pendingSignupToken.current = null;
     await db.clearAccountData(accountId(prof));
+    await clearAiConsent();
     clearFavorites();
     clearAtlasListCache();
     BU.resetTasted([]);

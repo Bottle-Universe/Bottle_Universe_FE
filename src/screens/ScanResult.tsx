@@ -129,7 +129,9 @@ export default function ScanResult() {
   // 안내 문구 (후보 없음)
   let hint = '';
   if (!has) {
-    if (r.error === 'NO_KEY' || (r.error && r.error.startsWith('HTTP')) || r.error === 'NO_IMAGE') {
+    if (r.error === 'AI_CONSENT_REQUIRED') {
+      hint = tr('External AI data sharing is off, so the photo was not sent. Search by name to find and register your bottle.', '외부 AI 데이터 전송이 꺼져 있어 사진을 전송하지 않았어요. 이름으로 검색해 바틀을 찾아 등록해 보세요.');
+    } else if (r.error === 'NO_KEY' || (r.error && r.error.startsWith('HTTP')) || r.error === 'NO_IMAGE') {
       hint = r.error === 'NO_IMAGE'
         ? tr('Take a photo of a label to auto-recognize it. For now, search by name to register.', '라벨을 촬영하면 자동으로 인식해요. 지금은 이름으로 검색해 등록하세요.')
         : !canAutoRecognize()

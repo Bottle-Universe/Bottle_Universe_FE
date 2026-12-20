@@ -31,6 +31,7 @@ import IntroScreen from './src/screens/IntroScreen';
 import EmailVerifyScreen from './src/screens/EmailVerifyScreen';
 import { EMAIL_AUTH_ENABLED } from './src/auth/features';
 import { loadLang, useLang } from './src/i18n';
+import { loadAiConsent } from './src/legal/aiConsent';
 import { FadePresence, SheetIn, ease, motionReduced } from './src/components/Motion';
 import type { Tab } from './src/state/store';
 import { isSignedIn } from './src/state/authNav';
@@ -212,7 +213,7 @@ export default function App() {
     BUSerifKR: require('./assets/fonts/BUSerifKR-Regular.ttf'),
   });
   const [langReady, setLangReady] = useState(false);
-  useEffect(() => { loadLang().finally(() => setLangReady(true)); }, []);
+  useEffect(() => { Promise.all([loadLang(), loadAiConsent()]).finally(() => setLangReady(true)); }, []);
   if ((!loaded && !fontError) || !langReady) return <View style={{ flex: 1, backgroundColor: C.bg }} />;
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>

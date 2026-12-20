@@ -11,6 +11,8 @@ import { C, ink, paper, radius, shadow } from '../theme/tokens';
 import { Overline, T } from '../components/ui';
 import { CheckIcon } from '../components/Icons';
 import { useBU } from '../state/store';
+import { AiConsentModal } from '../components/AiConsentModal';
+import { setAiConsent, useAiConsent } from '../legal/aiConsent';
 import { tr } from '../i18n';
 
 // 스캔 진행 3단계 — 실제 파이프라인(촬영 → AI 판독 → 데이터셋 대조)
@@ -157,6 +159,11 @@ export default function ScannerScreen() {
   const photoB64 = useRef<string | null>(null); // 업로드 사진 base64 (인식 전송용)
   const [availableLenses, setAvailableLenses] = useState<LensInfo[]>([]);
   const [selectedLens, setSelectedLens] = useState<string | undefined>(Platform.OS === 'ios' ? MAIN_LENS : undefined);
+  const aiConsent = useAiConsent();
+  const [pendingConsent, setPendingConsent] = useState<null | 'shutter' | 'photo'>(null);
+  const [declinedBanner, setDeclinedBanner] = useState(false);
+
+  const goNameSearch = () => set({ tab: 'universe', uniMode: 'space', searchOn: true, q: '', filterOn: false, sel: null });
 
   const lensOptions = useMemo(() => {
     if (Platform.OS !== 'ios' || !availableLenses.length) return [];
@@ -202,8 +209,8 @@ export default function ScannerScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 사진 선택 — SDK 57: mediaTypes 배열형. base64도 받아 인식에 사용.
-  const pickPhoto = async () => {
+  // 사진 선택 — SDK 58: mediaTypes 배열형. base64도 받아 인식에 사용.
+  const runPickPhoto = async () => {
     try {
       const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7, base64: true });
       const a = !res.canceled && res.assets ? res.assets[0] : null;
@@ -213,8 +220,16 @@ export default function ScannerScreen() {
     }
   };
 
+  const pickPhoto = () => {
+    if (aiConsent !== 'granted') {
+      setPendingConsent('photo');
+      return;
+    }
+    void runPickPhoto();
+  };
+
   // 셔터 — 이미지(base64) 캡처 후 스캔(촬영→인식→후보) 시작
-  const onShutter = async () => {
+  const runShutter = async () => {
     if (st.scanning || capBusy.current) return;
     capBusy.current = true;
     let cap: string | null = null;
@@ -233,6 +248,30 @@ export default function ScannerScreen() {
     }
     capBusy.current = false;
     startScan(b64, cap);
+  };
+
+  const onShutter = () => {
+    if (st.scanning || capBusy.current) return;
+    if (aiConsent !== 'granted') {
+      setPendingConsent('shutter');
+      return;
+    }
+    void runShutter();
+  };
+
+  const handleConsentAgree = async () => {
+    const action = pendingConsent;
+    setPendingConsent(null);
+    setDeclinedBanner(false);
+    await setAiConsent('granted');
+    if (action === 'photo') void runPickPhoto();
+    else if (action === 'shutter') void runShutter();
+  };
+
+  const handleConsentDecline = async () => {
+    setPendingConsent(null);
+    await setAiConsent('denied');
+    setDeclinedBanner(true);
   };
 
   // 표시 우선순위: 사진이 있으면 카메라 대신 사진 (RN 단순화 — 레퍼런스 photo 표시 조건의 photo-우선 해석)
@@ -364,6 +403,14 @@ export default function ScannerScreen() {
             >
               {captionText}
             </T>
+            {(declinedBanner || aiConsent === 'denied') && (
+              <View style={{ alignItems: 'center', gap: 6, paddingHorizontal: 14, paddingVertical: 8, marginHorizontal: 14, borderRadius: 14, backgroundColor: 'rgba(6,7,11,0.78)', borderWidth: 1, borderColor: 'rgba(248,247,255,0.14)' }}>
+                <T style={{ fontSize: 12, color: C.muted, textAlign: 'center', lineHeight: 17 }}>
+                  {tr('AI label scan is off. Search for bottles by name instead.', '외부 AI 라벨 스캔을 거부해 사진을 전송하지 않아요. 이름 검색으로 바틀을 찾아보세요.')}
+                </T>
+                <CamBtn label={tr('Search by name', '이름으로 검색하기')} onPress={goNameSearch} />
+              </View>
+            )}
             {showCamActions && (
               <View style={{ flexDirection: 'row', gap: 8 }}>
                 {showRetry && (
@@ -400,12 +447,20 @@ export default function ScannerScreen() {
         >
           <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: C.accent }} />
         </Pressable>
-        <Pressable accessibilityRole="button" disabled={st.scanning} onPress={() => set({ tab: 'universe', uniMode: 'space', searchOn: true, q: '', filterOn: false, sel: null })} style={{ flex: 1, alignItems: 'center', paddingVertical: 14 }}>
+        <Pressable accessibilityRole="button" disabled={st.scanning} onPress={goNameSearch} style={{ flex: 1, alignItems: 'center', paddingVertical: 14 }}>
           <T style={{ color: C.accent700 }}>{tr('Search', '이름 검색')}</T>
         </Pressable>
         </View>
         <T style={{ fontSize: 12, color: C.muted }}>{st.scanning ? tr('Recognizing…', '인식 중…') : tr('Tap to identify label', '눌러서 라벨 인식')}</T>
       </View>
+
+      <AiConsentModal
+        visible={pendingConsent !== null}
+        context="scan"
+        onAgree={() => { void handleConsentAgree(); }}
+        onDecline={() => { void handleConsentDecline(); }}
+        onClose={() => setPendingConsent(null)}
+      />
     </View>
   );
 }

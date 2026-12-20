@@ -23,6 +23,8 @@ import { Review, ReviewError, reviewApi, reviewErrorMessage } from '../reviews/a
 import { AXIS_INFO, FLAVOR_AXES, ratedCount } from '../reviews/axes';
 import { useCollectionState } from '../collection/useCollectionState';
 import { collectionErrorMessage, isSyncableId } from '../collection/api';
+import { AiConsentModal } from '../components/AiConsentModal';
+import { setAiConsent, useAiConsent } from '../legal/aiConsent';
 
 // 섹션 오버라인 — 10px · letter-spacing .11em · uppercase · 55% 잉크 (상세 화면 로컬 규격)
 function SectionLabel({ children, top }: { children: string; top: number }) {
@@ -387,7 +389,10 @@ function MyReviewSection({
   const [busy, setBusy] = useState<null | 'delete' | 'retry'>(null);
   const [confirmDel, setConfirmDel] = useState(false);
   const [actErr, setActErr] = useState<string | null>(null);
-  useEffect(() => { setConfirmDel(false); setActErr(null); }, [productId, review?.id]);
+  const aiConsent = useAiConsent();
+  const [consentOpen, setConsentOpen] = useState(false);
+  const [aiDeclinedNote, setAiDeclinedNote] = useState(false);
+  useEffect(() => { setConfirmDel(false); setActErr(null); setAiDeclinedNote(false); }, [productId, review?.id]);
 
   const del = async () => {
     if (!confirmDel) { setConfirmDel(true); return; }
@@ -395,10 +400,25 @@ function MyReviewSection({
     try { await reviewApi.remove(productId); apply(null); } catch (e) { setActErr(reviewErrorMessage(e)); }
     setBusy(null); setConfirmDel(false);
   };
-  const retry = async () => {
+  const runRetry = async () => {
     setBusy('retry'); setActErr(null);
     try { apply(await reviewApi.retryAnalysis(productId)); } catch (e) { setActErr(reviewErrorMessage(e)); }
     setBusy(null);
+  };
+  const retry = () => {
+    if (aiConsent !== 'granted') { setConsentOpen(true); return; }
+    void runRetry();
+  };
+  const handleConsentAgree = async () => {
+    setConsentOpen(false);
+    setAiDeclinedNote(false);
+    await setAiConsent('granted');
+    void runRetry();
+  };
+  const handleConsentDecline = async () => {
+    setConsentOpen(false);
+    await setAiConsent('denied');
+    setAiDeclinedNote(true);
   };
 
   let content: React.ReactNode;
@@ -447,6 +467,14 @@ function MyReviewSection({
           <T numberOfLines={4} style={{ fontSize: 12.5, lineHeight: 19, color: ink(80), marginTop: 8 }}>{review.body}</T>
         )}
         <MyScores review={review} />
+        {aiDeclinedNote && aiConsent !== 'granted' && (
+          <T style={{ fontSize: 11.5, lineHeight: 17, color: ink(60), marginTop: 8 }}>
+            {tr(
+              'External AI data sharing was declined, so analysis was not requested. You can edit this review as a quick slider review instead.',
+              '외부 AI 데이터 전송을 거부해 재분석을 요청하지 않았어요. 수정에서 간단 리뷰(슬라이더)로 바꿀 수 있어요.',
+            )}
+          </T>
+        )}
         {!!actErr && <View style={{ marginTop: 8 }}><FormNotice tone="error">{actErr}</FormNotice></View>}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 8, marginLeft: -8 }}>
           <Btn kind="ghost" label={tr('Edit', '수정')} onPress={busy ? undefined : onOpen} textStyle={{ fontSize: 12 }} />
@@ -470,6 +498,13 @@ function MyReviewSection({
     <View style={{ marginTop: 28 }}>
       <SectionLabel top={0}>{tr('My review', '내 리뷰')}</SectionLabel>
       {content}
+      <AiConsentModal
+        visible={consentOpen}
+        context="review"
+        onAgree={() => { void handleConsentAgree(); }}
+        onDecline={() => { void handleConsentDecline(); }}
+        onClose={() => setConsentOpen(false)}
+      />
     </View>
   );
 }

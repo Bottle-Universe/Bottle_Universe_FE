@@ -10,6 +10,8 @@ import { seedSampleEvents } from '../analytics/events';
 import { useBU } from '../state/store';
 import { isSignedIn, openAuthPatch } from '../state/authNav';
 import { openPrivacyPolicy, openSupportPage } from '../legal/privacy';
+import { setAiConsent, useAiConsent } from '../legal/aiConsent';
+import { AiConsentModal } from '../components/AiConsentModal';
 import * as auth from '../auth';
 import { C, ink } from '../theme/tokens';
 import { Lang, setLang, tr, useLang } from '../i18n';
@@ -57,6 +59,13 @@ export default function SettingsScreen() {
   const prof = st.profile;
   const signedIn = isSignedIn(prof);
   const [deleting, setDeleting] = useState(false);
+  const aiConsent = useAiConsent();
+  const [aiConsentOpen, setAiConsentOpen] = useState(false);
+  const aiConsentSub = aiConsent === 'granted'
+    ? tr('Allowed · Label scan & written review analysis', '동의함 · 라벨 스캔 및 글 리뷰 AI 분석')
+    : aiConsent === 'denied'
+      ? tr('Declined · Data is not sent to external AI', '거부함 · 외부 AI로 데이터를 전송하지 않아요')
+      : tr('Not set yet · Tap to review details', '미설정 · 눌러서 내용을 확인하세요');
 
   // PPT 시연용 데모 시음 데이터 로드 상태 — null=미실행, 'loading', 숫자=등록 개수, failed=다시 누를 수 있음
   const [demoState, setDemoState] = useState<null | 'loading' | 'failed' | number>(null);
@@ -155,6 +164,12 @@ export default function SettingsScreen() {
         <Card>
           <LanguageRow />
           <Divider inset={16} />
+          <ListRow
+            title={tr('Third-party AI data sharing', '외부 AI 데이터 전송')}
+            sub={aiConsentSub}
+            onPress={() => setAiConsentOpen(true)}
+          />
+          <Divider inset={16} />
           <ListRow title={tr('Privacy policy', '개인정보처리방침')} onPress={openPrivacyPolicy} />
           <Divider inset={16} />
           <ListRow title={tr('Support & contact', '지원 및 문의')} onPress={openSupportPage} />
@@ -174,6 +189,13 @@ export default function SettingsScreen() {
           </>
         )}
       </ScrollView>
+      <AiConsentModal
+        visible={aiConsentOpen}
+        context="settings"
+        onAgree={() => { setAiConsentOpen(false); void setAiConsent('granted'); }}
+        onDecline={() => { setAiConsentOpen(false); void setAiConsent('denied'); }}
+        onClose={() => setAiConsentOpen(false)}
+      />
     </View>
   );
 }

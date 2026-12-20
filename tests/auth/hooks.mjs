@@ -22,6 +22,10 @@ export async function resolve(specifier, context, nextResolve) {
   if (specifier === './bottles' && context.parentURL?.endsWith('/src/data/db.ts')) {
     return { url: new URL('./stubs/bottles.mjs', import.meta.url).href, shortCircuit: true };
   }
+  // recognizer.ts 는 `countryToIso` 만 사용 — match.ts 의 expo-asset/require(json) 의존을 테스트용 스텁으로 대체
+  if (specifier === './match' && context.parentURL?.endsWith('/src/scan/recognizer.ts')) {
+    return { url: new URL('./stubs/scan-match.mjs', import.meta.url).href, shortCircuit: true };
+  }
   // 확장자 없는 상대 import → .ts. (테스트가 `config.ts?case=1` 처럼 쿼리로 모듈 캐시를 피할 수 있게 쿼리는 확장자 판정에서 제외)
   const bare = specifier.split(/[?#]/)[0];
   if ((bare.startsWith('./') || bare.startsWith('../')) && !/\.[a-z]+$/i.test(bare) && context.parentURL) {
