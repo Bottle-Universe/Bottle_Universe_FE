@@ -13,10 +13,36 @@ import { openPrivacyPolicy, openSupportPage } from '../legal/privacy';
 import { setAiConsent, useAiConsent } from '../legal/aiConsent';
 import { AiConsentModal } from '../components/AiConsentModal';
 import * as auth from '../auth';
+import { PRODUCT_DESCRIPTION_ENABLED, PUBLIC_REVIEWS_ENABLED } from '../auth/features';
 import { C, ink } from '../theme/tokens';
 import { Lang, setLang, tr, useLang } from '../i18n';
 
-// 언어 — 세그먼트 컨트롤. 서버에서 받은 상품명·설명 등은 바뀌지 않는다.
+function serverLanguageNotice(): string {
+  if (PRODUCT_DESCRIPTION_ENABLED && PUBLIC_REVIEWS_ENABLED) {
+    return tr(
+      'Product names, descriptions and reviews from the server stay as they are.',
+      '서버에서 받은 상품명·설명·리뷰는 원문 그대로 보여요.',
+    );
+  }
+  if (PRODUCT_DESCRIPTION_ENABLED) {
+    return tr(
+      'Product names and descriptions from the server stay as they are.',
+      '서버에서 받은 상품명·설명은 원문 그대로 보여요.',
+    );
+  }
+  if (PUBLIC_REVIEWS_ENABLED) {
+    return tr(
+      'Product names and reviews from the server stay as they are.',
+      '서버에서 받은 상품명·리뷰는 원문 그대로 보여요.',
+    );
+  }
+  return tr(
+    'Product names from the server stay as they are.',
+    '서버에서 받은 상품명은 원문 그대로 보여요.',
+  );
+}
+
+// 언어 — 세그먼트 컨트롤. 서버에서 받은 원문은 언어 설정으로 바뀌지 않는다.
 function LanguageRow() {
   const lang = useLang();
   const opts: { k: Lang; label: string }[] = [{ k: 'en', label: 'English' }, { k: 'ko', label: '한국어' }];
@@ -38,7 +64,7 @@ function LanguageRow() {
         </View>
       </View>
       <T style={{ fontSize: 11, color: ink(45), lineHeight: 15, marginLeft: 45 }}>
-        {tr('Product names, descriptions and reviews from the server stay as they are.', '서버에서 받은 상품명·설명·리뷰는 원문 그대로 보여요.')}
+        {serverLanguageNotice()}
       </T>
     </View>
   );

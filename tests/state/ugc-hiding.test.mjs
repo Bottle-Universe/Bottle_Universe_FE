@@ -97,6 +97,10 @@ const { default: DetailScreenDescOnOnly } = await import('../../src/screens/Deta
 const { default: DetailScreenAllOn } = await import('../../src/screens/DetailScreen.tsx?flags=pub1,desc1');
 const { default: UniverseScreenDescOff } = await import('../../src/screens/UniverseScreen.tsx?flags=pub0,desc0');
 const { default: UniverseScreenDescOn } = await import('../../src/screens/UniverseScreen.tsx?flags=pub0,desc1');
+const { default: SettingsScreenAllOff } = await import('../../src/screens/SettingsScreen.tsx?flags=pub0,desc0');
+const { default: SettingsScreenDescOn } = await import('../../src/screens/SettingsScreen.tsx?flags=pub0,desc1');
+const { default: SettingsScreenPubOn } = await import('../../src/screens/SettingsScreen.tsx?flags=pub1,desc0');
+const { default: SettingsScreenAllOn } = await import('../../src/screens/SettingsScreen.tsx?flags=pub1,desc1');
 
 const BUNDLED_EXT_REVIEW = 'BUNDLED_EXT_REVIEW: Color: Rich and deep in amber character, clearly contains caramel';
 const SERVER_EXT_REVIEW = 'SERVER_EXT_REVIEW: Aroma: Fruity with notes of pear and banana, curiously sweet';
@@ -379,4 +383,76 @@ test('[우주 카드 UniverseScreen] PRODUCT_DESCRIPTION_ENABLED=false 는 선�
   // 2) PRODUCT_DESCRIPTION_ENABLED=true → 카드에 desc 스니펫 표시
   const onText = await renderUniverseCard(UniverseScreenDescOn);
   assert.ok(onText.includes('BUNDLED_EXT_REVIEW'), 'desc=true 에서 우주 카드 설명 스니펫 표시');
+  await unmount();
+
+  // 3) 지구본 미시음 카드(selMasked): desc=false 시 '설명/description' 문구 대신 중립 문구(한/영)
+  async function renderGlobeMasked(UniverseComp, lang) {
+    setLang(lang);
+    let api;
+    function Driver() {
+      api = useBU();
+      return React.createElement(UniverseComp);
+    }
+    container = fakeDoc.createElement('div');
+    root = createRoot(container);
+    await act(async () => {
+      root.render(React.createElement(BUProvider, null, React.createElement(Driver)));
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    await act(async () => {
+      api.set({ sel: 'whisky_wp_0281', uniMode: 'globe', introOn: false, authReady: true });
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    return collectText(container);
+  }
+
+  const maskedOffKo = await renderGlobeMasked(UniverseScreenDescOff, 'ko');
+  assert.ok(maskedOffKo.includes('미시음 바틀 — 힌트를 보거나 시음해 잠금을 해제해 보세요'));
+  assert.ok(!maskedOffKo.includes('설명으로 추리'));
+  await unmount();
+
+  const maskedOffEn = await renderGlobeMasked(UniverseScreenDescOff, 'en');
+  assert.ok(maskedOffEn.includes('Untasted bottle — check hints or taste to unlock'));
+  assert.ok(!maskedOffEn.includes('infer from the description'));
+  await unmount();
+
+  const maskedOnKo = await renderGlobeMasked(UniverseScreenDescOn, 'ko');
+  assert.ok(maskedOnKo.includes('정체불명 바틀 — 설명으로 추리해 보세요'));
+  await unmount();
+
+  const maskedOnEn = await renderGlobeMasked(UniverseScreenDescOn, 'en');
+  assert.ok(maskedOnEn.includes('Unknown bottle — infer from the description'));
+});
+
+test('[설정 SettingsScreen] 언어 설정 안내 문구가 PUBLIC_REVIEWS_ENABLED·PRODUCT_DESCRIPTION_ENABLED 에 맞춰 한/영으로 표시된다', async () => {
+  async function renderSettings(SettingsComp, lang) {
+    setLang(lang);
+    container = fakeDoc.createElement('div');
+    root = createRoot(container);
+    await act(async () => {
+      root.render(React.createElement(BUProvider, null, React.createElement(SettingsComp)));
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    return collectText(container);
+  }
+
+  const cases = [
+    [SettingsScreenAllOff, 'ko', '서버에서 받은 상품명은 원문 그대로 보여요.', ['설명·리뷰', '상품명·설명', '상품명·리뷰']],
+    [SettingsScreenAllOff, 'en', 'Product names from the server stay as they are.', ['descriptions', 'reviews from the server']],
+    [SettingsScreenDescOn, 'ko', '서버에서 받은 상품명·설명은 원문 그대로 보여요.', ['설명·리뷰']],
+    [SettingsScreenDescOn, 'en', 'Product names and descriptions from the server stay as they are.', ['reviews from the server']],
+    [SettingsScreenPubOn, 'ko', '서버에서 받은 상품명·리뷰는 원문 그대로 보여요.', ['상품명·설명']],
+    [SettingsScreenPubOn, 'en', 'Product names and reviews from the server stay as they are.', ['descriptions']],
+    [SettingsScreenAllOn, 'ko', '서버에서 받은 상품명·설명·리뷰는 원문 그대로 보여요.', []],
+    [SettingsScreenAllOn, 'en', 'Product names, descriptions and reviews from the server stay as they are.', []],
+  ];
+
+  for (const [Comp, lang, expected, forbidden] of cases) {
+    const txt = await renderSettings(Comp, lang);
+    assert.ok(txt.includes(expected), `${lang}: expected "${expected}"`);
+    for (const bad of forbidden) {
+      assert.ok(!txt.includes(bad), `${lang}: must not contain "${bad}"`);
+    }
+    await unmount();
+  }
 });

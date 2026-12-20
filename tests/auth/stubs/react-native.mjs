@@ -2,6 +2,7 @@
 import React from 'react';
 
 export const Platform = { OS: 'android' };
+export const Alert = { alert() {} };
 export const BackHandler = { addEventListener: () => ({ remove() {} }) };
 export const ToastAndroid = { SHORT: 0, show() {} };
 export const openedLinkingUrls = [];

@@ -370,7 +370,15 @@ export default function UniverseScreen() {
   const selMasked = !!(sb && !dark && !isDrunk(sb.id));
   const selCard = sb
     ? selMasked
-      ? { ko: '???', en: tr('Unknown bottle — infer from the description', '정체불명 바틀 — 설명으로 추리해 보세요'), sub: sb.subKo, notes: sb.notes.join(' · '), sw: C.unkInk }
+      ? {
+          ko: '???',
+          en: PRODUCT_DESCRIPTION_ENABLED
+            ? tr('Unknown bottle — infer from the description', '정체불명 바틀 — 설명으로 추리해 보세요')
+            : tr('Untasted bottle — check hints or taste to unlock', '미시음 바틀 — 힌트를 보거나 시음해 잠금을 해제해 보세요'),
+          sub: sb.subKo,
+          notes: sb.notes.join(' · '),
+          sw: C.unkInk,
+        }
       // 가격/시세 표시 안 함(실제 데이터 아님) — 데이터셋 설명 스니펫은 PRODUCT_DESCRIPTION_ENABLED 일 때만 표시.
       : {
           ko: sb.ko,

@@ -35,6 +35,7 @@ const FLAG_SCOPED_SUFFIXES = [
   '/src/screens/DetailServerSections.tsx',
   '/src/screens/DetailScreen.tsx',
   '/src/screens/UniverseScreen.tsx',
+  '/src/screens/SettingsScreen.tsx',
   '/src/screens/MyReviewsScreen.tsx',
   '/src/screens/ReviewSheet.tsx',
 ];
@@ -72,6 +73,7 @@ export async function resolve(specifier, context, nextResolve) {
   if (
     (specifier === '../data/atlas' && (context.parentURL?.includes('/src/state/store.tsx') || context.parentURL?.includes('/src/screens/'))) ||
     (specifier === '../data/dogam' && (context.parentURL?.includes('/src/screens/') || context.parentURL?.includes('/src/components/'))) ||
+    (specifier === './dogam' && context.parentURL?.includes('/src/data/demo.ts')) ||
     (specifier === '../components/Cosmos' && context.parentURL?.includes('/src/screens/')) ||
     (specifier === '../three/UniverseView' && context.parentURL?.includes('/src/screens/UniverseScreen.tsx'))
   ) {
