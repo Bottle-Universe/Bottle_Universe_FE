@@ -13,6 +13,7 @@ import { AUTH_API_URL } from '../auth/config';
 import { PUBLIC_REVIEWS_ENABLED } from '../auth/features';
 import { tr } from '../i18n';
 import { AuthError, authorizedFetch, getSession } from '../auth';
+import { isSyncableId } from '../collection/api';
 import { getAiConsentScope, hasAiConsent, hasAiConsentForSession } from '../legal/aiConsent';
 import { normalizeScores } from './axes';
 import type { FlavorScores } from './axes';
@@ -186,8 +187,9 @@ const toPayload = (input: ReviewInput) =>
   input.type === 'short' ? { type: 'short', scores: input.scores } : { type: 'long', body: input.body.trim() };
 
 export const reviewApi = {
-  // 내 대표 리뷰 — 작성 전이면 null. 상품이 없거나 비활성이면 product_unavailable.
+  // 내 대표 리뷰 — 작성 전이면 null. 로컬 전용(user:*) 또는 서버에 없는 상품이면 product_unavailable.
   async getMine(productId: string): Promise<Review | null> {
+    if (!isSyncableId(productId)) throw new ReviewError('product_unavailable', undefined, 404, 'product_not_found');
     const r = await send('GET', mePath(productId));
     if (ok(r)) return toReview(r.data as RawReview, productId);
     if (r.status === 404 && r.code === 'review_not_found') return null;
@@ -198,6 +200,7 @@ export const reviewApi = {
   // 화면 상태가 서버와 어긋난 경우(다른 기기에서 작성·삭제)도 한 번만 반대 메서드로 다시 보내 복구한다.
   // 긴 리뷰(long)는 초기 전송·토큰 갱신 후 재전송·POST↔PUT 재전송 직전마다 외부 AI 동의를 다시 확인한다.
   async save(productId: string, input: ReviewInput, exists: boolean): Promise<Review> {
+    if (!isSyncableId(productId)) throw new ReviewError('product_unavailable', undefined, 404, 'product_not_found');
     const payload = toPayload(input);
     const scope = getAiConsentScope();
     const sendOpts = input.type === 'long'
@@ -219,8 +222,9 @@ export const reviewApi = {
     fail(r);
   },
 
-  // 삭제 — 이미 없으면(review_not_found) 성공으로 본다
+  // 삭제 — 이미 없으면(review_not_found) 성공으로 본다. 로컬 전용(user:*)은 요청을 보내지 않는다.
   async remove(productId: string): Promise<void> {
+    if (!isSyncableId(productId)) throw new ReviewError('product_unavailable', undefined, 404, 'product_not_found');
     const r = await send('DELETE', mePath(productId));
     if (ok(r) || (r.status === 404 && r.code === 'review_not_found')) return;
     fail(r);
@@ -228,6 +232,7 @@ export const reviewApi = {
 
   // 분석 실패(failed)한 긴 리뷰 재분석 요청 — 202, 다시 대기열에 들어간 리뷰를 돌려준다. 전송 직전 AI 동의를 재확인한다.
   async retryAnalysis(productId: string): Promise<Review> {
+    if (!isSyncableId(productId)) throw new ReviewError('product_unavailable', undefined, 404, 'product_not_found');
     const scope = getAiConsentScope();
     const r = await send('POST', `${mePath(productId)}/analysis/retry`, undefined, {
       beforeSend: () => {
@@ -241,10 +246,13 @@ export const reviewApi = {
     fail(r);
   },
 
-  // 상품의 리뷰 목록(모든 사용자) — PUBLIC_REVIEWS_ENABLED 가 꺼져 있으면 API 요청을 보내지 않는다.
+  // 상품의 리뷰 목록(모든 사용자) — PUBLIC_REVIEWS_ENABLED 가 꺼져 있거나 로컬 전용(user:*)이면 API 요청을 보내지 않는다.
   async listForProduct(productId: string, cursor: string | null = null, limit = 10): Promise<ReviewPage> {
     if (!PUBLIC_REVIEWS_ENABLED) {
       return { items: [], nextCursor: null };
+    }
+    if (!isSyncableId(productId)) {
+      throw new ReviewError('product_unavailable', undefined, 404, 'product_not_found');
     }
     const r = await sendOptional(`${reviewsPath(productId)}?limit=${limit}` + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''));
     if (ok(r)) return toPage(r.data, productId);

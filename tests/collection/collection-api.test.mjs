@@ -256,3 +256,23 @@ test('listScans·deleteScan: 매칭 상품·라벨 판독 정리, 이미 지운 
   mockFetch(async () => reply(500, err('internal_error')));
   await assert.rejects(C.deleteScan('s1'), (e) => e.kind === 'server_error');
 });
+
+test('로컬 전용(user:web_*, user:*) 바틀은 getState·setFavorite·pushTasted·removeTasted·planSync 모두 요청 0건으로 건너뛴다', async () => {
+  const calls = mockFetch(async () => reply(200, {}));
+  for (const localId of ['user:web_9f86d081884c7d659a2feaa0c55ad015', 'user:manual-1']) {
+    assert.equal(C.isSyncableId(localId), false);
+    assert.equal(await C.getState(localId), null);
+    await assert.rejects(C.setFavorite(localId, true), (e) => e instanceof C.CollectionError && e.kind === 'product_unavailable');
+    assert.equal(await C.pushTasted({ id: localId, iso: '392', cat: 'whisky', cl: 'light', abv: 43, n: 'Web Bottle' }), 'skipped');
+    assert.equal(await C.removeTasted(localId), 'skipped');
+  }
+  const plan = C.planSync(
+    [{ id: 'user:web_9f86d081884c7d659a2feaa0c55ad015', iso: '392', cat: 'whisky', cl: 'light', abv: 43, n: 'Web Bottle' }],
+    [],
+    new Set(),
+    new Set(['user:web_9f86d081884c7d659a2feaa0c55ad015', 'whisky_1975']),
+  );
+  assert.deepEqual(plan.push, []);
+  assert.deepEqual(plan.remove, ['whisky_1975']);
+  assert.equal(calls.length, 0);
+});

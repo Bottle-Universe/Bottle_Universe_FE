@@ -22,6 +22,7 @@ import UniverseView from '../three/UniverseView';
 import { BU, Bottle, Cat } from '../data/bottles';
 import { atlasIndex } from '../data/atlas';
 import { isFavorite } from '../collection/favorites';
+import { isSyncableId } from '../collection/api';
 import { bus } from '../lib/events';
 import { isDrunk, useBU } from '../state/store';
 import { openAuthPatch } from '../state/authNav';
@@ -391,12 +392,13 @@ export default function UniverseScreen() {
         }
     : null;
 
-  // 선택 카드(스캔 등록 직후 포함)의 내 리뷰 — 상세 화면과 같은 조건: 시음한 바틀 + 로그인(데모 계정 제외)
-  const selReview = useMyReview(sb && !selMasked ? sb.id : null, !!sb && !selMasked && !!st.profile && !st.profile.ghost);
+  // 선택 카드(스캔 등록 직후 포함)의 내 리뷰 — 상세 화면과 같은 조건: 시음한 서버 상품 + 로그인(로컬 전용 user:* 제외)
+  const selSyncable = !!(sb && isSyncableId(sb.id));
+  const selReview = useMyReview(sb && selSyncable && !selMasked ? sb.id : null, !!sb && selSyncable && !selMasked && !!st.profile && !st.profile.ghost);
   // 상세 화면에서 리뷰를 쓰거나 지우고 돌아오면 카드 상태를 다시 불러온다
   const prevPage = useRef(st.page);
   useEffect(() => {
-    if (prevPage.current && !st.page && sb) selReview.reload();
+    if (prevPage.current && !st.page && sb && selSyncable) selReview.reload();
     prevPage.current = st.page;
   }, [st.page]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -701,11 +703,22 @@ export default function UniverseScreen() {
                   <Btn label={tr('Log tasting', '시음 기록하기')} onPress={() => {
                     registerTasting({ id: sb.id, n: sb.ko, iso: sb.country, cl: sb.cl, cat: sb.cat, abv: sb.abv, fpos: sb.fpos });
                   }} />
-                ) : <SelReviewButton review={selReview} onIntent={(intent) => set({ detailId: sb.id, page: 'detail', backTo: null, reviewIntent: intent })} onSignIn={() => set(openAuthPatch)} />}
+                ) : selSyncable ? (
+                  <SelReviewButton review={selReview} onIntent={(intent) => set({ detailId: sb.id, page: 'detail', backTo: null, reviewIntent: intent })} onSignIn={() => set(openAuthPatch)} />
+                ) : null}
               </>
             )}
           </View>
-          {!selMasked && <SelReviewStatus review={selReview} />}
+          {!selMasked && (selSyncable ? (
+            <SelReviewStatus review={selReview} />
+          ) : (
+            <T style={{ fontSize: 11.5, lineHeight: 16.5, color: C.muted, marginTop: 8 }}>
+              {tr(
+                'Saved on this device only. Account sync and reviews aren’t available for this bottle.',
+                '이 바틀은 이 기기에만 저장돼요. 계정 동기화와 리뷰는 지원하지 않아요.',
+              )}
+            </T>
+          ))}
 
           {/* ??? 라벨 힌트 카드 */}
           {st.hintOn && (

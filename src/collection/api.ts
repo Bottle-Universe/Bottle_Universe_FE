@@ -74,8 +74,11 @@ const MAX_PAGES = 40; // 2,000개까지 — 무한 루프 방지
 const CONCURRENCY = 4;
 const BATCH_MAX = 100; // 일괄 업로드 한 번에 최대(서버 TastedBatchIn maxItems)
 
-// 직접 추가한 바틀(user:…)은 서버 상품이 아니다
-export const isSyncableId = (id: string): boolean => !!id && !id.startsWith('user:');
+// 직접 추가(user:…)·웹 보완 미영속(user:web_…) 바틀은 서버 상품이 아니다
+export const isSyncableId = (id: string | null | undefined): boolean => {
+  const s = typeof id === 'string' ? id.trim() : '';
+  return !!s && !s.startsWith('user:');
+};
 export const canSync = (): boolean => !!getSession();
 
 interface Resp { status: number; code: string | null; data: unknown }
@@ -177,13 +180,15 @@ function toPush(r: Resp): PushResult {
 // ── 관심 · 상품 상태 · 목록 · 요약 ─────────────────────────────────────────
 
 export async function setFavorite(id: string, on: boolean): Promise<CollectionState> {
+  if (!isSyncableId(id)) throw new CollectionError('product_unavailable', 404, 'product_not_found');
   const r = await call(on ? 'PUT' : 'DELETE', `${productPath(id)}/favorite`);
   if (ok(r)) return toState(r.data, id);
   fail(r);
 }
 
-// 상세 화면용 내 상태. 서버 상품이 아니면 null.
+// 상세 화면용 내 상태. 서버 상품이 아니거나 로컬 전용(user:*)이면 요청 없이 null.
 export async function getState(id: string): Promise<CollectionState | null> {
+  if (!isSyncableId(id)) return null;
   const r = await call('GET', productPath(id));
   if (ok(r)) return toState(r.data, id);
   if (r.status === 404 && r.code === 'product_not_found') return null;
@@ -267,7 +272,7 @@ export function planSync(
   const seen = new Set<string>();
   const pull = server.filter((s) => !localIds.has(s.product.id) && !removed.has(s.product.id) && !seen.has(s.product.id) && !!seen.add(s.product.id));
   const push = local.filter((r) => isSyncableId(r.id) && !serverIds.has(r.id) && !localOnly.has(r.id));
-  const remove = [...removed].filter((id) => !localIds.has(id));
+  const remove = [...removed].filter((id) => isSyncableId(id) && !localIds.has(id));
   return { pull, push, remove };
 }
 

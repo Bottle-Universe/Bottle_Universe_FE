@@ -256,3 +256,17 @@ test('PUBLIC_REVIEWS_ENABLED=true 모듈에서는 listForProduct 가 GET /v1/pro
   assert.equal(pub.items[0].author, 'OtherUser');
   assert.equal(pub.nextCursor, 'next-pub');
 });
+
+test('로컬 전용(user:web_*, user:*) 바틀은 getMine·save·remove·retryAnalysis·listForProduct 모두 네트워크 요청 0건으로 차단한다', async () => {
+  const calls = mockFetch(async () => reply(200, rawReview()));
+  for (const localId of ['user:web_9f86d081884c7d659a2feaa0c55ad015', 'user:manual-bottle']) {
+    await assert.rejects(reviewApi.getMine(localId), (e) => e instanceof ReviewError && e.code === 'product_unavailable');
+    await assert.rejects(reviewApi.save(localId, { type: 'short', scores: { ...emptyScores(), sweet: 5 } }, false), (e) => e instanceof ReviewError && e.code === 'product_unavailable');
+    await assert.rejects(reviewApi.save(localId, { type: 'long', body: 'rich honey and light smoke' }, true), (e) => e instanceof ReviewError && e.code === 'product_unavailable');
+    await assert.rejects(reviewApi.remove(localId), (e) => e instanceof ReviewError && e.code === 'product_unavailable');
+    await assert.rejects(reviewApi.retryAnalysis(localId), (e) => e instanceof ReviewError && e.code === 'product_unavailable');
+    await assert.rejects(reviewApiPubOn.listForProduct(localId), (e) => e.code === 'product_unavailable');
+    assert.deepEqual(await reviewApiPubOff.listForProduct(localId), { items: [], nextCursor: null });
+  }
+  assert.equal(calls.length, 0, 'user:* id 는 어떤 리뷰 API 요청 URL 에도 들어가면 안 됨');
+});
