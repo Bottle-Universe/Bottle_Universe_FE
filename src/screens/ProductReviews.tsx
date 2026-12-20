@@ -5,6 +5,7 @@ import { View } from 'react-native';
 import { C, ink } from '../theme/tokens';
 import { Btn, FormNotice, T, Tag } from '../components/ui';
 import { Review, ReviewError, reviewApi, reviewErrorMessage } from '../reviews/api';
+import { PUBLIC_REVIEWS_ENABLED } from '../auth/features';
 import { AXIS_INFO, FLAVOR_AXES } from '../reviews/axes';
 import { locale, tr } from '../i18n';
 
@@ -45,6 +46,11 @@ export function ReviewCard({ r, mine, title }: { r: Review; mine?: boolean; titl
 }
 
 export default function ProductReviews({ productId, myReviewId, refreshKey }: { productId: string; myReviewId: string | null; refreshKey: string }) {
+  if (!PUBLIC_REVIEWS_ENABLED) return null;
+  return <ProductReviewsInner productId={productId} myReviewId={myReviewId} refreshKey={refreshKey} />;
+}
+
+function ProductReviewsInner({ productId, myReviewId, refreshKey }: { productId: string; myReviewId: string | null; refreshKey: string }) {
   const [items, setItems] = useState<Review[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);

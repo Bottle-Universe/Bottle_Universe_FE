@@ -24,6 +24,7 @@ import { AXIS_INFO, FLAVOR_AXES, ratedCount } from '../reviews/axes';
 import { useCollectionState } from '../collection/useCollectionState';
 import { collectionErrorMessage, isSyncableId } from '../collection/api';
 import { AiConsentModal } from '../components/AiConsentModal';
+import { PRODUCT_DESCRIPTION_ENABLED, PUBLIC_REVIEWS_ENABLED } from '../auth/features';
 import { setAiConsent, useAiConsent } from '../legal/aiConsent';
 
 // 섹션 오버라인 — 10px · letter-spacing .11em · uppercase · 55% 잉크 (상세 화면 로컬 규격)
@@ -187,7 +188,7 @@ export default function DetailScreen() {
         <ProductInfo
           remote={prod}
           hasOrigin={!!d.country && (!!d.region || !prod.data?.origin.region)}
-          hasAbout={!!hero || d.src === 'dataset' && !!d.desc && (getLang() === 'ko' || !/[가-힣]/.test(d.desc))}
+          hasAbout={!PRODUCT_DESCRIPTION_ENABLED || !!hero || (d.src === 'dataset' && !!d.desc && (getLang() === 'ko' || !/[가-힣]/.test(d.desc)))}
         />
 
         {/* 원산지 (데이터셋 바틀 — CSV 원산지_국가·지역, 영어 표준 표기) */}
@@ -212,15 +213,14 @@ export default function DetailScreen() {
           <T style={{ fontSize: 16, lineHeight: 24, marginTop: 16, color: ink(82) }}>{hero.body}</T>
         )}
 
-        {/* 소개 · 출처 (데이터셋 바틀 — CSV 설명/출처) · 미시음은 마스킹.
-            영어 표준 — 한국어 설명(데이터셋 일부 소스)은 표시하지 않음 */}
-        {d.src === 'dataset' && !masked && !!d.desc && (getLang() === 'ko' || !/[가-힣]/.test(d.desc)) && (
+        {/* 소개 · 출처 (데이터셋 바틀 — CSV 설명/출처) · PRODUCT_DESCRIPTION_ENABLED 가 켜진 빌드에서만 표시 */}
+        {PRODUCT_DESCRIPTION_ENABLED && d.src === 'dataset' && !masked && !!d.desc && (getLang() === 'ko' || !/[가-힣]/.test(d.desc)) && (
           <>
             <SectionLabel top={22}>{tr('About', '소개')}</SectionLabel>
             <T style={{ fontSize: 16, lineHeight: 24, marginTop: 8, color: ink(82) }}>{d.desc}</T>
           </>
         )}
-        {d.src === 'dataset' && !masked && !!d.source && (
+        {PRODUCT_DESCRIPTION_ENABLED && d.src === 'dataset' && !masked && !!d.source && (
           <T style={{ fontSize: 10, letterSpacing: 10 * 0.04, color: ink(45), marginTop: 14 }}>{tr('Source · ', '출처 · ') + d.source}</T>
         )}
 
@@ -318,8 +318,8 @@ export default function DetailScreen() {
           </View>
         )}
 
-        {/* 다른 사용자 리뷰 — 서버 상품만(아니면 섹션 숨김). 미시음 바틀은 이름이 가려져 있으므로 숨김 */}
-        {!masked && (
+        {/* 다른 사용자 리뷰 — PUBLIC_REVIEWS_ENABLED 가 켜진 빌드에서만 표시(1.0 에서는 가이드라인 1.2 대응으로 비노출) */}
+        {PUBLIC_REVIEWS_ENABLED && !masked && (
           <ProductReviews
             productId={d.id}
             myReviewId={my.review?.id ?? null}

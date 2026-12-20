@@ -10,6 +10,7 @@
 //   POST   /v1/products/{product_id}/reviews/me/analysis/retry  → 202 Review | 409 analysis_not_retryable
 //   오류 본문: { error: { code, message } }. 인증·토큰 갱신·user_unavailable 은 auth.authorizedFetch 가 처리.
 import { AUTH_API_URL } from '../auth/config';
+import { PUBLIC_REVIEWS_ENABLED } from '../auth/features';
 import { tr } from '../i18n';
 import { AuthError, authorizedFetch, getSession } from '../auth';
 import { getAiConsentScope, hasAiConsent, hasAiConsentForSession } from '../legal/aiConsent';
@@ -240,8 +241,11 @@ export const reviewApi = {
     fail(r);
   },
 
-  // 상품의 리뷰 목록(모든 사용자) — 로그인 없이도 된다. GET /v1/products/{id}/reviews?limit&cursor
+  // 상품의 리뷰 목록(모든 사용자) — PUBLIC_REVIEWS_ENABLED 가 꺼져 있으면 API 요청을 보내지 않는다.
   async listForProduct(productId: string, cursor: string | null = null, limit = 10): Promise<ReviewPage> {
+    if (!PUBLIC_REVIEWS_ENABLED) {
+      return { items: [], nextCursor: null };
+    }
     const r = await sendOptional(`${reviewsPath(productId)}?limit=${limit}` + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''));
     if (ok(r)) return toPage(r.data, productId);
     fail(r);

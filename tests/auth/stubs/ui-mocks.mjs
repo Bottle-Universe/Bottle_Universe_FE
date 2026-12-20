@@ -1,0 +1,34 @@
+// 테스트용 UI 부가 모듈 스텁 (react-native-svg, expo-blur, expo-linear-gradient, slider, safe-area-context, UniverseView, dogam)
+import React from 'react';
+
+const box = ({ children }) => React.createElement('div', null, children);
+export default box;
+export const Svg = box;
+export const Polygon = () => null;
+export const Path = () => null;
+export const Circle = () => null;
+export const Ellipse = () => null;
+export const Line = () => null;
+export const Polyline = () => null;
+export const ClipPath = () => null;
+export const Mask = () => null;
+export const G = box;
+export const Rect = () => null;
+export const Defs = () => null;
+export const RadialGradient = () => null;
+export const Stop = () => null;
+export const Text = ({ children }) => React.createElement('span', null, children);
+export const TSpan = ({ children }) => React.createElement('span', null, children);
+export const BlurView = box;
+export const LinearGradient = box;
+export const Cosmos = () => null;
+export const useSafeAreaInsets = () => ({ top: 0, right: 0, bottom: 0, left: 0 });
+export const SafeAreaProvider = box;
+export const initialWindowMetrics = { insets: { top: 0, right: 0, bottom: 0, left: 0 }, frame: { x: 0, y: 0, width: 390, height: 844 } };
+export const dogamIndex = { meta: { total: 0, generatedFrom: 'test', countries: 0 }, countries: {} };
+export const hasCountry = () => false;
+export const countryTotal = () => 0;
+export const countryName = (iso) => ({ '392': 'Japan', '826': 'United Kingdom', '840': 'United States' }[iso] || iso || '');
+export const regionName = (r) => r || '';
+export const regionEn = (r) => r || '';
+export const loadCountry = async () => [];

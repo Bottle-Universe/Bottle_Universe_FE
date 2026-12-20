@@ -6,6 +6,8 @@ import { mockFetch, reply, loginBody } from '../auth/helpers.mjs';
 
 const S = await import('../../src/auth/session.ts');
 const { reviewApi, ReviewError, reviewErrorMessage, LONG_MIN, LONG_MAX } = await import('../../src/reviews/api.ts');
+const { reviewApi: reviewApiPubOff } = await import('../../src/reviews/api.ts?flags=pub0');
+const { reviewApi: reviewApiPubOn } = await import('../../src/reviews/api.ts?flags=pub1');
 const { FLAVOR_AXES, emptyScores } = await import('../../src/reviews/axes.ts');
 const { setAiConsent, setAiConsentScope, __resetAiConsentForTest } = await import('../../src/legal/aiConsent.ts');
 
@@ -208,4 +210,49 @@ test('[2차 5번] 글 리뷰 401→refresh 도중 동의가 철회되면 갱신 
     (e) => e instanceof ReviewError && e.code === 'ai_consent_required',
   );
   assert.equal(calls.filter((c) => c.path === BASE).length, 1, 'refresh 후 재전송이 차단되어야 함');
+});
+
+// ── 1.0 App Store 가이드라인 1.2 대응: 타인 공개 리뷰 비노출 및 API 차단 (플래그 모듈 대체로 true/false 독립 검증) ──
+
+test('PUBLIC_REVIEWS_ENABLED=false 모듈에서는 listForProduct 가 네트워크 요청 없이 빈 목록을 반환하고 listMine 은 정상 동작한다', async () => {
+  const calls = mockFetch(async () => reply(200, { items: [rawReview({ author: { nickname: 'OtherUser' }, body: 'other text' })], next_cursor: 'c2' }));
+
+  // 로그인 상태
+  const pageSignedIn = await reviewApiPubOff.listForProduct(PID, null, 5);
+  assert.deepEqual(pageSignedIn, { items: [], nextCursor: null });
+
+  // 비로그인 상태
+  await S.clearSession();
+  const pageAnon = await reviewApiPubOff.listForProduct(PID, 'c1', 5);
+  assert.deepEqual(pageAnon, { items: [], nextCursor: null });
+
+  assert.equal(calls.length, 0, 'PUBLIC_REVIEWS_ENABLED=false 일 때 GET /v1/products/{id}/reviews 요청 금지');
+
+  // 플래그 비활성 상태에서도 내 리뷰 목록(GET /v1/users/me/reviews)은 그대로 동작
+  await S.setSession(loginBody());
+  const mineCalls = mockFetch(async () => reply(200, {
+    items: [rawReview({ id: 'my-1', type: 'long', body: 'my own tasting note', product: { id: PID, name: 'Test Malt', category: '위스키', is_active: true } })],
+    next_cursor: 'next-mine',
+  }));
+  const mine = await reviewApiPubOff.listMine(null, 20);
+  assert.equal(mineCalls.length, 1);
+  assert.equal(mineCalls[0].method, 'GET');
+  assert.equal(mineCalls[0].path, '/v1/users/me/reviews');
+  assert.equal(mine.items.length, 1);
+  assert.equal(mine.items[0].body, 'my own tasting note');
+  assert.equal(mine.nextCursor, 'next-mine');
+});
+
+test('PUBLIC_REVIEWS_ENABLED=true 모듈에서는 listForProduct 가 GET /v1/products/{id}/reviews 를 정상 조회한다', async () => {
+  const pubCalls = mockFetch(async () => reply(200, {
+    items: [rawReview({ id: 'pub-1', author: { nickname: 'OtherUser' } })],
+    next_cursor: 'next-pub',
+  }));
+  const pub = await reviewApiPubOn.listForProduct(PID, 'cur-1', 5);
+  assert.equal(pubCalls.length, 1);
+  assert.equal(pubCalls[0].method, 'GET');
+  assert.equal(pubCalls[0].path, BASE);
+  assert.equal(pub.items.length, 1);
+  assert.equal(pub.items[0].author, 'OtherUser');
+  assert.equal(pub.nextCursor, 'next-pub');
 });

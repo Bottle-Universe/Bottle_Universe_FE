@@ -7,3 +7,6 @@ export function atlasIndex() {
   return { source: 'local', total: 0, countryCount: 0, countries: {} };
 }
 export function atlasTotal() { return 0; }
+export function cachedCountryList() { return null; }
+export async function loadCountryList() { return { source: 'local', rows: [], cursor: null, total: 0 }; }
+export async function previewCountryList() { return { source: 'local', rows: [], cursor: null, total: 0 }; }

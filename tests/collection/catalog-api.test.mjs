@@ -7,6 +7,8 @@ import { mockFetch, reply, loginBody } from '../auth/helpers.mjs';
 const S = await import('../../src/auth/session.ts');
 const K = await import('../../src/catalog/api.ts');
 const { reviewApi, ReviewError } = await import('../../src/reviews/api.ts');
+const { reviewApi: reviewApiPubOff } = await import('../../src/reviews/api.ts?flags=pub0');
+const { reviewApi: reviewApiPubOn, ReviewError: ReviewErrorPubOn } = await import('../../src/reviews/api.ts?flags=pub1');
 
 const err = (code) => ({ error: { code, message: 'x' } });
 const PID = 'whisky_wd_0695';
@@ -119,16 +121,24 @@ const rawReview = (over = {}) => ({
   created_at: '2026-11-20T00:00:00Z', updated_at: '2026-11-21T00:00:00Z', ...over,
 });
 
-test('listForProduct: 비로그인도 된다(토큰 없이), 작성자·작성일 포함', async () => {
+test('listForProduct: 플래그 false 에서는 요청 없이 빈 목록, 플래그 true 에서는 비로그인·작성자·작성일 포함', async () => {
   await S.clearSession();
+  const blockedCalls = mockFetch(async () => reply(200, { items: [rawReview()], next_cursor: 'n2' }));
+  const blocked = await reviewApiPubOff.listForProduct(PID, null, 5);
+  assert.deepEqual(blocked, { items: [], nextCursor: null });
+  assert.equal(blockedCalls.length, 0);
+
   const calls = mockFetch(async () => reply(200, { items: [rawReview()], next_cursor: 'n2' }));
-  const p = await reviewApi.listForProduct(PID, null, 5);
+  const p = await reviewApiPubOn.listForProduct(PID, null, 5);
   assert.equal(calls[0].headers.Authorization, undefined);
   assert.equal(calls[0].path, `/v1/products/${PID}/reviews`);
   assert.equal(new URL(calls[0].url).searchParams.get('limit'), '5');
   assert.deepEqual([p.items[0].author, p.items[0].createdAt, p.items[0].scores.sweet, p.nextCursor], ['Taster', Date.parse('2026-11-20T00:00:00Z'), 7, 'n2']);
   mockFetch(async () => reply(404, err('product_not_found')));
-  await assert.rejects(reviewApi.listForProduct('user:x'), (e) => e instanceof ReviewError && e.code === 'product_unavailable');
+  await assert.rejects(
+    reviewApiPubOn.listForProduct('user:x', null, 10),
+    (e) => e instanceof ReviewErrorPubOn && e.code === 'product_unavailable',
+  );
 });
 
 test('listMine: GET /v1/users/me/reviews, 상품 정보 포함, 비로그인은 login_required', async () => {
