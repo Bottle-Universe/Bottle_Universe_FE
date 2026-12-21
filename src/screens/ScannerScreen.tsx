@@ -2,18 +2,21 @@ import { useAtlasInsets } from '../theme/useAtlasInsets';
 // 라벨 스캐너 — 실시간 카메라(expo-camera) / 업로드 사진 / 모의 바틀 폴백 + 스캔 진행 UI
 // 레퍼런스: dc.html data-screen-label="스캐너" (192–264행) + renderVals() 스캐너 값들
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, Image, Platform, Pressable, StyleSheet, View, ViewStyle } from 'react-native';
+import { ActivityIndicator, Animated, Easing, Platform, Pressable, StyleSheet, View, ViewStyle } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import type { AvailableLenses, LensInfo } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
 import { C, ink, paper, radius, shadow } from '../theme/tokens';
-import { Overline, T } from '../components/ui';
+import { Btn, Overline, T } from '../components/ui';
+import { PhotoCropper } from '../components/PhotoCropper';
 import { CheckIcon } from '../components/Icons';
 import { useBU } from '../state/store';
+import { NO_PHOTO } from '../state/authNav';
 import { accountId } from '../data/db';
 import { cleanupTempFileUri, deleteAppCacheFileUri, getSessionEpoch, isAppCacheFileUri, trackTempFileUri } from '../auth';
-import { prepareScanImage, ScanImagePrepareError } from '../scan/prepareImage';
+import { preparePhotoCopy, prepareScanImage, ScanImagePrepareError } from '../scan/prepareImage';
+import { cropToPixels, FULL_CROP, isFullCrop } from '../scan/crop';
 import { AiConsentModal } from '../components/AiConsentModal';
 import { getAiConsent, setAiConsent, useAiConsent } from '../legal/aiConsent';
 import { tr } from '../i18n';
@@ -154,13 +157,12 @@ const LENS_META: Array<{ type: string; label: () => string }> = [
 
 export default function ScannerScreen() {
   const insets = useAtlasInsets();
-  const { st, set, startScan } = useBU();
+  const { st, set, startScan, discardScanPhoto } = useBU();
   const camRef = useRef<CameraView>(null);
   const [, requestPermission] = useCameraPermissions();
   const camBusy = useRef(false); // startCam 중복 실행 가드
   const opSeqRef = useRef(0); // 촬영·사진 선택·리사이즈 작업 시퀀스
   const activeOpRef = useRef<number | null>(null); // 현재 활성 작업 ID (중복 촬영 방지)
-  const photoB64 = useRef<string | null>(null); // 리사이즈된 업로드 사진 JPEG base64 (인식 전송용)
   const mountedRef = useRef(true);
   const profileRef = useRef(st.profile);
   profileRef.current = st.profile;
@@ -179,6 +181,7 @@ export default function ScannerScreen() {
   const [pendingConsent, setPendingConsent] = useState<null | 'shutter' | 'photo'>(null);
   const [declinedBanner, setDeclinedBanner] = useState(false);
   const [preparing, setPreparing] = useState(false);
+  const [loadingPhoto, setLoadingPhoto] = useState(false); // 앨범을 연 순간부터 자르기 화면이 뜰 때까지
   const [prepError, setPrepError] = useState<string | null>(null);
 
   useEffect(() => () => {
@@ -193,6 +196,7 @@ export default function ScannerScreen() {
       scanVisitGenRef.current += 1;
       activeOpRef.current = null;
       setPreparing(false);
+      setLoadingPhoto(false);
       setPendingConsent(null);
     }
   }, [st.tab]);
@@ -229,7 +233,7 @@ export default function ScannerScreen() {
     camBusy.current = true;
     try {
       const res = await requestPermission();
-      if (res.granted) set({ camOn: true, camErr: null, photo: null });
+      if (res.granted) set({ camOn: true, camErr: null });
       else set({ camOn: false, camErr: 'denied' });
     } catch {
       set({ camOn: false, camErr: 'nocam' });
@@ -243,25 +247,12 @@ export default function ScannerScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 탈퇴·로그아웃·계정 전환 등으로 st.photo 가 비워지거나 소유자·세션이 달라지면 메모리 base64 를 즉시 폐기
-  useEffect(() => {
-    if (!st.photo) {
-      photoB64.current = null;
-      return;
-    }
-    const curAcct = accountId(st.profile);
-    const curEpoch = getSessionEpoch();
-    if (!st.photoOwner || st.photoOwner.accountId !== curAcct || st.photoOwner.epoch !== curEpoch) {
-      photoB64.current = null;
-    }
-  }, [st.photo, st.photoOwner, st.profile]);
-
   // 계정이 바뀌면 이전 계정의 사진 준비 오류 배너를 비운다
   useEffect(() => {
     setPrepError(null);
   }, [st.profile]);
 
-  // 사진 선택 — SDK 58: mediaTypes 배열형. 전송 규격(긴 변 최대 1568px, JPEG 0.8)으로 리사이즈한 뒤 보관한다.
+  // 사진 선택 — SDK 58: mediaTypes 배열형. 자르기 화면용 복사본을 만들어 보관하고, 전송은 영역을 정한 뒤 한다.
   // 폐기되는 결과물은 계정 목록에 등록하지 않고 즉시 캐시에서 지우며, 성공 시 불필요한 원본 캐시·교체 출력도 정리한다.
   // 리사이즈에 실패하면 원본을 조용히 보내지 않고 다시 시도 안내를 표시한다.
   const runPickPhoto = async () => {
@@ -269,6 +260,8 @@ export default function ScannerScreen() {
     const opId = ++opSeqRef.current;
     activeOpRef.current = opId;
     setPrepError(null);
+    // iCloud 사진은 앨범이 닫힌 뒤에도 내려받는 시간이 걸린다 — 앨범을 열 때부터 표시하고 취소할 수 있게 한다.
+    setLoadingPhoto(true);
     const acct = accountId(profileRef.current);
     const startEpoch = getSessionEpoch();
     const startVisitGen = scanVisitGenRef.current;
@@ -289,9 +282,8 @@ export default function ScannerScreen() {
         return;
       }
 
-      setPreparing(true);
       try {
-        const prepared = await prepareScanImage(a.uri, { width: a.width, height: a.height });
+        const prepared = await preparePhotoCopy(a.uri, { width: a.width, height: a.height });
         const preparedIsCache = await isAppCacheFileUri(prepared.uri);
         // 모든 await 뒤 캐시 판정 결과와 무관하게 유효성을 먼저 확인한다. 무효면 기존 상태·파일을 보존하고 새 파일만 버린다.
         if (isStale()) {
@@ -300,8 +292,10 @@ export default function ScannerScreen() {
           return;
         }
         const prevPhoto = photoRef.current;
-        photoB64.current = prepared.base64;
-        set({ photo: prepared.uri, photoOwner: { accountId: acct, epoch: startEpoch } });
+        set({
+          photo: prepared.uri, photoOwner: { accountId: acct, epoch: startEpoch },
+          photoSize: { width: prepared.width, height: prepared.height }, photoCrop: null,
+        });
         if (preparedIsCache) void trackTempFileUri(acct, prepared.uri);
         // 상태 교체 뒤 더 이상 참조하지 않는 원본 캐시와 이전 출력만 정리한다(삭제 성공 시에만 추적 해제).
         if (a.uri !== prepared.uri && a.uri !== captureRef.current) {
@@ -319,8 +313,7 @@ export default function ScannerScreen() {
           void trackTempFileUri(acct, err.orphanUri);
         }
         const prevPhoto = photoRef.current;
-        photoB64.current = null;
-        set({ photo: null, photoOwner: null });
+        set(NO_PHOTO);
         setPrepError(tr('Could not prepare the photo for scanning. Please try again.', '스캔할 사진을 준비하지 못했어요. 다시 시도해 주세요.'));
         if (a.uri !== captureRef.current) {
           void cleanupTempFileUri(acct, a.uri, { trackOnFailure: true });
@@ -336,9 +329,15 @@ export default function ScannerScreen() {
     } finally {
       if (activeOpRef.current === opId) {
         activeOpRef.current = null;
-        if (mountedRef.current) setPreparing(false);
+        if (mountedRef.current) setLoadingPhoto(false);
       }
     }
+  };
+
+  // 사진 불러오기 취소 — 작업 번호를 비우면 늦게 도착한 사진은 위의 무효 검사에서 파일째 버려진다.
+  const cancelPick = () => {
+    activeOpRef.current = null;
+    setLoadingPhoto(false);
   };
 
   const pickPhoto = () => {
@@ -350,7 +349,7 @@ export default function ScannerScreen() {
     void runPickPhoto();
   };
 
-  // 셔터 — 촬영(또는 선택한 사진)을 긴 변 최대 1568px JPEG 0.8 로 준비한 뒤 스캔 시작.
+  // 셔터 — 촬영한 사진(또는 고른 사진의 선택 영역)을 긴 변 최대 1568px JPEG 0.8 로 준비한 뒤 스캔 시작.
   // 리사이즈 실패 시 원본을 조용히 전송하지 않고 다시 시도 안내를 띄운다.
   const runShutter = async () => {
     if (activeTabRef.current !== 'scan' || st.scanning || activeOpRef.current !== null) return;
@@ -429,48 +428,42 @@ export default function ScannerScreen() {
         const owner = photoOwnerRef.current;
         if (!owner || owner.accountId !== acct || owner.epoch !== startEpoch) {
           const stalePhoto = st.photo;
-          photoB64.current = null;
-          set({ photo: null, photoOwner: null });
+          set(NO_PHOTO);
           if (owner?.accountId) void cleanupTempFileUri(owner.accountId, stalePhoto);
           return;
         }
-        if (photoB64.current) {
-          cap = st.photo;
-          b64 = photoB64.current;
-          shouldStart = true;
-        } else {
-          // 같은 세션에서 탭을 오갔다 돌아와 메모리 base64 가 비었으면 다시 준비한다.
-          const oldPhoto = st.photo;
-          setPreparing(true);
-          try {
-            const prepared = await prepareScanImage(oldPhoto);
-            const preparedIsCache = await isAppCacheFileUri(prepared.uri);
-            // 모든 await 뒤 캐시 판정 결과와 무관하게 유효성을 먼저 확인한다. 무효면 기존 photo·파일을 보존하고 새 파일만 버린다.
-            if (isStale()) {
-              if (prepared.uri !== oldPhoto) void deleteAppCacheFileUri(prepared.uri);
-              return;
-            }
-            const prevCapture = captureRef.current;
-            photoB64.current = prepared.base64;
-            set({ photo: prepared.uri, photoOwner: { accountId: acct, epoch: startEpoch } });
-            if (preparedIsCache) void trackTempFileUri(acct, prepared.uri);
-            cap = prepared.uri;
-            b64 = prepared.base64;
-            shouldStart = true;
-            cleanupAfterStart = () => {
-              if (oldPhoto !== prepared.uri) void cleanupTempFileUri(acct, oldPhoto);
-              if (prevCapture && prevCapture !== prepared.uri && prevCapture !== oldPhoto) {
-                void cleanupTempFileUri(acct, prevCapture);
-              }
-            };
-          } catch (err) {
-            if (isInvalidContext()) return;
-            if (err instanceof ScanImagePrepareError && err.orphanUri) {
-              void trackTempFileUri(acct, err.orphanUri);
-            }
-            setPrepError(tr('Could not prepare the photo for scanning. Please try again.', '스캔할 사진을 준비하지 못했어요. 다시 시도해 주세요.'));
+        const source = st.photo;
+        const box = st.photoCrop;
+        setPreparing(true);
+        try {
+          const prepared = await prepareScanImage(source, {
+            ...st.photoSize,
+            crop: st.photoSize && box && !isFullCrop(box) ? cropToPixels(box, st.photoSize) : null,
+          });
+          const preparedIsCache = await isAppCacheFileUri(prepared.uri);
+          // 모든 await 뒤 캐시 판정 결과와 무관하게 유효성을 먼저 확인한다. 무효면 고른 사진은 보존하고 새 파일만 버린다.
+          if (isStale()) {
+            if (prepared.uri !== source) void deleteAppCacheFileUri(prepared.uri);
             return;
           }
+          const prevCapture = captureRef.current;
+          if (preparedIsCache) void trackTempFileUri(acct, prepared.uri);
+          cap = prepared.uri;
+          b64 = prepared.base64;
+          shouldStart = true;
+          // 고른 사진(source)은 영역을 다시 맞출 수 있게 남기고, 이전에 보낸 조각만 지운다.
+          cleanupAfterStart = () => {
+            if (prevCapture && prevCapture !== prepared.uri && prevCapture !== source) {
+              void cleanupTempFileUri(acct, prevCapture);
+            }
+          };
+        } catch (err) {
+          if (isInvalidContext()) return;
+          if (err instanceof ScanImagePrepareError && err.orphanUri) {
+            void trackTempFileUri(acct, err.orphanUri);
+          }
+          setPrepError(tr('Could not prepare the photo for scanning. Please try again.', '스캔할 사진을 준비하지 못했어요. 다시 시도해 주세요.'));
+          return;
         }
       } else {
         shouldStart = true;
@@ -496,6 +489,23 @@ export default function ScannerScreen() {
     void runShutter();
   };
 
+  const backToCamera = () => {
+    if (st.scanning || activeOpRef.current !== null) return;
+    setPrepError(null);
+    discardScanPhoto();
+    void startCam();
+  };
+
+  // 결과창에서 고른 동작(다른 사진·같은 영역 재시도)을 스캔 화면이 떠 있을 때 이어서 실행한다.
+  useEffect(() => {
+    if (!st.scanIntent || st.tab !== 'scan') return;
+    const intent = st.scanIntent;
+    set({ scanIntent: null });
+    if (intent === 'pick') pickPhoto();
+    else onShutter();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [st.scanIntent, st.tab]);
+
   const handleConsentAgree = async () => {
     const action = pendingConsent;
     setPendingConsent(null);
@@ -513,24 +523,44 @@ export default function ScannerScreen() {
     setDeclinedBanner(true);
   };
 
-  // 표시 우선순위: 사진이 있으면 카메라 대신 사진 (RN 단순화 — 레퍼런스 photo 표시 조건의 photo-우선 해석)
-  const showCam = st.camOn && !st.photo;
+  // 사진을 고르면 카메라 대신 자르기 화면을 보여 준다
+  const photoMode = st.photo != null && st.photoSize != null;
+  const showCam = st.camOn && !photoMode;
+  const wholePhoto = isFullCrop(st.photoCrop);
+  const busy = st.scanning || preparing || loadingPhoto;
   const captionText = showCam
     ? tr('Line the label up inside the frame', '라벨을 프레임 안에 맞춰 주세요')
-    : st.photo
-      ? tr('Scanning this photo', '이 사진을 스캔합니다')
-      : st.camErr === 'denied'
-        ? tr('Camera access is denied — allow camera permission in Settings', '카메라 접근이 거부되었어요 — 설정에서 카메라 권한을 허용해 주세요')
-        : st.camErr === 'nocam'
-          ? tr('No camera device found', '카메라를 찾을 수 없어요')
-          : st.camErr === 'busy'
-            ? tr('Another app is using the camera', '다른 앱이 카메라를 사용 중이에요')
-            : st.camErr === 'unsupported'
-              ? tr('This device does not support the camera', '이 기기는 카메라를 지원하지 않아요')
-              : tr('Connecting to camera…', '카메라 연결 중…');
+    : st.camErr === 'denied'
+      ? tr('Camera access is denied — allow camera permission in Settings', '카메라 접근이 거부되었어요 — 설정에서 카메라 권한을 허용해 주세요')
+      : st.camErr === 'nocam'
+        ? tr('No camera device found', '카메라를 찾을 수 없어요')
+        : st.camErr === 'busy'
+          ? tr('Another app is using the camera', '다른 앱이 카메라를 사용 중이에요')
+          : st.camErr === 'unsupported'
+            ? tr('This device does not support the camera', '이 기기는 카메라를 지원하지 않아요')
+            : tr('Connecting to camera…', '카메라 연결 중…');
   const showCamActions = !st.camOn && !!st.camErr;
   const showRetry = !!st.camErr && st.camErr !== 'unsupported';
-  const pickPhotoLabel = st.photo ? tr('Choose another photo', '다른 사진 고르기') : tr('Scan from photo', '사진으로 스캔');
+  // 준비 오류·AI 동의 거부 안내 — 카메라 화면에서는 뷰파인더 위, 자르기 화면에서는 버튼 위에 둔다(상자를 가리지 않게)
+  const notices = (
+    <>
+      {prepError && (
+        <View style={{ alignItems: 'center', gap: 6, paddingHorizontal: 14, paddingVertical: 8, marginHorizontal: 14, borderRadius: 14, backgroundColor: 'rgba(6,7,11,0.82)', borderWidth: 1, borderColor: 'rgba(248,247,255,0.18)' }}>
+          <T style={{ fontSize: 12, color: '#f6f4f0', textAlign: 'center', lineHeight: 17 }}>
+            {prepError}
+          </T>
+        </View>
+      )}
+      {(declinedBanner || aiConsent === 'denied') && (
+        <View style={{ alignItems: 'center', gap: 6, paddingHorizontal: 14, paddingVertical: 8, marginHorizontal: 14, borderRadius: 14, backgroundColor: 'rgba(6,7,11,0.78)', borderWidth: 1, borderColor: 'rgba(248,247,255,0.14)' }}>
+          <T style={{ fontSize: 12, color: C.muted, textAlign: 'center', lineHeight: 17 }}>
+            {tr('AI label scan is off. Search for bottles by name instead.', '외부 AI 라벨 스캔을 거부해 사진을 전송하지 않아요. 이름 검색으로 바틀을 찾아보세요.')}
+          </T>
+          <CamBtn label={tr('Search by name', '이름으로 검색하기')} onPress={goNameSearch} />
+        </View>
+      )}
+    </>
+  );
 
   return (
     <View style={{ flex: 1 }}>
@@ -538,10 +568,14 @@ export default function ScannerScreen() {
       <View style={{ paddingTop: insets.headerTop, paddingLeft: 20, paddingRight: 20 + insets.headerRight, paddingBottom: 6 }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' }}>
           <Overline>Bottle Universe</Overline>
-          <T style={{ fontSize: 10, letterSpacing: 10 * 0.06, color: ink(55) }}>{showCam ? 'LIVE' : st.photo ? 'PHOTO' : ''}</T>
+          <T style={{ fontSize: 10, letterSpacing: 10 * 0.06, color: ink(55) }}>{showCam ? 'LIVE' : photoMode ? 'PHOTO' : ''}</T>
         </View>
         <T sb style={{ fontSize: 28, letterSpacing: -0.6, marginTop: 9, marginBottom: 2 }}>{tr('Label Scanner', '라벨 스캐너')}</T>
-        <T style={{ fontSize: 14, color: C.muted }}>{tr('Frame the label, then tap the shutter.', '라벨을 맞추고 촬영 버튼을 누르세요.')}</T>
+        <T style={{ fontSize: 14, color: C.muted }}>
+          {photoMode
+            ? tr('Drag the corners to keep only the label.', '모서리를 끌어 스캔할 라벨만 남겨 주세요.')
+            : tr('Frame the label, then tap the shutter.', '라벨을 맞추고 촬영 버튼을 누르세요.')}
+        </T>
       </View>
 
       {/* 뷰파인더 */}
@@ -556,19 +590,22 @@ export default function ScannerScreen() {
             ref={camRef}
             facing="back"
             selectedLens={selectedLens}
-            active={st.tab === 'scan' && !st.photo && st.camOn}
+            active={st.tab === 'scan' && showCam}
             style={StyleSheet.absoluteFill}
             onCameraReady={handleCameraReady}
             onAvailableLensesChanged={handleLensesChanged}
             onMountError={() => set({ camOn: false, camErr: 'nocam' })}
           />
         )}
-        {!showCam && st.photo != null && (
-          <Image source={{ uri: st.photo }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityLabel={tr('Uploaded label photo', '업로드한 라벨 사진')} />
+        {photoMode && (
+          <PhotoCropper
+            uri={st.photo!} size={st.photoSize!} crop={st.photoCrop ?? FULL_CROP} disabled={busy}
+            onChange={(box) => set({ photoCrop: isFullCrop(box) ? null : box })}
+          />
         )}
-        {!showCam && !st.photo && <MockBottle />}
+        {!showCam && !photoMode && <MockBottle />}
 
-        <FrameGuide />
+        {!photoMode && <FrameGuide />}
 
         {st.scanning && <ScanLine />}
         {st.scanning && (
@@ -599,7 +636,7 @@ export default function ScannerScreen() {
           </Rise>
         )}
 
-        {!st.scanning && (
+        {!st.scanning && !photoMode && !loadingPhoto && (
           <View style={{ position: 'absolute', bottom: 14, left: 0, right: 0, alignItems: 'center', gap: 10 }}>
             {showCam && lensOptions.length > 1 && (
               <View
@@ -642,21 +679,7 @@ export default function ScannerScreen() {
             >
               {captionText}
             </T>
-            {prepError && (
-              <View style={{ alignItems: 'center', gap: 6, paddingHorizontal: 14, paddingVertical: 8, marginHorizontal: 14, borderRadius: 14, backgroundColor: 'rgba(6,7,11,0.82)', borderWidth: 1, borderColor: 'rgba(248,247,255,0.18)' }}>
-                <T style={{ fontSize: 12, color: '#f6f4f0', textAlign: 'center', lineHeight: 17 }}>
-                  {prepError}
-                </T>
-              </View>
-            )}
-            {(declinedBanner || aiConsent === 'denied') && (
-              <View style={{ alignItems: 'center', gap: 6, paddingHorizontal: 14, paddingVertical: 8, marginHorizontal: 14, borderRadius: 14, backgroundColor: 'rgba(6,7,11,0.78)', borderWidth: 1, borderColor: 'rgba(248,247,255,0.14)' }}>
-                <T style={{ fontSize: 12, color: C.muted, textAlign: 'center', lineHeight: 17 }}>
-                  {tr('AI label scan is off. Search for bottles by name instead.', '외부 AI 라벨 스캔을 거부해 사진을 전송하지 않아요. 이름 검색으로 바틀을 찾아보세요.')}
-                </T>
-                <CamBtn label={tr('Search by name', '이름으로 검색하기')} onPress={goNameSearch} />
-              </View>
-            )}
+            {notices}
             {showCamActions && (
               <View style={{ flexDirection: 'row', gap: 8 }}>
                 {showRetry && (
@@ -668,32 +691,57 @@ export default function ScannerScreen() {
                     }}
                   />
                 )}
-                <CamBtn label={pickPhotoLabel} onPress={() => void pickPhoto()} />
+                <CamBtn label={tr('Scan from photo', '사진으로 스캔')} onPress={() => void pickPhoto()} />
               </View>
             )}
           </View>
         )}
+
+        {loadingPhoto && (
+          <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', gap: 14, backgroundColor: paper(72) }]}>
+            <ActivityIndicator color={C.accent} />
+            <T accessibilityLiveRegion="polite" style={{ fontSize: 14 }}>{tr('Loading photo…', '사진 불러오는 중…')}</T>
+            <CamBtn label={tr('Cancel', '취소')} onPress={cancelPick} />
+          </View>
+        )}
       </View>
 
+      {photoMode ? (
+        // 자르기 화면 조작 — 셔터 대신 무엇을 보내는지 적힌 버튼
+        <View style={{ paddingTop: 14, paddingHorizontal: 16, paddingBottom: insets.bottom + 80, gap: 6 }}>
+          {!st.scanning && notices}
+          <Btn
+            block disabled={busy}
+            label={st.scanning ? tr('Recognizing…', '인식 중…') : preparing ? tr('Preparing photo…', '사진 준비 중…')
+              : wholePhoto ? tr('Scan whole photo', '사진 전체 스캔') : tr('Scan this area', '이 부분 스캔')}
+            onPress={onShutter}
+          />
+          <View style={{ flexDirection: 'row' }}>
+            <Btn kind="ghost" disabled={busy} label={tr('Another photo', '다른 사진')} onPress={pickPhoto} style={{ flex: 1 }} />
+            <Btn kind="ghost" disabled={busy} label={tr('Back to camera', '카메라로 돌아가기')} onPress={backToCamera} style={{ flex: 1 }} />
+          </View>
+        </View>
+      ) : (
+      <>
       {/* 셔터 */}
       <View style={{ paddingTop: 16, paddingBottom: insets.bottom + 80, alignItems: 'center', gap: 8 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
-        <Pressable accessibilityRole="button" disabled={st.scanning || preparing} onPress={() => void pickPhoto()} style={{ flex: 1, alignItems: 'center', paddingVertical: 14 }}>
+        <Pressable accessibilityRole="button" disabled={busy} onPress={() => void pickPhoto()} style={{ flex: 1, alignItems: 'center', paddingVertical: 14 }}>
           <T style={{ color: C.accent700 }}>{tr('Photos', '사진첩')}</T>
         </Pressable>
         <Pressable
           accessibilityRole="button" accessibilityLabel={tr("Scan a label", "라벨 스캔")}
           onPress={() => void onShutter()}
-          disabled={st.scanning || preparing}
+          disabled={busy}
           style={({ pressed }) => [
             { width: 64, height: 64, borderRadius: 32, borderWidth: 2.5, borderColor: C.accent, backgroundColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
-            (st.scanning || preparing) && { opacity: 0.45 },
-            pressed && !st.scanning && !preparing && { transform: [{ scale: 0.94 }] },
+            busy && { opacity: 0.45 },
+            pressed && !busy && { transform: [{ scale: 0.94 }] },
           ]}
         >
           <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: C.accent }} />
         </Pressable>
-        <Pressable accessibilityRole="button" disabled={st.scanning || preparing} onPress={goNameSearch} style={{ flex: 1, alignItems: 'center', paddingVertical: 14 }}>
+        <Pressable accessibilityRole="button" disabled={busy} onPress={goNameSearch} style={{ flex: 1, alignItems: 'center', paddingVertical: 14 }}>
           <T style={{ color: C.accent700 }}>{tr('Search', '이름 검색')}</T>
         </Pressable>
         </View>
@@ -701,6 +749,8 @@ export default function ScannerScreen() {
           {st.scanning ? tr('Recognizing…', '인식 중…') : preparing ? tr('Preparing photo…', '사진 준비 중…') : tr('Tap to identify label', '눌러서 라벨 인식')}
         </T>
       </View>
+      </>
+      )}
 
       <AiConsentModal
         visible={pendingConsent !== null}

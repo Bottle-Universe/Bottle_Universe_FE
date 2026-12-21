@@ -37,7 +37,9 @@ function FlavorBars({ flavor, color }: { flavor: { scores: Record<string, number
 
 // 촬영한 병 확인 — 원본 이미지 위에 인식된 병 영역(box)만 남기고 바깥을 어둡게 + 테두리 라벨링.
 // box=[ymin,xmin,ymax,xmax] 0~1000. 이미지 실제 비율을 받아 컨테이너 aspectRatio로 맞춰 좌표를 정확히 정렬.
-function BottleConfirm({ uri, box }: { uri: string; box: [number, number, number, number] | null }) {
+// onAdjust 는 사진첩 사진일 때만 넘긴다 — 결과가 틀렸을 때 바로 보이도록 사진 바로 위에 둔다.
+function BottleConfirm({ uri, box, onAdjust }: { uri: string; box: [number, number, number, number] | null; onAdjust?: () => void }) {
+  const fromPhoto = !!onAdjust;
   const [ar, setAr] = useState(0.72); // 가로/세로 — 기본 세로 병 비율
   useEffect(() => {
     let alive = true;
@@ -49,11 +51,15 @@ function BottleConfirm({ uri, box }: { uri: string; box: [number, number, number
   const bottom = box ? 100 - box[2] / 10 : 0, right = box ? 100 - box[3] / 10 : 0;
   return (
     <View style={{ marginTop: 12 }}>
-      <T style={{ fontSize: 11, letterSpacing: 1.2, textTransform: 'uppercase', color: ink(55), marginBottom: 6 }}>
-        {box ? tr('Captured bottle · detected area', '촬영한 바틀 · 인식 영역') : tr('Captured bottle', '촬영한 바틀')}
-      </T>
-      <View style={{ width: '100%', aspectRatio: ar, borderRadius: 14, overflow: 'hidden', backgroundColor: '#000', maxHeight: 260, alignSelf: 'center' }}>
-        <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityLabel={tr('Captured bottle', '촬영한 바틀')} />
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+        <T style={{ fontSize: 11, letterSpacing: 1.2, textTransform: 'uppercase', color: ink(55) }}>
+          {fromPhoto ? tr('Scanned area', '스캔한 부분') : box ? tr('Captured bottle · detected area', '촬영한 바틀 · 인식 영역') : tr('Captured bottle', '촬영한 바틀')}
+        </T>
+        {onAdjust && <Btn kind="ghost" label={tr('Adjust area', '영역 다시 맞추기')} onPress={onAdjust} textStyle={{ fontSize: 12.5, color: C.accent700 }} />}
+      </View>
+      {/* 세로 사진은 높이를, 가로 사진은 너비를 기준으로 맞춰 보낸 부분이 잘리지 않고 다 보이게 한다 */}
+      <View style={{ ...(ar < 1.3 ? { height: 260 } : { width: '100%' }), aspectRatio: ar, borderRadius: 14, overflow: 'hidden', backgroundColor: '#000', alignSelf: 'center' }}>
+        <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityLabel={fromPhoto ? tr('Scanned area', '스캔한 부분') : tr('Captured bottle', '촬영한 바틀')} />
         {box ? (
           <>
             <View style={{ position: 'absolute', left: 0, right: 0, top: 0, height: `${top}%`, backgroundColor: dim }} />
@@ -65,7 +71,7 @@ function BottleConfirm({ uri, box }: { uri: string; box: [number, number, number
         ) : null}
       </View>
       <T style={{ fontSize: 12, color: C.muted, marginTop: 6, lineHeight: 15 }}>
-        {box ? tr('Confirm the highlighted bottle, then pick a candidate below to register', '표시된 바틀을 확인한 뒤 아래 후보 중 하나를 골라 등록하세요') : tr('Your captured photo', '촬영한 사진')}
+        {box ? tr('Confirm the highlighted bottle, then pick a candidate below to register', '표시된 바틀을 확인한 뒤 아래 후보 중 하나를 골라 등록하세요') : fromPhoto ? tr('From your photo library', '사진첩에서 고른 사진') : tr('Your captured photo', '촬영한 사진')}
       </T>
     </View>
   );
@@ -103,7 +109,7 @@ function CandRow({ c, onPick }: { c: Candidate; onPick: () => void }) {
 }
 
 export default function ScanResult() {
-  const { st, pickCandidate, closeScanResult, scanManualSearch, scanWebSearch, registerManual, set } = useBU();
+  const { st, pickCandidate, closeScanResult, discardScanPhoto, scanManualSearch, scanWebSearch, registerManual, set } = useBU();
   const r = st.scanResult;
   const [q, setQ] = useState('');
   const searchRef = useRef(scanManualSearch);
@@ -123,6 +129,10 @@ export default function ScanResult() {
   // 라벨에서 아무것도 못 읽었으면(전부 빈 값) 읽은 라벨·신뢰도를 보여 주지 않는다
   const exRead = !!ex && !!(readLabel || exCat || exCountry || ex.abv != null);
   const has = r.candidates.length > 0;
+  const fromPhoto = !!st.photo; // 사진첩 사진은 등록하거나 카메라로 돌아갈 때까지 남아 있다
+  // 사진 내용이 아니라 통신·서버 문제로 실패했을 때만 같은 사진을 다시 보내 볼 만하다
+  const canRetry = fromPhoto && !has && r.source === 'vlm' && !!r.error && !['AI_CONSENT_REQUIRED', 'NO_KEY', 'NO_IMAGE', 'SESSION_CHANGED'].includes(r.error);
+  const backToScan = (scanIntent: 'pick' | 'retry' | null) => { closeScanResult(); set({ tab: 'scan', scanIntent }); };
   const single = r.candidates.length === 1 ? r.candidates[0] : null;
   const isoKo = r.iso ? countryName(r.iso) : null;
 
@@ -143,6 +153,8 @@ export default function ScanResult() {
         : !canAutoRecognize()
           ? tr('Auto recognition isn’t set up yet. Search by name to register.', '자동 인식이 아직 설정되지 않았어요. 이름으로 검색해 등록하세요.')
           : tr('There was a problem with the recognition server. Search by name or try scanning again.', '인식 서버에 문제가 있어요. 이름으로 검색하거나 다시 스캔해 보세요.');
+    } else if (r.error && r.source === 'vlm' && r.error !== 'SESSION_CHANGED') {
+      hint = tr('Couldn’t reach the recognition server. Check your connection and try again.', '인식 서버에 연결하지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.');
     } else if (exRead && (readLabel || exCat)) {
       hint = tr(
         `Read as "${readLabel || exCat}"${isoKo ? ` · ${isoKo}` : ''}, but no direct match in the dataset. Try narrowing by name.`,
@@ -166,7 +178,7 @@ export default function ScanResult() {
           </View>
 
           {/* 촬영한 병 확인 — 테두리 라벨링 + 병만 부각 */}
-          {st.capture ? <BottleConfirm uri={st.capture} box={ex?.box ?? null} /> : null}
+          {st.capture ? <BottleConfirm uri={st.capture} box={ex?.box ?? null} onAdjust={fromPhoto ? () => backToScan(null) : undefined} /> : null}
 
           {/* AI가 읽은 라벨 */}
           {exRead ? (
@@ -242,11 +254,21 @@ export default function ScanResult() {
           ) : null}
 
           {/* 액션 */}
-          <View style={{ flexDirection: 'row', gap: 8, marginTop: 16 }}>
-            <Btn kind="ghost" label={tr('Rescan', '다시 스캔')} onPress={() => { closeScanResult(); set({ tab: 'scan' }); }} textStyle={{ fontSize: 12.5 }} />
-            <View style={{ flex: 1 }} />
-            <Btn kind="ghost" label={tr('Close', '닫기')} onPress={closeScanResult} textStyle={{ fontSize: 12.5 }} />
-          </View>
+          {fromPhoto ? (
+            <View style={{ marginTop: 16, gap: 4 }}>
+              {canRetry && <Btn block label={tr('Try the same photo again', '같은 사진으로 다시 시도')} onPress={() => backToScan('retry')} />}
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                <Btn kind="ghost" label={tr('Another photo', '다른 사진')} onPress={() => backToScan('pick')} textStyle={{ fontSize: 12.5 }} />
+                <Btn kind="ghost" label={tr('Use camera', '카메라로 찍기')} onPress={() => { discardScanPhoto(); backToScan(null); }} textStyle={{ fontSize: 12.5 }} />
+              </View>
+            </View>
+          ) : (
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 16 }}>
+              <Btn kind="ghost" label={tr('Rescan', '다시 스캔')} onPress={() => backToScan(null)} textStyle={{ fontSize: 12.5 }} />
+              <View style={{ flex: 1 }} />
+              <Btn kind="ghost" label={tr('Close', '닫기')} onPress={closeScanResult} textStyle={{ fontSize: 12.5 }} />
+            </View>
+          )}
         </ScrollView>
       </View>
     </View>

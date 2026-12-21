@@ -16,7 +16,8 @@ import { serverToDogam, serverToRecord } from '../collection/records';
 import { clearAtlasListCache, refreshAtlas } from '../data/atlas';
 import { clearFavorites, loadFavorites } from '../collection/favorites';
 import { setAiConsentScope } from '../legal/aiConsent';
-import { resetScanPatch } from './authNav';
+import { NO_PHOTO, resetScanPatch } from './authNav';
+import type { CropBox, Size } from '../scan/crop';
 import * as Linking from 'expo-linking';
 import { Platform } from 'react-native';
 import { tr } from '../i18n';
@@ -50,8 +51,11 @@ export interface BUState {
   detailBottle: (DogamBottle & { iso: string }) | null; // 도감 시트에서 탭한 바틀 (미시음 상세 접속용)
   backTo: BackPage | null; // 상세를 닫으면 돌아갈 서브 화면(목록에서 열었을 때). null 이면 탭 화면으로
   cats: Record<'sake' | 'wine' | 'beer' | 'whisky', boolean>;
-  photo: string | null; // 업로드 사진 uri
+  photo: string | null; // 사진첩에서 고른 사진의 작업용 복사본 uri (자르기 전 원본 크기)
   photoOwner: { accountId: string; epoch: number } | null; // 업로드 사진을 고른 계정·세션 epoch
+  photoSize: Size | null; // photo 의 픽셀 크기
+  photoCrop: CropBox | null; // 스캔할 영역(비율). null 이면 사진 전체
+  scanIntent: null | 'pick' | 'retry'; // 결과창에서 요청한 다음 동작 — 스캐너가 처리한 뒤 비운다(다른 사진 고르기·같은 영역 재시도)
   camOn: boolean;
   camErr: CamErr;
   capture: string | null; // 스캔 크롭 uri
@@ -96,7 +100,7 @@ const initial: BUState = {
   tab: 'universe', page: null, scanning: false, step: 0, sel: null, focus: null,
   detailId: 'whisky_wp_0281', detailBottle: null, backTo: null,
   cats: { sake: true, wine: true, beer: true, whisky: true },
-  photo: null, photoOwner: null, camOn: false, camErr: null, capture: null,
+  photo: null, photoOwner: null, photoSize: null, photoCrop: null, scanIntent: null, camOn: false, camErr: null, capture: null,
   hasScan: false, birth: null, registered: [], scanResultOn: false, scanResult: null, uniMode: null, atlasView: 'mine',
   searchOn: false, q: '', filterOn: false,
   flt: { cl: null, abvMin: 0, abvMax: 70 }, // 70 = 도감 실데이터 최고 ABV(67.5%) 커버 (61로 잡으면 캐스크스트렝스 위스키 일부가 필터 켜자마자 사라짐)
@@ -123,6 +127,7 @@ interface StoreValue {
   startScan: (imageBase64: string | null, captureUri: string | null) => void; // 촬영→인식→후보
   pickCandidate: (c: Candidate) => void; // 후보 확정 → 시음 등록
   closeScanResult: () => void;
+  discardScanPhoto: () => void; // 고른 사진·캡처와 임시 파일을 비운다(카메라로 돌아가기, 등록 완료)
   scanManualSearch: (text: string) => void; // 결과 팝업 내 이름 재검색
   scanWebSearch: () => void; // 읽은 라벨로 웹 검색 재조회(폴백)
   registerTasting: (rec: TastedRecord) => void;
@@ -230,8 +235,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       registered: [],
       scanning: false,
       step: 0,
-      photo: null,
-      photoOwner: null,
+      ...NO_PHOTO,
       capture: null,
       scanResult: null,
       scanResultOn: false,
@@ -484,6 +488,14 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     }));
   }, [markTasted, set]);
 
+  const discardScanPhoto = useCallback(() => {
+    const cur = stRef.current;
+    const owner = cur.photoOwner?.accountId ?? accountId(cur.profile);
+    const uris = [...new Set([cur.photo, cur.capture].filter((u): u is string => !!u))];
+    set({ ...NO_PHOTO, capture: null });
+    for (const uri of uris) void auth.cleanupTempFileUri(owner, uri);
+  }, [set]);
+
   // 후보 확정 → 시음 등록 + 별자리로 이동
   const pickCandidate = useCallback((c: Candidate) => {
     // CSV 실데이터(주종_원문·지역·설명·출처)를 레코드에 저장 → 상세를 샤드 재로드 없이 바로 표시
@@ -492,7 +504,8 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       sub: c.sub, rg: c.rg, desc: c.desc, src: c.src, fpos: c.fpos, radar: c.radar,
     });
     set({ hasScan: true });
-  }, [registerTasting, set]);
+    discardScanPhoto();
+  }, [discardScanPhoto, registerTasting, set]);
 
   const closeScanResult = useCallback(() => {
     lookupSeqRef.current += 1;
@@ -538,7 +551,8 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     const id = 'user:' + slug;
     registerTasting({ id, iso, cat, cl, abv: ex.abv ?? null, n: name, at: Date.now() });
     set({ hasScan: true });
-  }, [registerTasting, set]);
+    discardScanPhoto();
+  }, [discardScanPhoto, registerTasting, set]);
 
   const goBottle = useCallback((id: string) => {
     set({ tab: 'universe', sel: id, focus: id, page: null, searchOn: false, q: '' });
@@ -911,12 +925,12 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
 
   const value = useMemo<StoreValue>(
     () => ({
-      st, set, startScan, pickCandidate, closeScanResult, scanManualSearch, scanWebSearch, registerManual, registerTasting,
+      st, set, startScan, pickCandidate, closeScanResult, discardScanPhoto, scanManualSearch, scanWebSearch, registerManual, registerTasting,
       goBottle, markTasted, unmarkTasted, openProduct, login, emailLogin, emailSignup, resendVerification, verifyEmailToken, dismissEmailVerify,
       socialLogin, submitSocialNickname, cancelSocialNickname, logout, deleteAccount, discardLocalAccountData, mode, dark,
     }),
     [
-      st, set, startScan, pickCandidate, closeScanResult, scanManualSearch, scanWebSearch, registerManual, registerTasting,
+      st, set, startScan, pickCandidate, closeScanResult, discardScanPhoto, scanManualSearch, scanWebSearch, registerManual, registerTasting,
       goBottle, markTasted, unmarkTasted, openProduct, login, emailLogin, emailSignup, resendVerification, verifyEmailToken, dismissEmailVerify,
       socialLogin, submitSocialNickname, cancelSocialNickname, logout, deleteAccount, discardLocalAccountData, mode, dark,
     ],
