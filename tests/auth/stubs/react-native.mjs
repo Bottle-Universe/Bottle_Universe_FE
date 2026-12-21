@@ -75,8 +75,6 @@ export const LayoutAnimation = {
   Properties: { opacity: 'opacity', scaleX: 'scaleX', scaleY: 'scaleY', scaleXY: 'scaleXY' },
   Presets: {},
 };
-// 제스처는 테스트에서 일어나지 않는다 — 핸들러 묶음만 돌려준다
-export const PanResponder = { create: (config) => ({ panHandlers: {}, config }) };
 export const StyleSheet = {
   create: (s) => s,
   absoluteFill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
@@ -88,4 +86,6 @@ export const AccessibilityInfo = {
 };
 export const useWindowDimensions = () => ({ width: 390, height: 844, scale: 3, fontScale: 1 });
 export const Dimensions = { get: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }) };
+// 넘긴 핸들러를 그대로 panHandlers 로 돌려줘 테스트가 끌기 이벤트를 직접 부를 수 있게 한다
+export const PanResponder = { create: (config) => ({ panHandlers: config }) };
 export const Keyboard = { dismiss() {} };
