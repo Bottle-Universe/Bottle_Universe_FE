@@ -20,6 +20,7 @@ export const C = {
   neutral600: '#9898a6',
   muted: '#c7c6ce',
   gold: '#ffc98e',
+  goldSoft: 'rgba(255,201,142,0.3)',
   green: '#83dfbd',
   sea: '#101b31',
   land: '#253149',
