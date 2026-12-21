@@ -9,6 +9,11 @@ export const __reset = () => {
   failDelete.clear();
 };
 
+export const Paths = {
+  cache: { uri: 'file:///cache/' },
+  document: { uri: 'file:///documents/' },
+};
+
 export class File {
   constructor(uri) {
     this.uri = uri;

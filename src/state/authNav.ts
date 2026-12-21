@@ -20,8 +20,12 @@ export function closeAuthPatch(s: BUState): Partial<BUState> {
   };
 }
 
-// 계정 세대가 바뀔 때 진행 중인 스캔 잠금을 해제하는 상태 패치.
-export function resetScanPatch(s: Pick<BUState, 'scanning' | 'step' | 'scanResultOn'>): Partial<BUState> {
-  if (!s.scanning && s.step === 0 && !s.scanResultOn) return {};
-  return { scanning: false, step: 0, scanResultOn: false };
+// 계정·세션이 바뀔 때 진행 중 스캔 잠금과 이전 계정의 사진·캡처·결과를 모두 비우는 상태 패치.
+export function resetScanPatch(
+  s: Pick<BUState, 'scanning' | 'step' | 'scanResultOn' | 'photo' | 'photoOwner' | 'capture' | 'scanResult'>,
+): Partial<BUState> {
+  if (!s.scanning && s.step === 0 && !s.scanResultOn && !s.photo && !s.photoOwner && !s.capture && !s.scanResult) {
+    return {};
+  }
+  return { scanning: false, step: 0, scanResultOn: false, photo: null, photoOwner: null, capture: null, scanResult: null };
 }

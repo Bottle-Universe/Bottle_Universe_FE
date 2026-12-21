@@ -46,8 +46,19 @@ test('돌아갈 곳 정보가 없으면 탭 화면으로', () => {
   assert.equal(p.backTo, null);
 });
 
-test('[최종 4번] resetScanPatch: 세션/계정 세대 전환 시 진행 중 스캔 잠금을 해제한다', () => {
-  assert.deepEqual(resetScanPatch({ scanning: true, step: 2, scanResultOn: false }), { scanning: false, step: 0, scanResultOn: false });
-  assert.deepEqual(resetScanPatch({ scanning: false, step: 0, scanResultOn: true }), { scanning: false, step: 0, scanResultOn: false });
-  assert.deepEqual(resetScanPatch({ scanning: false, step: 0, scanResultOn: false }), {});
+test('[최종 4번] resetScanPatch: 세션/계정 세대 전환 시 진행 중 스캔 잠금과 이전 계정의 사진·캡처·결과를 모두 비운다', () => {
+  const clean = { scanning: false, step: 0, scanResultOn: false, photo: null, photoOwner: null, capture: null, scanResult: null };
+  assert.deepEqual(resetScanPatch({ ...clean, scanning: true, step: 2 }), clean);
+  assert.deepEqual(resetScanPatch({ ...clean, scanResultOn: true }), clean);
+  assert.deepEqual(
+    resetScanPatch({
+      ...clean,
+      photo: 'file:///cache/ImageManipulator/a.jpg',
+      photoOwner: { accountId: 'user-A', epoch: 1 },
+      capture: 'file:///cache/ImageManipulator/c.jpg',
+      scanResult: { candidates: [], source: 'vlm' },
+    }),
+    clean,
+  );
+  assert.deepEqual(resetScanPatch(clean), {});
 });
