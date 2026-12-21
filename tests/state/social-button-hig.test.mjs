@@ -1,4 +1,4 @@
-// Apple 로그인 버튼 HIG 비율 및 소셜 버튼 3종 라벨 굵기(regular) 통일 검증.
+// Apple 로그인 버튼 규격(최소 높이·로고 HIG 비율 유지, 라벨 16pt 사용자 결정) 및 소셜 버튼 3종 라벨 굵기(regular) 통일 검증.
 // 실행: npm run test:state
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -40,11 +40,13 @@ function findTextStyle(el) {
   return null;
 }
 
-test('Apple HIG 커스텀 버튼 비율: 최소 44pt 높이, 제목·로고 크기가 높이의 약 43% 범위(42~44%)', () => {
+test('소셜 버튼 규격: 최소 44pt 높이·로고 HIG 비율(42~44%) 유지, 라벨은 사용자 요청에 따라 16pt(약 36%)', () => {
   assert.ok(SOCIAL_BUTTON_METRICS.height >= 44, `height=${SOCIAL_BUTTON_METRICS.height}`);
+  assert.equal(SOCIAL_BUTTON_METRICS.fontSize, 16);
   const titleRatio = SOCIAL_BUTTON_METRICS.fontSize / SOCIAL_BUTTON_METRICS.height;
   const logoRatio = SOCIAL_BUTTON_METRICS.logoSize / SOCIAL_BUTTON_METRICS.height;
-  assert.ok(titleRatio >= 0.42 && titleRatio <= 0.44, `titleRatio=${titleRatio}`);
+  // Apple HIG 권장 제목 비율(43%)에서 의도적으로 벗어난 사용자 요청 결정(16/44 ≈ 36.36%)
+  assert.ok(titleRatio >= 0.35 && titleRatio <= 0.37, `titleRatio=${titleRatio}`);
   assert.ok(logoRatio >= 0.42 && logoRatio <= 0.44, `logoRatio=${logoRatio}`);
 });
 
