@@ -1,7 +1,7 @@
 // 사진첩 자르기 상자 좌표 계산(src/scan/crop.ts). 실행: npm run test:state
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CROP_MIN_PIXELS, cropToPixels, dragCrop, fitContain, FULL_CROP, hitCrop, isFullCrop, minCropSize } from '../../src/scan/crop.ts';
+import { CROP_MIN_PIXELS, cropToPixels, dragCrop, fitContain, FULL_CROP, hitCrop, isCropping, isFullCrop, minCropSize, tapCrop } from '../../src/scan/crop.ts';
 
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} ≠ ${b}`);
 const nearBox = (a, b) => ['x', 'y', 'w', 'h'].forEach((k) => near(a[k], b[k]));
@@ -56,4 +56,25 @@ test('isFullCrop: 없거나 손끝 오차 수준이면 사진 전체로 본다',
   assert.equal(isFullCrop(null), true);
   assert.equal(isFullCrop({ x: 0.003, y: 0, w: 0.996, h: 1 }), true);
   assert.equal(isFullCrop({ x: 0.02, y: 0, w: 0.98, h: 1 }), false);
+});
+
+test('tapCrop: 누른 곳에 라벨 크기의 상자를 놓고, 끌기로 볼 자리와 사진 밖은 건드리지 않는다', () => {
+  const frame = { x: 0, y: 100, width: 300, height: 400 };
+  const min = { w: 0.2, h: 0.2 };
+  const at = (x, y, box = FULL_CROP, f = frame, m = min) => tapCrop({ x, y }, box, f, m);
+  const mid = at(150, 300);
+  near(mid.w * 300, 126); near(mid.h * 400, 126 * 1.15);
+  near(mid.x + mid.w / 2, 0.5); near(mid.y + mid.h / 2, 0.5);
+  near(at(290, 300).x + mid.w, 1); // 사진 끝을 눌러도 안쪽에 남는다
+  assert.equal(at(5, 105), null, '사진 전체일 때 모서리는 끌기');
+  assert.equal(at(150, 90), null, '사진 밖');
+  assert.equal(at(150, 300, mid), null, '고른 상자 안');
+  nearBox(at(150, 150, mid), { ...mid, y: 0 });
+  assert.deepEqual(at(60, 200, FULL_CROP, frame, { w: 1, h: 1 }), FULL_CROP, '작은 사진은 사진 전체');
+});
+
+test('isCropping: 스캔 탭에서 사진을 자르는 동안만 — 스캔을 시작하면 탭 바가 돌아온다', () => {
+  const s = { tab: 'scan', photo: 'file:///a.jpg', photoSize: LAND, scanning: false };
+  assert.equal(isCropping(s), true);
+  for (const p of [{ tab: 'atlas' }, { photo: null }, { photoSize: null }, { scanning: true }]) assert.equal(isCropping({ ...s, ...p }), false);
 });

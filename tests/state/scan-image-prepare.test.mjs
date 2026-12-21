@@ -1542,7 +1542,7 @@ test('[#19] 카메라로 돌아가기·카메라로 찍기는 사진을 비우�
   try {
     await press(container, '사진첩');
     const first = getBU().st.photo;
-    await press(container, '카메라로 돌아가기');
+    await press(container, '‹ 카메라');
     assert.equal(getBU().st.photo, null);
     assert.equal(fsStub.files.has(first), false);
     assert.ok(findButtonByLabel(container, (s) => s.includes('라벨 스캔')), '셔터가 다시 보인다');
@@ -1633,19 +1633,19 @@ test('[#19] 자르기 상자를 실제로 끌면 손을 뗄 때 한 번 저장�
   const release = () => act(async () => { cropper().onPanResponderRelease(); });
   try {
     await press(container, '사진첩');
-    // 여백 16 을 빼면 사진은 (16,16) 에서 400x300 으로 보인다
-    await act(async () => { cropper().onLayout({ nativeEvent: { layout: { width: 432, height: 332 } } }); });
+    // 테스트 플랫폼(Android)은 여백이 20 이라 사진은 (20,20) 에서 400x300 으로 보인다
+    await act(async () => { cropper().onLayout({ nativeEvent: { layout: { width: 440, height: 340 } } }); });
     assert.equal(cropper().accessibilityValue.text, '사진 전체 선택됨');
 
     // 1pt(0.25%)만 움직이면 사진 전체로 되돌아온다
-    await drag({ x: 416, y: 316 }, [[-1, -1]]);
+    await drag({ x: 420, y: 320 }, [[-1, -1]]);
     await release();
     assert.equal(getBU().st.photoCrop, null);
     const boxStyle = () => findFiberNodes(container, (f) => f.memoizedProps?.style?.borderWidth === 1 && f.memoizedProps.style.position === 'absolute' && f.memoizedProps.style.width > 100)[0].memoizedProps.style;
     assert.deepEqual([boxStyle().width, boxStyle().height], [400, 300], '화면의 상자도 전체로 맞춘다');
 
     // 오른쪽 아래 모서리를 끌어 3/4 크기로
-    await drag({ x: 416, y: 316 }, [[-40, -30], [-100, -75]]);
+    await drag({ x: 420, y: 320 }, [[-40, -30], [-100, -75]]);
     assert.equal(getBU().st.photoCrop, null, '끄는 동안에는 저장하지 않는다');
     await release();
     assert.deepEqual(getBU().st.photoCrop, { x: 0, y: 0, w: 0.75, h: 0.75 });
@@ -1658,10 +1658,10 @@ test('[#19] 자르기 상자를 실제로 끌면 손을 뗄 때 한 번 저장�
     await waitResult(getBU);
 
     await press(container, '영역 다시 맞추기');
-    await press(container, '영역 초기화');
+    await press(container, '초기화');
     assert.equal(getBU().st.photoCrop, null);
     assert.ok(findButtonByLabel(container, (s) => s.includes('사진 전체 스캔')));
-    assert.equal(findButtonByLabel(container, (s) => s.includes('영역 초기화')), null, '되돌릴 것이 없으면 눌리지 않는다');
+    assert.equal(findButtonByLabel(container, (s) => s.includes('초기화')), null, '되돌릴 것이 없으면 눌리지 않는다');
   } finally { await unmount(); setLang(prevLang); }
 });
 
@@ -1928,5 +1928,43 @@ test('[#27] 다시 촬영할 때 이전 사진이 비치지 않고, 촬영에 �
     camStub.__reset();
     await press(container, '라벨 스캔');
     assert.equal(getBU().st.scanning, true);
+  } finally { await unmount(); setLang(prevLang); }
+});
+
+test('[#33] 라벨을 누르면 그 자리에 상자가 생기고 그 부분만 보낸다. 다른 병을 누르면 옮겨 가고, 끌거나 시스템이 터치를 가져가면 누르기로 보지 않는다', async () => {
+  const prevLang = getLang();
+  mockFetch((req) => (req.path === '/scan_base64' ? reply(200, HIT) : reply(200, {})));
+  manipStub.__setHandler(makeFixedSizeHandler(3000, 4000));
+  const { container, getBU, unmount } = await mountScanFlow();
+  const cropper = () => findFiberNodes(container, (f) => typeof f.memoizedProps?.onPanResponderGrant === 'function')[0].memoizedProps;
+  const touch = async (x, y, end = 'onPanResponderRelease', move = null) => {
+    await act(async () => { cropper().onPanResponderGrant({ nativeEvent: { locationX: x, locationY: y } }); });
+    if (move) await act(async () => { cropper().onPanResponderMove({}, move); });
+    await act(async () => { cropper()[end](); });
+  };
+  const HINT = '스캔할 병의 라벨을 눌러 주세요';
+  try {
+    await press(container, '사진첩');
+    await act(async () => { cropper().onLayout({ nativeEvent: { layout: { width: 340, height: 440 } } }); });
+    assert.ok(collectText(container).join(' ').includes(HINT));
+    await touch(170, 220, 'onPanResponderTerminate');
+    await touch(170, 220, 'onPanResponderRelease', { dx: 30, dy: 0 });
+    assert.equal(getBU().st.photoCrop, null);
+
+    await touch(170, 220, 'onPanResponderRelease', { dx: 2, dy: 1 });
+    const first = getBU().st.photoCrop;
+    assert.ok(Math.abs(first.x + first.w / 2 - 0.5) < 1e-9 && Math.abs(first.y + first.h / 2 - 0.5) < 1e-9, '누른 곳이 가운데');
+    assert.ok(!collectText(container).join(' ').includes(HINT), '고른 뒤에는 안내를 치운다');
+    await touch(170, 220);
+    assert.deepEqual(getBU().st.photoCrop, first, '고른 상자 안을 눌러도 그대로');
+    await touch(310, 60);
+    const second = getBU().st.photoCrop;
+    assert.deepEqual([second.w, second.h, second.y], [first.w, first.h, 0]);
+    assert.ok(Math.abs(second.x + second.w - 1) < 1e-9, '사진 밖으로 나가지 않는다');
+
+    await press(container, '이 부분 스캔');
+    const [cut] = manipStub.calls[1].crops;
+    assert.deepEqual([cut.originX + cut.width, cut.originY], [3000, 0]);
+    await waitResult(getBU);
   } finally { await unmount(); setLang(prevLang); }
 });
