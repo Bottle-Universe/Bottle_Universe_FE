@@ -26,7 +26,7 @@ export default function RadarChart({ values }: { values: number[] }) {
       <Polygon points="110,41.7 156.2,68.3 156.2,121.7 110,148.3 63.8,121.7 63.8,68.3" fill="none" stroke={C.neutral200} strokeWidth={1} />
       <Polygon points="110,68.3 133.1,81.7 133.1,108.3 110,121.7 86.9,108.3 86.9,81.7" fill="none" stroke={C.neutral200} strokeWidth={1} />
       {/* 데이터 폴리곤 */}
-      <Polygon points={radarPts(values)} fill="rgba(0,136,176,0.18)" stroke={C.accent} strokeWidth={1.5} />
+      <Polygon points={radarPts(values)} fill="rgba(155,174,255,0.22)" stroke={C.accent} strokeWidth={1.5} />
       {AX.map(([t, ko, x, y, anchor]) => (
         <SvgText key={t} x={x} y={y} textAnchor={anchor} fontSize={10} fill={C.neutral600} fontFamily={font.regular}>{tr(t, ko)}</SvgText>
       ))}

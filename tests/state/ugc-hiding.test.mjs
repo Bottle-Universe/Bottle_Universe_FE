@@ -171,7 +171,7 @@ test('[상세 소개 ProductInfo] PRODUCT_DESCRIPTION_ENABLED=false 는 서버 �
   container = fakeDoc.createElement('div');
   root = createRoot(container);
   await act(async () => {
-    root.render(React.createElement(ProductInfoOff, { remote, hasOrigin: false, hasAbout: false }));
+    root.render(React.createElement(ProductInfoOff, { remote }));
   });
   const offText = collectText(container);
   assert.ok(offText.includes('Japanese Whisky'), '구조화 필드(style) 유지');
@@ -185,7 +185,7 @@ test('[상세 소개 ProductInfo] PRODUCT_DESCRIPTION_ENABLED=false 는 서버 �
   container = fakeDoc.createElement('div');
   root = createRoot(container);
   await act(async () => {
-    root.render(React.createElement(ProductInfoOn, { remote, hasOrigin: false, hasAbout: false }));
+    root.render(React.createElement(ProductInfoOn, { remote }));
   });
   const onText = collectText(container);
   assert.ok(onText.includes(SERVER_EXT_REVIEW), 'desc=true 에서 서버 description 노출');
