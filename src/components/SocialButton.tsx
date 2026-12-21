@@ -73,7 +73,7 @@ export function SocialButton({ kind, label, onPress, disabled, busy }: {
       ]}
     >
       {busy ? <ActivityIndicator size="small" color={fg} /> : <Logo size={SOCIAL_BUTTON_METRICS.logoSize} />}
-      <T sb numberOfLines={1} style={{ fontSize: SOCIAL_BUTTON_METRICS.fontSize, lineHeight: 22, color: fg }}>{label}</T>
+      <T numberOfLines={1} style={{ fontSize: SOCIAL_BUTTON_METRICS.fontSize, lineHeight: 22, color: fg }}>{label}</T>
     </Pressable>
   );
 }
