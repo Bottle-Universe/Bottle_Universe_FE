@@ -3,14 +3,18 @@ import React, { useEffect, useRef } from 'react';
 import { Animated, Pressable, View } from 'react-native';
 import { C, radius, shadow } from '../theme/tokens';
 import { useAtlasInsets } from '../theme/useAtlasInsets';
-import { useBU } from '../state/store';
+import { BUState, useBU } from '../state/store';
 import { ease, motionReduced } from './Motion';
-import { Btn, T } from './ui';
+import { Btn, CLOSE_BAR_H, T } from './ui';
 import { tr } from '../i18n';
+
+// 로그인 화면에서는 입력·로그인 도중에 빠져나가지 않도록 숨겼다가, 닫은 뒤에 보여 준다.
+export const showScanReady = (s: Pick<BUState, 'scanReady' | 'page'>) => s.scanReady && s.page !== 'auth';
 
 export function ScanReadyToast() {
   const { st, set } = useBU();
   const insets = useAtlasInsets();
+  const top = st.page ? CLOSE_BAR_H : insets.headerTop; // 서브 화면에서는 '← 닫기'를 가리지 않게 그 아래에 띄운다
   const v = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     Animated.timing(v, { toValue: 1, duration: motionReduced() ? 0 : 260, easing: ease.out, useNativeDriver: true }).start();
@@ -22,7 +26,7 @@ export function ScanReadyToast() {
     <Animated.View
       pointerEvents="box-none"
       style={{
-        position: 'absolute', top: insets.headerTop, left: 12, right: 12, zIndex: 5, opacity: v,
+        position: 'absolute', top, left: 12, right: 12, zIndex: 5, opacity: v,
         transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [-16, 0] }) }],
       }}
     >

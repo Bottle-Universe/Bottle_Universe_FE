@@ -44,6 +44,7 @@ export interface BUState {
   tab: Tab;
   page: null | 'detail' | 'insights' | 'report' | 'scans' | 'myreviews' | 'settings' | 'auth'; // auth=로그인·회원가입 전용 화면, report=U1 취향 리포트, scans=스캔 기록, myreviews=내 리뷰, settings=설정, insights=관리자 콘솔 (풀스크린 push)
   scanning: boolean;
+  scanStartedAt: number; // 마지막 스캔을 시작한 시각(ms) — 탭을 오가도 지연 안내가 이어지게 한다
   sel: string | null; // 우주에서 선택된 바틀
   focus: string | null; // 카메라 포커스 대상
   detailId: string;
@@ -97,7 +98,7 @@ export interface BUState {
 }
 
 const initial: BUState = {
-  tab: 'universe', page: null, scanning: false, scanReady: false, sel: null, focus: null,
+  tab: 'universe', page: null, scanning: false, scanStartedAt: 0, scanReady: false, sel: null, focus: null,
   detailId: 'whisky_wp_0281', detailBottle: null, backTo: null,
   cats: { sake: true, wine: true, beer: true, whisky: true },
   photo: null, photoOwner: null, photoSize: null, photoCrop: null, scanIntent: null, camOn: false, camErr: null, capture: null,
@@ -448,7 +449,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     const startAcct = accountId(stRef.current.profile);
     const startAuthEpoch = auth.getSessionEpoch();
     track('scan_start', { hasImage: !!imageBase64 });
-    set({ scanning: true, scanReady: false, capture: captureUri, scanResult: null, scanResultOn: false });
+    set({ scanning: true, scanStartedAt: Date.now(), scanReady: false, capture: captureUri, scanResult: null, scanResultOn: false });
     const finish = (result: RecognitionResult) => {
       if (scanCtrlRef.current !== ctrl) return;
       if (accountGenRef.current !== startGen || auth.getSessionEpoch() !== startAuthEpoch || accountId(stRef.current.profile) !== startAcct) return;

@@ -1469,7 +1469,7 @@ async function mountScanFlow({ Toast } = {}) {
     return React.createElement(React.Fragment, null,
       st.tab === 'scan' ? React.createElement(ScannerScreen) : null,
       st.scanResultOn ? React.createElement(ScanResult) : null,
-      st.scanReady && Toast ? React.createElement(Toast) : null);
+      Toast && Toast.showScanReady(st) ? React.createElement(Toast.ScanReadyToast) : null);
   };
   const container = fakeDoc.createElement('div');
   const root = createRoot(container);
@@ -1760,10 +1760,10 @@ test('[#20] recognizeImage: 토큰 갱신을 기다리는 동안 취소하면 �
 
 test('[#20] 다른 화면에서 스캔이 끝나면 결과창 대신 알림, 스캔 화면으로 돌아오면 결과창', async () => {
   const prevLang = getLang();
-  const { ScanReadyToast } = await import('../../src/components/ScanReadyToast.tsx');
+  const Toast = await import('../../src/components/ScanReadyToast.tsx');
   mockFetch((req) => (req.path === '/scan_base64' ? reply(200, HIT) : reply(200, {})));
   manipStub.__setHandler(makeFixedSizeHandler(3024, 4032));
-  const { container, getBU, unmount } = await mountScanFlow({ Toast: ScanReadyToast });
+  const { container, getBU, unmount } = await mountScanFlow({ Toast });
   const leaveWhileScanning = async () => {
     await press(container, '라벨 스캔');
     assert.equal(getBU().st.scanning, true);
@@ -1799,5 +1799,66 @@ test('[#20] 다른 화면에서 스캔이 끝나면 결과창 대신 알림, 스
     await settle();
     assert.equal(getBU().st.scanReady, false, '계정이 바뀌면 이전 계정의 알림도 사라진다');
     assert.equal(getBU().st.scanResult, null);
+  } finally { await unmount(); setLang(prevLang); }
+});
+
+test('[#20] 로그인 화면에서는 알림을 숨기고, 닫으면 입력을 비운 뒤 보여 준다. 스캔 중 로그아웃하면 늦은 응답도 알리지 않는다', async () => {
+  const prevLang = getLang();
+  const { openAuthPatch, closeAuthPatch } = await import('../../src/state/authNav.ts');
+  const Toast = await import('../../src/components/ScanReadyToast.tsx');
+  let hold = null;
+  mockFetch(async (req) => {
+    if (req.path !== '/scan_base64') return reply(200, {});
+    if (hold) await hold.promise;
+    return reply(200, HIT);
+  });
+  manipStub.__setHandler(makeFixedSizeHandler(3024, 4032));
+  const { container, getBU, unmount } = await mountScanFlow({ Toast });
+  const shown = () => !!findButtonByLabel(container, (s) => s.includes('결과 보기'));
+  try {
+    await press(container, '라벨 스캔');
+    await act(async () => { const { st, set } = getBU(); set({ tab: 'me', ...openAuthPatch(st), authPassword: 'typing' }); });
+    await settle(700);
+    assert.equal(getBU().st.scanReady, true);
+    assert.equal(shown(), false, '비밀번호를 입력하는 화면 위에는 띄우지 않는다');
+    await act(async () => { const { st, set } = getBU(); set(closeAuthPatch(st)); });
+    assert.equal(shown(), true, '로그인 화면을 닫으면 보여 준다');
+    assert.equal(getBU().st.authPassword, '');
+    await press(container, '결과 보기');
+    assert.equal(getBU().st.scanResultOn, true);
+    await act(async () => { getBU().closeScanResult(); });
+
+    hold = gate();
+    await press(container, '라벨 스캔');
+    await act(async () => { getBU().set({ tab: 'atlas' }); });
+    await act(async () => { getBU().logout(); });
+    await act(async () => { hold.open(); });
+    await settle(700);
+    assert.equal(getBU().st.scanReady, false);
+    assert.equal(getBU().st.scanResult, null);
+  } finally { await unmount(); setLang(prevLang); }
+});
+
+test('[#20] 지연 안내는 스캔을 시작한 시각 기준이라 다른 탭에 다녀와도 처음부터 다시 세지 않는다', async () => {
+  const prevLang = getLang();
+  const hold = gate();
+  mockFetch(async (req) => { if (req.path === '/scan_base64') { await hold.promise; return reply(200, HIT); } return reply(200, {}); });
+  manipStub.__setHandler(makeFixedSizeHandler(3024, 4032));
+  const { container, getBU, unmount } = await mountScanFlow();
+  const slow = () => collectText(container).join(' ').includes('오래 걸리고 있어요');
+  try {
+    await press(container, '라벨 스캔');
+    assert.ok(Date.now() - getBU().st.scanStartedAt < 1000);
+    assert.equal(slow(), false);
+    await act(async () => { getBU().set({ tab: 'atlas', scanStartedAt: Date.now() - 7900 }); });
+    await act(async () => { getBU().set({ tab: 'scan' }); });
+    assert.equal(slow(), false);
+    await settle(200);
+    assert.equal(slow(), true, '남은 시간만 기다린다');
+    await act(async () => { getBU().set({ tab: 'atlas' }); });
+    await act(async () => { getBU().set({ tab: 'scan' }); });
+    assert.equal(slow(), true, '이미 지났으면 돌아오자마자 보여 준다');
+    await act(async () => { hold.open(); });
+    await waitResult(getBU);
   } finally { await unmount(); setLang(prevLang); }
 });

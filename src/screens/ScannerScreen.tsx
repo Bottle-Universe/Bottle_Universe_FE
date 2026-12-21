@@ -152,12 +152,14 @@ const LENS_META: Array<{ type: string; label: () => string }> = [
 ];
 
 // 스캔 진행 — 판독과 바틀 찾기는 서버가 한 번에 처리해 중간 단계를 알 수 없으므로, 실제로 아는 상태만 보여 준다.
-function ScanProgress({ onCancel }: { onCancel: () => void }) {
-  const [slow, setSlow] = useState(false);
+// 다른 탭에 다녀오면 이 화면이 새로 만들어지므로 지연 여부는 스캔을 시작한 시각으로 판단한다.
+function ScanProgress({ startedAt, onCancel }: { startedAt: number; onCancel: () => void }) {
+  const left = SLOW_SCAN_MS - (Date.now() - startedAt);
+  const [slow, setSlow] = useState(left <= 0);
   useEffect(() => {
-    const t = setTimeout(() => setSlow(true), SLOW_SCAN_MS);
+    const t = setTimeout(() => setSlow(true), Math.max(0, SLOW_SCAN_MS - (Date.now() - startedAt)));
     return () => clearTimeout(t);
-  }, []);
+  }, [startedAt]);
   return (
     <View style={[{ backgroundColor: paper(97), borderRadius: radius, paddingVertical: 10, paddingLeft: 14, paddingRight: 6, flexDirection: 'row', alignItems: 'center', gap: 6 }, shadow.md]}>
       <View style={{ flex: 1, gap: 8 }}>
@@ -637,7 +639,7 @@ export default function ScannerScreen() {
         {st.scanning && <ScanLine />}
         {st.scanning && (
           <Rise duration={300} style={{ position: 'absolute', left: 12, right: 12, bottom: 12 }}>
-            <ScanProgress onCancel={cancelScan} />
+            <ScanProgress startedAt={st.scanStartedAt} onCancel={cancelScan} />
           </Rise>
         )}
 
