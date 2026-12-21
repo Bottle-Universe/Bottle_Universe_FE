@@ -1,4 +1,6 @@
-// Apple 로그인 버튼 규격(최소 높이·로고 HIG 비율 유지, 라벨 16pt 사용자 결정) 및 소셜 버튼 3종 라벨 굵기(regular) 통일 검증.
+// 소셜 로그인 버튼 3종 규격(권장 높이 44pt, 로고 19pt 프로젝트 사양, 라벨 16pt 사용자 결정) 및
+// 한/영 regular 굵기(PretendardRegular / SpaceGrotesk_400Regular) 통일 검증.
+// 근거: https://developer.apple.com/design/human-interface-guidelines/sign-in-with-apple
 // 실행: npm run test:state
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,8 +9,7 @@ import { SOCIAL_BUTTON_METRICS } from '../../src/components/socialButtonMetrics.
 import { Platform } from '../auth/stubs/react-native.mjs';
 
 const { SocialButton, AppleSignInButton } = await import('../../src/components/SocialButton.tsx');
-const { font } = await import('../../src/theme/tokens.ts');
-const { setLang } = await import('../../src/i18n/index.ts');
+const { getLang, setLang } = await import('../../src/i18n/index.ts');
 const { Text } = await import('../auth/stubs/react-native.mjs');
 
 function flattenStyle(style) {
@@ -40,18 +41,20 @@ function findTextStyle(el) {
   return null;
 }
 
-test('소셜 버튼 규격: 최소 44pt 높이·로고 HIG 비율(42~44%) 유지, 라벨은 사용자 요청에 따라 16pt(약 36%)', () => {
-  assert.ok(SOCIAL_BUTTON_METRICS.height >= 44, `height=${SOCIAL_BUTTON_METRICS.height}`);
+test('소셜 버튼 규격: 권장 높이 44pt·로고 19pt(프로젝트 사양)·라벨 16pt(사용자 결정, HIG 제목 비율 약 43% 대비 36.36%)', () => {
+  // 44pt는 권장 높이·터치 영역 기준(Apple HIG 커스텀 버튼 최소 높이 안내는 30pt).
+  assert.equal(SOCIAL_BUTTON_METRICS.height, 44);
+  // 로고 19pt는 프로젝트 사양(Apple HIG 약 43% 안내는 커스텀 버튼 제목 크기 비율에 대한 안내이며 로고 규정이 아님).
+  assert.equal(SOCIAL_BUTTON_METRICS.logoSize, 19);
+  // 라벨 16pt(16/44 ≈ 36.36%)는 Apple HIG 커스텀 버튼 제목 권장 비율(약 43%)에서 의도적으로 벗어난 사용자 확정 결정.
   assert.equal(SOCIAL_BUTTON_METRICS.fontSize, 16);
   const titleRatio = SOCIAL_BUTTON_METRICS.fontSize / SOCIAL_BUTTON_METRICS.height;
-  const logoRatio = SOCIAL_BUTTON_METRICS.logoSize / SOCIAL_BUTTON_METRICS.height;
-  // Apple HIG 권장 제목 비율(43%)에서 의도적으로 벗어난 사용자 요청 결정(16/44 ≈ 36.36%)
   assert.ok(titleRatio >= 0.35 && titleRatio <= 0.37, `titleRatio=${titleRatio}`);
-  assert.ok(logoRatio >= 0.42 && logoRatio <= 0.44, `logoRatio=${logoRatio}`);
 });
 
-test('Apple·카카오·Google 버튼 라벨 3종 모두 한/영 regular 굵기(PretendardRegular / SpaceGrotesk_400Regular)와 동일 크기·행간을 사용한다', () => {
+test('Apple·카카오·Google 버튼 라벨 3종 모두 한/영 regular 굵기(PretendardRegular / SpaceGrotesk_400Regular)와 16pt·행간 22를 사용한다', () => {
   const prevOS = Platform.OS;
+  const prevLang = getLang();
   Platform.OS = 'ios';
   try {
     // 1) 한국어: 세 버튼 모두 PretendardRegular 적용 확인
@@ -65,7 +68,7 @@ test('Apple·카카오·Google 버튼 라벨 3종 모두 한/영 regular 굵기(
       const st = findTextStyle(btn);
       assert.ok(st, '라벨 텍스트 스타일이 존재해야 함');
       assert.equal(st.fontFamily, 'PretendardRegular', '한글 라벨은 PretendardRegular(400)여야 함');
-      assert.equal(st.fontSize, SOCIAL_BUTTON_METRICS.fontSize);
+      assert.equal(st.fontSize, 16);
       assert.equal(st.lineHeight, 22);
       assert.equal(st.letterSpacing, undefined);
     }
@@ -80,13 +83,13 @@ test('Apple·카카오·Google 버튼 라벨 3종 모두 한/영 regular 굵기(
     for (const btn of enButtons) {
       const st = findTextStyle(btn);
       assert.ok(st, '라벨 텍스트 스타일이 존재해야 함');
-      assert.equal(st.fontFamily, font.regular, '영문 라벨은 SpaceGrotesk_400Regular(400)여야 함');
-      assert.equal(st.fontSize, SOCIAL_BUTTON_METRICS.fontSize);
+      assert.equal(st.fontFamily, 'SpaceGrotesk_400Regular', '영문 라벨은 SpaceGrotesk_400Regular(400)여야 함');
+      assert.equal(st.fontSize, 16);
       assert.equal(st.lineHeight, 22);
       assert.equal(st.letterSpacing, undefined);
     }
   } finally {
     Platform.OS = prevOS;
-    setLang('ko');
+    setLang(prevLang);
   }
 });
