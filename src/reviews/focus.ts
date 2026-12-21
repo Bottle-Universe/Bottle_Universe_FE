@@ -1,0 +1,70 @@
+// reviews/focus.ts — 간단 리뷰 화면의 순수 규칙. 화면(ReviewSheet)과 분리해 테스트한다.
+import type { Cat } from '../data/bottles';
+import { AXIS_INFO, FLAVOR_AXES, SCORE_MAX, SCORE_MIN } from './axes';
+import { tr } from '../i18n';
+import type { FlavorAxis } from './axes';
+
+// 주종별로 앞쪽에 둘 6개. 15개를 모두 보여 주되 이 주종에서 먼저 떠올릴 만한 항목을 앞에 둔다.
+// 앱이 정한 목록이지 집계 결과가 아니다 — 화면에서 "자주 느끼는" 같은 표현을 쓰지 않는다.
+// 순서는 서버 축 순서(FLAVOR_AXES)를 따른다.
+export const FOCUS_AXES: Record<Cat, readonly FlavorAxis[]> = {
+  whisky: ['sweet', 'body', 'alcohol', 'finish', 'oak_vanilla', 'peat_smoky'],
+  sake: ['sweet', 'acidity', 'umami', 'body', 'finish', 'fruity'],
+  wine: ['sweet', 'acidity', 'tannin', 'body', 'finish', 'fruity'],
+  beer: ['sweet', 'body', 'carbonation', 'finish', 'floral_herbal', 'nutty_roasted'],
+};
+
+// 주요 항목과 나머지로 나눈다. 주종을 모르면 나누지 않고 전부 주요 항목으로 본다.
+export function splitAxes(cat: Cat | null | undefined): { primary: FlavorAxis[]; rest: FlavorAxis[] } {
+  const focus = cat ? FOCUS_AXES[cat] : null;
+  if (!focus) return { primary: [...FLAVOR_AXES], rest: [] };
+  return {
+    primary: FLAVOR_AXES.filter((ax) => focus.includes(ax)),
+    rest: FLAVOR_AXES.filter((ax) => !focus.includes(ax)),
+  };
+}
+
+// 화면에 늘어놓을 순서 — 주요 6개 먼저, 이어서 나머지(각각 서버 축 순서). 주종을 모르면 서버 축 순서 그대로.
+export function orderedAxes(cat: Cat | null | undefined): FlavorAxis[] {
+  const { primary, rest } = splitAxes(cat);
+  return [...primary, ...rest];
+}
+
+// 간단 리뷰는 향미를 이만큼 이상 골라야 등록된다 — 한두 개만으로는 바틀의 성격이 드러나지 않는다.
+export const SHORT_MIN_RATED = 3;
+
+// 슬라이더 막대에서 누르거나 끈 가로 위치 → 점수(0~10 정수). 폭을 모르면 null(평가하지 않음).
+export function scoreAt(x: number, width: number): number | null {
+  if (!(width > 0) || !isFinite(x)) return null;
+  const v = Math.round((x / width) * (SCORE_MAX - SCORE_MIN) + SCORE_MIN);
+  return Math.max(SCORE_MIN, Math.min(SCORE_MAX, v));
+}
+
+// 점수에 따라 바뀌는 세기 표현 — 슬라이더를 움직이면 숫자 옆 말이 같이 바뀐다.
+// 0·10은 AXIS_INFO 의 양 끝 표현(lo·hi)을 그대로 쓰고, 그 사이 세 구간(1–3·4–6·7–9)만 여기서 정한다.
+type Mid = readonly [en: string, ko: string];
+const MID: Record<FlavorAxis, readonly [Mid, Mid, Mid]> = {
+  sweet: [['Off-dry', '살짝 달콤'], ['Sweet', '달콤'], ['Quite sweet', '꽤 달콤']],
+  acidity: [['Gentle', '은은한 산미'], ['Fresh', '상큼'], ['Tart', '새콤']],
+  umami: [['Subtle', '은은'], ['Savory', '감칠맛 있음'], ['Rich', '진함']],
+  tannin: [['Soft', '부드러움'], ['Medium', '적당히 떫음'], ['Firm', '떫음']],
+  body: [['Light', '가벼움'], ['Medium', '중간'], ['Full', '묵직']],
+  carbonation: [['Light fizz', '약한 탄산'], ['Fizzy', '적당한 탄산'], ['Lively', '강한 탄산']],
+  alcohol: [['Subtle', '은은'], ['Warming', '따뜻함'], ['Hot', '화끈']],
+  finish: [['Brief', '짧은 편'], ['Medium', '중간'], ['Long', '긴 편']],
+  fruity: [['Hint', '은은한 과일'], ['Fruity', '과일향'], ['Juicy', '진한 과일']],
+  floral_herbal: [['Hint', '은은'], ['Present', '느껴짐'], ['Clear', '선명']],
+  nutty_roasted: [['Hint', '은은'], ['Nutty', '고소함'], ['Toasty', '진한 고소함']],
+  oak_vanilla: [['Hint of oak', '은은한 오크'], ['Oaky', '오크'], ['Rich oak', '진한 오크']],
+  spicy: [['Hint', '은은'], ['Spiced', '스파이시'], ['Spicy', '맵싸함']],
+  yeast_earthy: [['Hint', '은은'], ['Present', '느껴짐'], ['Clear', '선명']],
+  peat_smoky: [['Wisp of smoke', '은은한 스모크'], ['Smoky', '스모키'], ['Peaty', '진한 피트']],
+};
+
+export function intensityWord(ax: FlavorAxis, v: number): string {
+  const info = AXIS_INFO[ax];
+  if (v <= SCORE_MIN) return info.lo;
+  if (v >= SCORE_MAX) return info.hi;
+  const [en, ko] = MID[ax][v <= 3 ? 0 : v <= 6 ? 1 : 2];
+  return tr(en, ko);
+}

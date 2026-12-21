@@ -20,12 +20,15 @@ export function closeAuthPatch(s: BUState): Partial<BUState> {
   };
 }
 
+// 사진첩에서 고른 사진과 자르기 상태를 비우는 패치 — 카메라로 돌아가기, 등록 완료, 계정 전환에서 같이 쓴다.
+export const NO_PHOTO = { photo: null, photoOwner: null, photoSize: null, photoCrop: null, scanIntent: null } as const;
+
 // 계정·세션이 바뀔 때 진행 중 스캔 잠금과 이전 계정의 사진·캡처·결과를 모두 비우는 상태 패치.
 export function resetScanPatch(
-  s: Pick<BUState, 'scanning' | 'step' | 'scanResultOn' | 'photo' | 'photoOwner' | 'capture' | 'scanResult'>,
+  s: Pick<BUState, 'scanning' | 'scanReady' | 'scanResultOn' | 'photo' | 'photoOwner' | 'capture' | 'scanResult'>,
 ): Partial<BUState> {
-  if (!s.scanning && s.step === 0 && !s.scanResultOn && !s.photo && !s.photoOwner && !s.capture && !s.scanResult) {
+  if (!s.scanning && !s.scanReady && !s.scanResultOn && !s.photo && !s.photoOwner && !s.capture && !s.scanResult) {
     return {};
   }
-  return { scanning: false, step: 0, scanResultOn: false, photo: null, photoOwner: null, capture: null, scanResult: null };
+  return { ...NO_PHOTO, scanning: false, scanReady: false, scanResultOn: false, capture: null, scanResult: null };
 }

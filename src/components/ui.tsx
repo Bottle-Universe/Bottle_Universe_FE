@@ -121,6 +121,7 @@ export function Btn({
 
 // 서브 화면(상세·추천·리포트·인사이트) 상단 "← Close" 바 — 스크롤 영역 밖에 두어 맨 위에 고정.
 // 배경을 칠해 아래로 스크롤되는 내용이 바 뒤로 가려지게 한다. 아래 ScrollView 는 paddingTop 0 으로 붙인다.
+export const CLOSE_BAR_H = 58 + 44 + 4; // 위 여백 + 버튼 + 아래 여백
 // right: 오른쪽 끝에 둘 작은 동작(예: 상세의 저장 별). 없으면 지금과 같다.
 export function CloseBar({ onPress, transparent = false, right }: { onPress: () => void; transparent?: boolean; right?: React.ReactNode }) {
   return (

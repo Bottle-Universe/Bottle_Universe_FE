@@ -1,30 +1,31 @@
-// ReviewSheet — 바틀 상세의 "리뷰 작성" 팝업. 짧은 리뷰(15축 슬라이더) | 긴 리뷰(본문 → LLM 분석) 중 택1.
+// ReviewSheet — 바틀 상세의 "리뷰 작성" 팝업. 짧은 리뷰(향미 점수) | 긴 리뷰(본문 → LLM 분석) 중 택1.
 // 대표 리뷰 1개 정책: 수정 시 방식 변경 가능, 저장하면 서버가 기존 점수를 새 점수로 교체한다.
+// 방식 선택 화면은 두지 않는다 — 위쪽 탭이 같은 선택을 하므로, 열면 바로 점수 탭(기존 리뷰면 그 방식)으로 시작한다.
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, BackHandler, Easing, KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
-import Slider from '@react-native-community/slider';
+import { Animated, BackHandler, Easing, KeyboardAvoidingView, LayoutAnimation, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { C, font, ink, paper, radius, shadow } from '../theme/tokens';
+import type { Cat } from '../data/bottles';
 import { Btn, FormNotice, T } from '../components/ui';
-import { AXIS_INFO, FLAVOR_AXES, FlavorAxis, FlavorScores, SCORE_MAX, SCORE_MIN, emptyScores, ratedCount } from '../reviews/axes';
+import { motionReduced } from '../components/Motion';
+import { IntensitySlider } from '../components/IntensitySlider';
+import { AXIS_INFO, FlavorAxis, FlavorScores, SCORE_MAX, SCORE_MIN, emptyScores, ratedCount } from '../reviews/axes';
+import { SHORT_MIN_RATED, intensityWord, orderedAxes } from '../reviews/focus';
 import { LONG_MAX, LONG_MIN, Review, ReviewType, reviewApi, reviewErrorMessage } from '../reviews/api';
 import { AiConsentModal } from '../components/AiConsentModal';
 import { setAiConsent, useAiConsent } from '../legal/aiConsent';
 import { tr } from '../i18n';
 
-const SLIDER_REST = 5; // 미평가 축의 썸 표시 위치 — 값으로 제출되지 않음
-
-type Step = 'pick' | ReviewType;
-
 export default function ReviewSheet({
-  productId, name, existing, onClose, onSaved,
+  productId, name, cat, existing, onClose, onSaved,
 }: {
   productId: string;
   name: string;
+  cat?: Cat | null;
   existing: Review | null;
   onClose: () => void;
   onSaved: (r: Review) => void;
 }) {
-  const [step, setStep] = useState<Step>(existing ? existing.type : 'pick');
+  const [step, setStep] = useState<ReviewType>(existing ? existing.type : 'short');
   // 짧은 리뷰 초안 — 기존 짧은 리뷰면 그 점수, 아니면 전부 null(슬라이더 기본값 자동 제출 금지)
   const [scores, setScores] = useState<FlavorScores>(() =>
     existing && existing.type === 'short' ? { ...existing.scores } : emptyScores());
@@ -33,7 +34,8 @@ export default function ReviewSheet({
   const [err, setErr] = useState<string | null>(null);
   const aiConsent = useAiConsent();
   const [consentOpen, setConsentOpen] = useState(false);
-  const [aiDeclinedNote, setAiDeclinedNote] = useState(false);
+  // 슬라이더를 끄는 동안 시트 스크롤을 잠근다 — 손가락이 살짝 위아래로 흔들려도 점수 대신 화면이 움직이지 않게
+  const [sliding, setSliding] = useState(false);
 
   // 등장 — 배경 페이드 + 시트 슬라이드업
   const anim = useRef(new Animated.Value(0)).current;
@@ -41,10 +43,19 @@ export default function ReviewSheet({
     Animated.timing(anim, { toValue: 1, duration: 240, easing: Easing.bezier(0.2, 0.7, 0.2, 1), useNativeDriver: true }).start();
   }, [anim]);
 
+  // 탭 전환 — 시트 높이는 LayoutAnimation 으로 이어 바꾸고, 내용은 TabSwap 이 고른 탭 쪽에서 밀려 들어오게 한다
+  const switched = useRef(false); // 처음 열 때는 시트 등장 애니메이션만, 탭을 바꿨을 때만 밀려 들어온다
+  const switchTo = (v: ReviewType) => {
+    setErr(null);
+    switched.current = true;
+    if (!motionReduced()) LayoutAnimation.configureNext({ duration: 280, update: { type: LayoutAnimation.Types.easeInEaseOut } });
+    setStep(v);
+  };
+
   const rated = ratedCount(scores);
   const bodyLen = body.trim().length;
-  const switching = !!existing && step !== 'pick' && step !== existing.type;
-  const canSubmit = !busy && (step === 'short' ? rated > 0 : step === 'long' ? bodyLen >= LONG_MIN && bodyLen <= LONG_MAX : false);
+  const switching = !!existing && step !== existing.type;
+  const canSubmit = !busy && (step === 'short' ? rated >= SHORT_MIN_RATED : bodyLen >= LONG_MIN && bodyLen <= LONG_MAX);
 
   const setAxis = (ax: FlavorAxis, v: number | null) =>
     setScores((s) => ({ ...s, [ax]: v == null ? null : Math.max(SCORE_MIN, Math.min(SCORE_MAX, Math.round(v))) }));
@@ -74,24 +85,29 @@ export default function ReviewSheet({
 
   const handleConsentAgree = async () => {
     setConsentOpen(false);
-    setAiDeclinedNote(false);
     await setAiConsent('granted');
     void saveReview();
   };
 
   const handleConsentDecline = async () => {
     setConsentOpen(false);
+    // 거부하면 보내지 않고 그대로 둔다 — 다시 등록을 누르면 동의 창이 다시 뜬다
     await setAiConsent('denied');
-    setAiDeclinedNote(true);
+  };
+
+  // 닫기 요청 — 바깥 탭·닫기 버튼·Android 뒤로가기 공통. 묻지 않고 바로 닫는다(저장 중에만 막는다).
+  const requestClose = () => {
+    if (busy) return;
+    onClose();
   };
 
   // Android 뒤로가기 — 작성 창만 닫는다(저장 중엔 무시). 앱 전체 처리(useHardwareBack)보다 나중에 등록돼 먼저 받는다.
-  const backRef = useRef({ busy, consentOpen, onClose });
-  backRef.current = { busy, consentOpen, onClose };
+  const backRef = useRef({ consentOpen, requestClose });
+  backRef.current = { consentOpen, requestClose };
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (backRef.current.consentOpen) { setConsentOpen(false); return true; }
-      if (!backRef.current.busy) backRef.current.onClose();
+      backRef.current.requestClose();
       return true;
     });
     return () => sub.remove();
@@ -99,9 +115,9 @@ export default function ReviewSheet({
 
   return (
     <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 10 }}>
-      {/* 배경 — 탭하면 닫힘(저장 중엔 잠금) */}
+      {/* 배경 — 탭하면 닫기(저장 중엔 잠금) */}
       <Animated.View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: paper(72), opacity: anim }}>
-        <Pressable style={{ flex: 1 }} onPress={busy ? undefined : onClose} accessibilityLabel={tr('Close review', '리뷰 닫기')} />
+        <Pressable style={{ flex: 1 }} onPress={requestClose} accessibilityLabel={tr('Close review', '리뷰 닫기')} />
       </Animated.View>
 
       <KeyboardAvoidingView
@@ -124,66 +140,51 @@ export default function ReviewSheet({
           }}
         >
           {/* 헤더 */}
-          <View style={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 10, flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <T style={{ fontSize: 10, letterSpacing: 10 * 0.11, textTransform: 'uppercase', color: ink(55) }}>
-                {existing ? tr('Edit your review', '리뷰 수정') : tr('Add a review', '리뷰 쓰기')}
-              </T>
-              <T sb numberOfLines={1} style={{ fontSize: 16.5, marginTop: 4 }}>{name}</T>
-            </View>
-            <Btn kind="ghost" label={tr('Close', '닫기')} onPress={busy ? undefined : onClose} textStyle={{ fontSize: 12 }} />
+          <View style={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 12, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <T sb numberOfLines={1} style={{ flex: 1, fontSize: 17 }}>{name}</T>
+            <Btn kind="ghost" label={tr('Close', '닫기')} onPress={requestClose} textStyle={{ fontSize: 13 }} />
           </View>
 
-          {/* 방식 전환 — 작성 단계에서만 */}
-          {step !== 'pick' && (
-            <View style={{ paddingHorizontal: 20 }}>
-              <Segmented value={step} onChange={(v) => { setErr(null); setStep(v); }} disabled={busy} />
-              {switching && (
-                <T style={{ fontSize: 10.5, lineHeight: 15, color: ink(55), marginTop: 6 }}>
-                  {existing!.type === 'short'
-                    ? tr('Saving replaces your previous quick review and its scores.', '저장하면 이전 간단 리뷰와 점수를 대신해요.')
-                    : tr('Saving replaces your previous written review and its scores.', '저장하면 이전 글 리뷰와 점수를 대신해요.')}
-                </T>
-              )}
-            </View>
-          )}
+          {/* 방식 전환 탭 */}
+          <View style={{ paddingHorizontal: 20 }}>
+            <Segmented value={step} onChange={switchTo} disabled={busy} />
+            {switching && (
+              <T style={{ fontSize: 12, lineHeight: 17, color: ink(60), marginTop: 6 }}>
+                {tr('Saving replaces your previous review.', '저장하면 이전 리뷰를 대신해요.')}
+              </T>
+            )}
+          </View>
 
           <ScrollView
             style={{ flexGrow: 0 }}
-            contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: 8 }}
+            scrollEnabled={!sliding}
+            contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 16 }}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
-            {step === 'pick' && <PickStep onPick={setStep} />}
-            {step === 'short' && <ShortStep scores={scores} setAxis={setAxis} disabled={busy} />}
-            {step === 'long' && (
-              <LongStep
-                body={body}
-                setBody={setBody}
-                disabled={busy}
-                aiDeclined={aiDeclinedNote || aiConsent === 'denied'}
-                onSwitchToShort={() => { setErr(null); setAiDeclinedNote(false); setStep('short'); }}
-              />
-            )}
+            <TabSwap key={step} from={step === 'long' ? 1 : -1} animate={switched.current}>
+              {step === 'short' && (
+                <ShortStep cat={cat} scores={scores} setAxis={setAxis} disabled={busy} onSlidingChange={setSliding} />
+              )}
+              {step === 'long' && (
+                <LongStep body={body} setBody={setBody} disabled={busy} />
+              )}
+            </TabSwap>
           </ScrollView>
 
           {/* 하단 액션 */}
-          {step !== 'pick' && (
-            <View style={{ paddingHorizontal: 20, paddingTop: 10, paddingBottom: 26, borderTopWidth: 1, borderTopColor: C.neutral200, gap: 8 }}>
-              {!!err && <FormNotice tone="error">{err}</FormNotice>}
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                <T style={{ flex: 1, fontSize: 10.5, color: ink(55) }}>
-                  {step === 'short'
-                    ? tr(`${rated} of ${FLAVOR_AXES.length} rated`, `${FLAVOR_AXES.length}개 중 ${rated}개 평가`) + (rated === 0 ? tr(' · rate at least one', ' · 하나 이상 평가해 주세요') : '')
-                    : bodyLen < LONG_MIN ? tr(`${LONG_MIN - bodyLen} more characters needed`, `${LONG_MIN - bodyLen}자 더 필요해요`) : `${bodyLen} / ${LONG_MAX}`}
-                </T>
-                {step === 'short' && rated > 0 && !busy && (
-                  <Btn kind="ghost" label={tr('Clear', '지우기')} textStyle={{ fontSize: 12 }} onPress={() => setScores(emptyScores())} />
-                )}
-                <Btn kind="primary" label={busy ? tr('Saving…', '저장 중…') : existing ? tr('Save changes', '변경 저장') : tr('Submit', '등록')} disabled={!canSubmit} onPress={submit} />
-              </View>
+          <View style={{ paddingHorizontal: 20, paddingTop: 10, paddingBottom: 26, borderTopWidth: 1, borderTopColor: C.neutral200, gap: 8 }}>
+            {!!err && <FormNotice tone="error">{err}</FormNotice>}
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              {/* 글 탭만 글자 수 안내. 점수 탭은 위 안내 한 줄로 충분하다 */}
+              <T style={{ flex: 1, fontSize: 12, lineHeight: 17, color: ink(60) }}>
+                {step === 'long'
+                  ? (bodyLen < LONG_MIN ? tr(`${LONG_MIN - bodyLen} more characters`, `${LONG_MIN - bodyLen}자 더`) : `${bodyLen} / ${LONG_MAX}`)
+                  : ''}
+              </T>
+              <Btn kind="primary" label={busy ? tr('Saving…', '저장 중…') : existing ? tr('Save changes', '변경 저장') : tr('Submit', '등록')} disabled={!canSubmit} onPress={submit} />
             </View>
-          )}
+          </View>
         </Animated.View>
       </KeyboardAvoidingView>
       <AiConsentModal
@@ -197,148 +198,248 @@ export default function ReviewSheet({
   );
 }
 
-// 작성 방식 선택 카드
-function PickStep({ onPick }: { onPick: (s: ReviewType) => void }) {
-  const card = (type: ReviewType, title: string, desc: string) => (
-    <Pressable
-      key={type}
-      onPress={() => onPick(type)}
-      style={({ pressed }) => [
-        { backgroundColor: C.card, borderRadius: radius, paddingVertical: 14, paddingHorizontal: 14 },
-        pressed && { opacity: 0.6 },
-      ]}
-    >
-      <T sb style={{ fontSize: 14 }}>{title}</T>
-      <T style={{ fontSize: 11.5, lineHeight: 17, color: ink(65), marginTop: 4 }}>{desc}</T>
-    </Pressable>
-  );
+// 탭 내용 등장 — 탭마다 key 로 새로 마운트돼 자기 값으로 한 번만 움직인다.
+// (값 하나를 0으로 되돌려 다시 돌리면 전환 중 다시 그려질 때 네이티브 쪽 값과 어긋나 내용이 안 보인 채 남을 수 있다)
+function TabSwap({ from, animate, children }: { from: 1 | -1; animate: boolean; children: React.ReactNode }) {
+  const on = animate && !motionReduced();
+  const v = useRef(new Animated.Value(on ? 0 : 1)).current;
+  useEffect(() => {
+    if (!on) return;
+    const t = Animated.timing(v, { toValue: 1, duration: 280, easing: EASE, useNativeDriver: true });
+    t.start();
+    return () => t.stop();
+  }, [on, v]);
   return (
-    <View style={{ gap: 10, paddingBottom: 20 }}>
-      <T style={{ fontSize: 11.5, lineHeight: 17, color: ink(65) }}>
-        {tr('Choose one way to review. You can switch later — your scores will be replaced, not added twice.', '리뷰 방식을 하나 고르세요. 나중에 바꿀 수 있어요 — 점수는 두 번 더해지지 않고 바뀌어요.')}
-      </T>
-      {card('short', tr('Quick review', '간단 리뷰'), tr('Rate the flavor notes you noticed on 0–10 sliders.', '느낀 향미를 0–10 슬라이더로 평가해요.'))}
-      {card('long', tr('Written review', '글 리뷰'), tr('Describe the taste in your own words — our AI turns it into flavor scores.', '맛을 내 말로 적어 주세요 — AI가 향미 점수로 바꿔요.'))}
-    </View>
+    <Animated.View style={{ opacity: v, transform: [{ translateX: v.interpolate({ inputRange: [0, 1], outputRange: [24 * from, 0] }) }] }}>
+      {children}
+    </Animated.View>
   );
 }
 
 function Segmented({ value, onChange, disabled }: { value: ReviewType; onChange: (v: ReviewType) => void; disabled?: boolean }) {
+  // 선택 표시가 두 탭 사이를 미끄러져 옮겨 간다
+  const [w, setW] = useState(0);
+  const pos = useRef(new Animated.Value(value === 'long' ? 1 : 0)).current;
+  useEffect(() => {
+    const to = value === 'long' ? 1 : 0;
+    if (motionReduced()) { pos.setValue(to); return; }
+    Animated.spring(pos, { toValue: to, speed: 22, bounciness: 4, useNativeDriver: true }).start();
+  }, [value, pos]);
+  const half = Math.max(0, (w - 6) / 2);
   const opt = (v: ReviewType, label: string) => {
     const on = value === v;
     return (
       <Pressable
         key={v}
         onPress={disabled || on ? undefined : () => onChange(v)}
-        style={{ flex: 1, paddingVertical: 7, borderRadius: radius - 3, alignItems: 'center', backgroundColor: on ? C.accent100 : 'transparent' }}
+        style={{ flex: 1, paddingVertical: 9, alignItems: 'center' }}
         accessibilityRole="tab"
         accessibilityState={{ selected: on }}
       >
-        <T sb style={{ fontSize: 12, color: on ? C.accent800 : ink(55) }}>{label}</T>
+        <T sb style={{ fontSize: 14, color: on ? C.accent800 : ink(60) }}>{label}</T>
       </Pressable>
     );
   };
   return (
-    <View style={{ flexDirection: 'row', padding: 3, borderRadius: radius, backgroundColor: C.card }}>
-      {opt('short', tr('Quick', '간단'))}
-      {opt('long', tr('Written', '글'))}
+    <View onLayout={(e) => setW(e.nativeEvent.layout.width)} style={{ flexDirection: 'row', padding: 3, borderRadius: radius, backgroundColor: C.card }}>
+      {w > 0 && (
+        <Animated.View
+          pointerEvents="none"
+          style={{
+            position: 'absolute', top: 3, bottom: 3, left: 3, width: half, borderRadius: radius - 3, backgroundColor: C.accent100,
+            transform: [{ translateX: pos.interpolate({ inputRange: [0, 1], outputRange: [0, half] }) }],
+          }}
+        />
+      )}
+      {opt('short', tr('Rate notes', '점수로 평가'))}
+      {opt('long', tr('Write', '글로 쓰기'))}
     </View>
   );
 }
 
-// 짧은 리뷰 — 축별 슬라이더. 손대지 않은 축은 null(흐리게), 슬라이더를 만지면 평가로 전환.
-function ShortStep({ scores, setAxis, disabled }: { scores: FlavorScores; setAxis: (ax: FlavorAxis, v: number | null) => void; disabled?: boolean }) {
+// 짧은 리뷰 — 처음에는 향미를 버블로만 보여 주고, 버블을 누르면 그 버블이 제자리에서 한 줄 너비로 늘어나 슬라이더 카드가 된다.
+// 한 번에 하나만 열린다. 15개를 모두 보여 주고, 주종별 주요 6개를 앞에 둔다.
+// 버블을 열기만 해서는 점수가 들어가지 않는다 — 슬라이더를 누르거나 끌어야 평가된다(null=평가 안 함 유지).
+const EASE = Easing.bezier(0.2, 0.7, 0.2, 1);
+
+// 다음 화면 배치 변화를 부드럽게 잇는다 — 버블이 카드로 늘어나고 옆 버블이 비켜 가는 움직임, 시트 높이 변화까지 한 번에.
+// 같은 네이티브 뷰의 크기·위치가 바뀌는 것이라 버블이 카드로 '변하는' 것처럼 보인다. 동작 줄이기 설정이면 건너뛴다.
+function morphNext() {
+  if (motionReduced()) return;
+  LayoutAnimation.configureNext({
+    duration: 360,
+    update: { type: LayoutAnimation.Types.spring, springDamping: 0.82 },
+    create: { type: LayoutAnimation.Types.easeInEaseOut, property: LayoutAnimation.Properties.opacity, duration: 220 },
+    delete: { type: LayoutAnimation.Types.easeInEaseOut, property: LayoutAnimation.Properties.opacity, duration: 140 },
+  });
+}
+
+function ShortStep({
+  cat, scores, setAxis, disabled, onSlidingChange,
+}: {
+  cat?: Cat | null;
+  scores: FlavorScores;
+  setAxis: (ax: FlavorAxis, v: number | null) => void;
+  disabled?: boolean;
+  onSlidingChange: (sliding: boolean) => void;
+}) {
+  const [active, setActive] = useState<FlavorAxis | null>(null);
+  const open = (ax: FlavorAxis | null) => {
+    morphNext();
+    setActive(ax);
+  };
   return (
     <View>
-      <T style={{ fontSize: 11, lineHeight: 16, color: ink(60), marginBottom: 6 }}>
-        {tr('Rate how strong each note is — not how much you like it. 0 means you didn’t notice it; leave a note untouched if you’re not sure.', '좋고 싫음이 아니라 각 향미가 얼마나 강했는지 평가해요. 0은 느끼지 못했다는 뜻이고, 잘 모르겠으면 건드리지 않고 두세요.')}
+      <T style={{ fontSize: 13, color: ink(60), marginBottom: 12 }}>
+        {tr(`What did you taste? Pick at least ${SHORT_MIN_RATED}.`, `어떤 맛을 느꼈나요? ${SHORT_MIN_RATED}개 이상 골라 주세요.`)}
       </T>
-      {FLAVOR_AXES.map((ax) => {
-        const v = scores[ax];
-        const on = v != null;
-        const info = AXIS_INFO[ax];
-        return (
-          <View key={ax} style={{ paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: ink(6) }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <T sb style={{ flex: 1, fontSize: 12.5, color: on ? C.text : ink(60) }}>{info.label}</T>
-              <T sb style={{ fontSize: 13, minWidth: 22, textAlign: 'right', color: on ? C.accent700 : ink(35) }}>{on ? String(v) : '—'}</T>
-              <Pressable
-                onPress={on && !disabled ? () => setAxis(ax, null) : undefined}
-                hitSlop={8}
-                style={{ width: 44, alignItems: 'flex-end', opacity: on ? 1 : 0 }}
-                accessibilityLabel={tr(`Clear ${info.label}`, `${info.label} 지우기`)}
-                disabled={!on || disabled}
-              >
-                <T style={{ fontSize: 10.5, color: ink(55) }}>{tr('Clear', '지우기')}</T>
-              </Pressable>
-            </View>
-            <View style={{ opacity: on ? 1 : 0.4 }}>
-              <Slider
-                style={{ height: 30, marginHorizontal: Platform.OS === 'android' ? -12 : 0 }}
-                minimumValue={SCORE_MIN}
-                maximumValue={SCORE_MAX}
-                step={1}
-                value={on ? (v as number) : SLIDER_REST}
-                disabled={disabled}
-                onSlidingStart={(x: number) => { if (!on) setAxis(ax, x); }}
-                onValueChange={(x: number) => setAxis(ax, x)}
-                onSlidingComplete={(x: number) => setAxis(ax, x)}
-                minimumTrackTintColor={on ? C.accent : C.neutral300}
-                maximumTrackTintColor={C.neutral300}
-                thumbTintColor={on ? C.accent : C.neutral600}
-                accessibilityLabel={tr(`${info.label} intensity`, `${info.label} 강도`)}
-              />
-            </View>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: -4 }}>
-              <T style={{ fontSize: 9, color: ink(40) }}>{`0 · ${info.lo}`}</T>
-              <T style={{ fontSize: 9, color: ink(40) }}>{`${info.hi} · 10`}</T>
-            </View>
-          </View>
-        );
-      })}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {orderedAxes(cat).map((ax) => (
+          <FlavorBubble
+            key={ax}
+            ax={ax}
+            v={scores[ax]}
+            open={active === ax}
+            onToggle={() => open(active === ax ? null : ax)}
+            onDone={() => open(null)}
+            setAxis={setAxis}
+            disabled={disabled}
+            onSlidingChange={onSlidingChange}
+          />
+        ))}
+      </View>
     </View>
   );
 }
 
-// 긴 리뷰 — 본문 입력. 분석은 저장 후 서버에서 비동기로 진행.
-function LongStep({
-  body, setBody, disabled, aiDeclined, onSwitchToShort,
+// 눌렀을 때 살짝 들어갔다 돌아오는 스프링
+function usePressScale() {
+  const scale = useRef(new Animated.Value(1)).current;
+  const to = (v: number) => Animated.spring(scale, { toValue: v, speed: 40, bounciness: 7, useNativeDriver: true }).start();
+  return { scale, pressIn: () => to(0.94), pressOut: () => to(1) };
+}
+
+// 향미 버블 ↔ 슬라이더 카드. 바깥 뷰 하나가 닫힘/열림 모양을 오가야 LayoutAnimation 이 크기를 이어서 늘린다
+// (뷰를 갈아 끼우면 사라졌다 나타나는 전환이 된다). 이름 줄은 두 상태에서 같은 자리·크기라 그대로 남고, 슬라이더만 뒤따라 떠오른다.
+function FlavorBubble({
+  ax, v, open, onToggle, onDone, setAxis, disabled, onSlidingChange,
 }: {
-  body: string;
-  setBody: (s: string) => void;
+  ax: FlavorAxis;
+  v: number | null;
+  open: boolean;
+  onToggle: () => void;
+  /** 확인 — 카드를 접어 버블로 되돌린다 */
+  onDone: () => void;
+  setAxis: (ax: FlavorAxis, v: number | null) => void;
   disabled?: boolean;
-  aiDeclined?: boolean;
-  onSwitchToShort: () => void;
+  onSlidingChange: (sliding: boolean) => void;
 }) {
+  const { scale, pressIn, pressOut } = usePressScale();
+  const enter = useRef(new Animated.Value(open ? 1 : 0)).current;
+  useEffect(() => {
+    if (!open) { enter.setValue(0); return; }
+    // 모양이 먼저 늘어나고 슬라이더는 살짝 뒤에 떠오른다
+    const t = Animated.timing(enter, { toValue: 1, duration: 260, delay: motionReduced() ? 0 : 120, easing: EASE, useNativeDriver: true });
+    t.start();
+    return () => t.stop();
+  }, [open, enter]);
+  const on = v != null;
+  const info = AXIS_INFO[ax];
+  const word = on ? intensityWord(ax, v as number) : '';
+  const valueText = on ? `${word} (${v})` : '';
+  return (
+    <Animated.View
+      style={[
+        { borderRadius: 20, borderWidth: 1.5, transform: [{ scale }] },
+        open
+          ? { width: '100%', borderColor: C.accent, backgroundColor: C.card, paddingHorizontal: 15, paddingBottom: 12 }
+          : { borderColor: on ? 'transparent' : C.neutral300, backgroundColor: on ? C.accent100 : 'transparent', paddingHorizontal: 15 },
+      ]}
+    >
+      {/* 이름 줄 — 닫혀 있으면 버블 전체, 열려 있으면 카드 머리. 누르면 열고 닫는다 */}
+      <Pressable
+        onPress={onToggle}
+        onPressIn={open ? undefined : pressIn}
+        // 누르는 동안 카드로 바뀌어도 크기가 줄어든 채 남지 않도록 놓을 때는 항상 되돌린다
+        onPressOut={pressOut}
+        style={{ minHeight: 37, flexDirection: 'row', alignItems: 'center', gap: 8 }}
+        accessibilityRole="button"
+        accessibilityLabel={`${info.label}, ${on ? valueText : tr('not rated', '평가 안 함')}`}
+        accessibilityState={{ expanded: open }}
+      >
+        <T sb style={{ fontSize: 14, color: open || on ? C.accent800 : ink(85), flex: open ? 1 : undefined }}>{info.label}</T>
+        {/* 닫힌 버블의 세기 — 숫자 대신 작은 막대라 카드를 닫아도 항목끼리 한눈에 비교된다 */}
+        {!open && on && (
+          <View style={{ width: 26, height: 4, borderRadius: 2, backgroundColor: C.neutral300, overflow: 'hidden' }}>
+            <View style={{ width: `${((v as number) - SCORE_MIN) / (SCORE_MAX - SCORE_MIN) * 100}%`, height: '100%', borderRadius: 2, backgroundColor: C.gold }} />
+          </View>
+        )}
+        {/* 세기 표현과 점수 — 슬라이더를 움직이면 같이 바뀐다(예: 살짝 달콤 (3) → 꽤 달콤 (7)) */}
+        {open && (on
+          ? <T sb style={{ fontSize: 14, color: C.gold }}>{valueText}</T>
+          : <T style={{ fontSize: 13, color: ink(50) }}>{tr('Drag or tap to set', '끌거나 눌러서 정하기')}</T>)}
+      </Pressable>
+      {open && (
+        <Animated.View style={{ opacity: enter, transform: [{ translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [6, 0] }) }] }}>
+          <IntensitySlider
+            value={v}
+            onChange={(x) => setAxis(ax, x)}
+            valueText={valueText}
+            label={tr(`${info.label} intensity`, `${info.label} 세기`)}
+            disabled={disabled}
+            onSlidingChange={onSlidingChange}
+          />
+          {/* 0과 10이 무슨 뜻인지(예: 드라이 ↔ 아주 달콤) */}
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12, marginTop: -8 }}>
+            <T numberOfLines={1} style={{ flexShrink: 1, fontSize: 12, color: ink(45) }}>{info.lo}</T>
+            <T numberOfLines={1} style={{ flexShrink: 1, fontSize: 12, color: ink(45), textAlign: 'right' }}>{info.hi}</T>
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 12, minHeight: 34 }}>
+            {/* 지우기 = 평가 안 함(null)으로 되돌림. 0(느끼지 못함)과 다르다 */}
+            {on && !disabled ? (
+              <Pressable
+                onPress={() => setAxis(ax, null)}
+                hitSlop={10}
+                style={{ minHeight: 34, justifyContent: 'center', paddingRight: 12 }}
+                accessibilityRole="button"
+                accessibilityLabel={tr(`Clear ${info.label}`, `${info.label} 지우기`)}
+              >
+                <T style={{ fontSize: 13, color: ink(55) }}>{tr('Clear', '지우기')}</T>
+              </Pressable>
+            ) : <View />}
+            {/* 확인 — 카드를 접는다. 점수는 끄는 순간 이미 들어가 있어 여기서 따로 저장하지 않는다 */}
+            <Pressable
+              onPress={onDone}
+              disabled={disabled}
+              style={({ pressed }) => ({
+                minHeight: 34, paddingHorizontal: 14, borderRadius: 10, justifyContent: 'center',
+                backgroundColor: C.accent, opacity: pressed ? 0.75 : 1,
+              })}
+              accessibilityRole="button"
+            >
+              <T sb style={{ fontSize: 13, color: C.bg }}>{tr('Done', '확인')}</T>
+            </Pressable>
+          </View>
+        </Animated.View>
+      )}
+    </Animated.View>
+  );
+}
+
+// 긴 리뷰 — 본문 입력. 분석은 저장 후 서버에서 비동기로 진행(외부 AI 전송 동의는 등록할 때 AiConsentModal 이 받는다).
+function LongStep({ body, setBody, disabled }: { body: string; setBody: (s: string) => void; disabled?: boolean }) {
   return (
     <View style={{ paddingBottom: 6, gap: 10 }}>
-      <T style={{ fontSize: 11, lineHeight: 16, color: ink(60) }}>
-        {tr('Describe the aroma, palate and finish. After you submit, our AI (Anthropic) scores the flavor notes you mention — notes you don’t mention stay unrated.', '향, 맛, 여운을 적어 주세요. 등록하면 외부 AI(Anthropic)가 언급한 향미에 점수를 매겨요 — 언급하지 않은 향미는 평가하지 않아요.')}
+      <T style={{ fontSize: 13, color: ink(60) }}>
+        {tr('Write about the aroma, taste and finish.', '향, 맛, 여운을 자유롭게 적어 주세요.')}
       </T>
-      {aiDeclined && (
-        <View style={{ backgroundColor: C.card, borderRadius: radius, padding: 12, gap: 8, borderWidth: 1, borderColor: C.neutral200 }}>
-          <T style={{ fontSize: 11.5, lineHeight: 17, color: ink(75) }}>
-            {tr(
-              'External AI data sharing is declined, so written reviews are not sent for AI analysis. You can rate flavor notes directly without AI using a quick review, or tap Submit to review consent again.',
-              '외부 AI 데이터 전송을 거부해 글 리뷰는 전송하지 않아요. AI 없이 간단 리뷰(슬라이더)로 평가하거나, 등록을 눌러 다시 동의할 수 있어요.',
-            )}
-          </T>
-          <Btn
-            kind="secondary"
-            label={tr('Switch to quick review (no AI)', '간단 리뷰로 전환 (AI 미사용)')}
-            onPress={disabled ? undefined : onSwitchToShort}
-            style={{ alignSelf: 'flex-start' }}
-            textStyle={{ fontSize: 12 }}
-          />
-        </View>
-      )}
       <TextInput
         value={body}
         onChangeText={(t) => setBody(t.slice(0, LONG_MAX))}
         editable={!disabled}
         multiline
         textAlignVertical="top"
-        placeholder={tr('e.g. Rich dried fruit and toffee on the nose, a warming oaky palate with a hint of smoke and a long, spicy finish.', '예: 진한 말린 과일과 토피 향, 은은한 스모크가 감도는 따뜻한 오크 풍미, 길고 스파이시한 여운.')}
+        placeholder={tr('e.g. Dried fruit and toffee, a hint of smoke, a long finish', '예: 말린 과일과 토피 향, 은은한 스모크, 긴 여운')}
         placeholderTextColor={ink(40)}
         maxLength={LONG_MAX}
         style={{

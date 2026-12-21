@@ -25,6 +25,7 @@ const STUBS = {
   'expo-camera': './stubs/expo-camera.mjs',
   'expo-image-picker': './stubs/expo-image-picker.mjs',
   'expo-linking': './stubs/expo-linking.mjs',
+  'expo-haptics': './stubs/expo-haptics.mjs',
   '@react-native-async-storage/async-storage': './stubs/async-storage.mjs',
 };
 
@@ -74,8 +75,8 @@ export async function resolve(specifier, context, nextResolve) {
     return { url: new URL('./stubs/bottles.mjs', import.meta.url).href, shortCircuit: true };
   }
   if (
-    (specifier === '../data/atlas' && (context.parentURL?.includes('/src/state/store.tsx') || context.parentURL?.includes('/src/screens/'))) ||
-    (specifier === '../data/dogam' && (context.parentURL?.includes('/src/screens/') || context.parentURL?.includes('/src/components/'))) ||
+    (specifier === '../data/atlas' && (context.parentURL?.includes('/src/state/store.tsx') || context.parentURL?.includes('/src/screens/') || context.parentURL?.endsWith('/src/analytics/insights.ts'))) ||
+    (specifier === '../data/dogam' && (context.parentURL?.includes('/src/screens/') || context.parentURL?.includes('/src/components/') || context.parentURL?.endsWith('/src/analytics/insights.ts'))) ||
     (specifier === './dogam' && context.parentURL?.includes('/src/data/demo.ts')) ||
     (specifier === '../components/Cosmos' && context.parentURL?.includes('/src/screens/')) ||
     (specifier === '../three/UniverseView' && context.parentURL?.includes('/src/screens/UniverseScreen.tsx'))
