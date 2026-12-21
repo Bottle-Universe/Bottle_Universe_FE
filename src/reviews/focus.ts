@@ -1,6 +1,7 @@
 // reviews/focus.ts — 간단 리뷰 화면의 순수 규칙. 화면(ReviewSheet)과 분리해 테스트한다.
 import type { Cat } from '../data/bottles';
-import { FLAVOR_AXES, SCORE_MAX, SCORE_MIN } from './axes';
+import { AXIS_INFO, FLAVOR_AXES, SCORE_MAX, SCORE_MIN } from './axes';
+import { tr } from '../i18n';
 import type { FlavorAxis, FlavorScores } from './axes';
 
 // 주종별로 먼저 보여 줄 6개. 15개를 한꺼번에 늘어놓으면 부담이 커서 나머지는 '더 보기'로 접는다.
@@ -41,4 +42,33 @@ export function isDraftDirty(
 ): boolean {
   if (FLAVOR_AXES.some((ax) => (initial.scores[ax] ?? null) !== (current.scores[ax] ?? null))) return true;
   return initial.body.trim() !== current.body.trim();
+}
+
+// 점수에 따라 바뀌는 세기 표현 — 슬라이더를 움직이면 숫자 옆 말이 같이 바뀐다.
+// 0·10은 AXIS_INFO 의 양 끝 표현(lo·hi)을 그대로 쓰고, 그 사이 세 구간(1–3·4–6·7–9)만 여기서 정한다.
+type Mid = readonly [en: string, ko: string];
+const MID: Record<FlavorAxis, readonly [Mid, Mid, Mid]> = {
+  sweet: [['Off-dry', '살짝 달콤'], ['Sweet', '달콤'], ['Quite sweet', '꽤 달콤']],
+  acidity: [['Gentle', '은은한 산미'], ['Fresh', '상큼'], ['Tart', '새콤']],
+  umami: [['Subtle', '은은'], ['Savory', '감칠맛 있음'], ['Rich', '진함']],
+  tannin: [['Soft', '부드러움'], ['Medium', '적당히 떫음'], ['Firm', '떫음']],
+  body: [['Light', '가벼움'], ['Medium', '중간'], ['Full', '묵직']],
+  carbonation: [['Light fizz', '약한 탄산'], ['Fizzy', '적당한 탄산'], ['Lively', '강한 탄산']],
+  alcohol: [['Subtle', '은은'], ['Warming', '따뜻함'], ['Hot', '화끈']],
+  finish: [['Brief', '짧은 편'], ['Medium', '중간'], ['Long', '긴 편']],
+  fruity: [['Hint', '은은한 과일'], ['Fruity', '과일향'], ['Juicy', '진한 과일']],
+  floral_herbal: [['Hint', '은은'], ['Present', '느껴짐'], ['Clear', '선명']],
+  nutty_roasted: [['Hint', '은은'], ['Nutty', '고소함'], ['Toasty', '진한 고소함']],
+  oak_vanilla: [['Hint of oak', '은은한 오크'], ['Oaky', '오크'], ['Rich oak', '진한 오크']],
+  spicy: [['Hint', '은은'], ['Spiced', '스파이시'], ['Spicy', '맵싸함']],
+  yeast_earthy: [['Hint', '은은'], ['Present', '느껴짐'], ['Clear', '선명']],
+  peat_smoky: [['Wisp of smoke', '은은한 스모크'], ['Smoky', '스모키'], ['Peaty', '진한 피트']],
+};
+
+export function intensityWord(ax: FlavorAxis, v: number): string {
+  const info = AXIS_INFO[ax];
+  if (v <= SCORE_MIN) return info.lo;
+  if (v >= SCORE_MAX) return info.hi;
+  const [en, ko] = MID[ax][v <= 3 ? 0 : v <= 6 ? 1 : 2];
+  return tr(en, ko);
 }

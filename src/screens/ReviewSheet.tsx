@@ -8,7 +8,7 @@ import { C, font, ink, paper, radius, shadow } from '../theme/tokens';
 import type { Cat } from '../data/bottles';
 import { Btn, FormNotice, T } from '../components/ui';
 import { AXIS_INFO, FlavorAxis, FlavorScores, SCORE_MAX, SCORE_MIN, emptyScores, ratedCount } from '../reviews/axes';
-import { isDraftDirty, restHasScore, scoreAt, splitAxes } from '../reviews/focus';
+import { intensityWord, isDraftDirty, restHasScore, scoreAt, splitAxes } from '../reviews/focus';
 import { LONG_MAX, LONG_MIN, Review, ReviewType, reviewApi, reviewErrorMessage } from '../reviews/api';
 import { AiConsentModal } from '../components/AiConsentModal';
 import { setAiConsent, useAiConsent } from '../legal/aiConsent';
@@ -276,7 +276,8 @@ function AxisRow({ ax, v, setAxis, disabled }: { ax: FlavorAxis; v: number | nul
     <View style={{ paddingTop: 10 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 28 }}>
         <T sb style={{ flex: 1, fontSize: 14.5, color: on ? C.text : ink(75) }}>{info.label}</T>
-        {on && <T sb style={{ fontSize: 14.5, color: C.accent700 }}>{String(v)}</T>}
+        {/* 점수와 세기 표현 — 슬라이더를 움직이면 같이 바뀐다(예: 3 · 살짝 달콤 → 7 · 꽤 달콤) */}
+        {on && <T sb style={{ fontSize: 14.5, color: C.accent700 }}>{`${v} · ${intensityWord(ax, v as number)}`}</T>}
         {/* 지우기 = 평가 안 함(null)으로 되돌림. 0(느끼지 못함)과 다르다 */}
         {on && !disabled && (
           <Pressable
@@ -304,6 +305,7 @@ function AxisRow({ ax, v, setAxis, disabled }: { ax: FlavorAxis; v: number | nul
           maximumTrackTintColor={C.neutral300}
           thumbTintColor={C.accent}
           accessibilityLabel={tr(`${info.label} intensity`, `${info.label} 강도`)}
+          accessibilityValue={{ text: `${v} · ${intensityWord(ax, v as number)}` }}
         />
       ) : (
         // 평가 전 — 슬라이더 대신 누르는 빈 막대(손잡이 없음). 스크롤 중에는 눌림이 취소돼 스치기만 해서는 점수가 들어가지 않는다.
@@ -322,6 +324,13 @@ function AxisRow({ ax, v, setAxis, disabled }: { ax: FlavorAxis; v: number | nul
         >
           <View style={{ height: 4, borderRadius: 2, backgroundColor: C.neutral300 }} />
         </Pressable>
+      )}
+      {/* 평가 전에는 0과 10이 무슨 뜻인지(예: 드라이 ↔ 아주 달콤) 막대 아래 양 끝에 보인다. 평가하면 숫자 옆 표현이 대신한다 */}
+      {!on && (
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12, marginTop: -6 }}>
+          <T numberOfLines={1} style={{ flexShrink: 1, fontSize: 12, color: ink(45) }}>{info.lo}</T>
+          <T numberOfLines={1} style={{ flexShrink: 1, fontSize: 12, color: ink(45), textAlign: 'right' }}>{info.hi}</T>
+        </View>
       )}
     </View>
   );

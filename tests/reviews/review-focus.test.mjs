@@ -74,3 +74,25 @@ test('isDraftDirty: 점수·본문이 처음과 다를 때만 true', () => {
   assert.equal(isDraftDirty(fromSaved, { scores: { ...saved, sweet: 5 }, body: '' }), true);
   assert.equal(isDraftDirty(fromSaved, { scores: { ...saved, sweet: null }, body: '' }), true, '지우기도 변경');
 });
+
+test('intensityWord: 0·10은 양 끝 표현, 그 사이는 세 구간으로 바뀐다(한/영)', async () => {
+  const { intensityWord } = await import('../../src/reviews/focus.ts');
+  const { AXIS_INFO } = await import('../../src/reviews/axes.ts');
+  const { setLang } = await import('../../src/i18n/index.ts');
+  for (const lang of ['ko', 'en']) {
+    setLang(lang);
+    for (const ax of FLAVOR_AXES) {
+      assert.equal(intensityWord(ax, 0), AXIS_INFO[ax].lo, `${lang} ${ax} 0`);
+      assert.equal(intensityWord(ax, 10), AXIS_INFO[ax].hi, `${lang} ${ax} 10`);
+      const words = [0, 1, 3, 4, 6, 7, 9, 10].map((v) => intensityWord(ax, v));
+      for (const w of words) assert.ok(w && w.length > 0, `${lang} ${ax} 빈 표현 없음`);
+      assert.equal(words[1], words[2], `${lang} ${ax} 1–3 같은 구간`);
+      assert.equal(words[3], words[4], `${lang} ${ax} 4–6 같은 구간`);
+      assert.equal(words[5], words[6], `${lang} ${ax} 7–9 같은 구간`);
+      assert.equal(new Set([words[0], words[1], words[3], words[5], words[7]]).size, 5, `${lang} ${ax} 다섯 단계가 모두 다름: ${words}`);
+    }
+  }
+  setLang('ko');
+  assert.equal(intensityWord('sweet', 3), '살짝 달콤');
+  assert.equal(intensityWord('sweet', 7), '꽤 달콤');
+});
