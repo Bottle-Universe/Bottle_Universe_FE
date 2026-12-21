@@ -113,6 +113,15 @@ const pressRight = async (title, right) => {
   assert.equal(hit?.right, right, `${title} 버튼`);
   await act(async () => { hit.onRight(); });
 };
+// 접근성 이름으로 누를 수 있는 요소를 찾아 누른다(⋯ 메뉴 등)
+const pressLabel = async (label) => {
+  const key = Object.keys(container).find((k) => k.startsWith('__reactContainer$'));
+  let hit = null;
+  const visit = (f) => { if (!f || hit) return; const p = f.memoizedProps; if (p?.accessibilityLabel === label && p?.onPress) hit = p; visit(f.child); visit(f.sibling); };
+  visit(container[key].stateNode.current);
+  assert.ok(hit, `${label} 버튼`);
+  await act(async () => { hit.onPress(); });
+};
 const serve = (over = {}) => mockFetch(async (req) => {
   paths.push(req.path);
   if (over[req.path]) return over[req.path]();
@@ -126,39 +135,44 @@ const taste = () => BU.resetTasted([{ id: ID, iso: '826', cat: 'beer', cl: 'belg
 beforeEach(async () => { Platform.OS = 'ios'; setLang('ko'); paths = []; await clearSession(); secure.__reset(); asyncStore.__reset(); });
 afterEach(async () => { if (root) await act(async () => { root.unmount(); }); root = null; BU.resetTasted([]); });
 
-test('섹션 순서: 내 리뷰 → 향미 → 기본 정보 → 비슷한 바틀 → 지구본에서 보기', async () => {
+test('섹션 순서: 내 리뷰 → 향미 → 기본 정보 → 비슷한 바틀. 지구본·시음 취소는 아래에 없다', async () => {
   serve();
   const ctx = await mount({});
   taste();
   await act(async () => { ctx.set({ detailId: ID }); });
   await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
   const t = text();
-  const at = ['Westmalle Tripel', '내 리뷰', '전체 보기', '기본 정보', '비슷한 바틀', '지구본에서 보기', '시음 기록에서 지우기'].map((s) => t.indexOf(s));
+  const at = ['Westmalle Tripel', '내 리뷰', '전체 보기', '기본 정보', '비슷한 바틀'].map((s) => t.indexOf(s));
   assert.ok(at.every((v) => v >= 0), JSON.stringify(at));
   assert.deepEqual(at, [...at].sort((a, b) => a - b));
-  for (const s of ['United Kingdom', 'Antwerp', 'Belgian Tripel']) assert.ok(t.slice(at[3], at[4]).includes(s), `기본 정보에 ${s}`);
+  // 나라는 위쪽 줄(누르면 지구본)에만, 기본 정보에는 지역만. 한국어 화면에서 영어 스타일명은 숨긴다
+  assert.ok(t.slice(0, at[0]).includes('United Kingdom'), '위쪽 나라 이름');
+  assert.ok(t.slice(at[3], at[4]).includes('Antwerp') && !t.slice(at[3], at[4]).includes('United Kingdom'), '기본 정보는 지역만');
+  assert.ok(!t.includes('Belgian Tripel'), '영어 스타일명 숨김');
+  for (const gone of ['지구본에서 보기', '시음 기록에서 지우기']) assert.ok(!t.includes(gone), gone);
+  assert.ok(t.includes('⋯'), '⋯ 메뉴');
 });
 
-test('향미는 강한 순 5개, 비슷한 바틀은 3개만 보이고 펼치면 모두 보인다. 다른 바틀로 옮기면 다시 접힌다', async () => {
+test('향미는 강한 순 5개(세기 표현), 펼치면 모두. 비슷한 바틀은 가로 카드로 모두. 다른 바틀로 옮기면 다시 접힌다', async () => {
   serve();
   const ctx = await mount({});
   taste();
   await act(async () => { ctx.set({ detailId: ID }); });
   await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
   const label = (i) => AXIS_INFO[FLAVOR_AXES[i]].label;
-  assert.ok(text().includes('7.0') && text().includes(label(4)));
-  assert.ok(!text().includes('6.5'), '여섯 번째부터는 접힌다');
-  assert.ok(text().includes('Similar 3') && !text().includes('Similar 4'));
+  assert.ok(text().includes(label(4)) && text().includes('꽤 달콤'), '다섯 번째까지 + 세기 표현');
+  assert.ok(!text().includes(label(5)), '여섯 번째부터는 접힌다');
+  for (const i of [1, 2, 3, 4, 5]) assert.ok(text().includes(`Similar ${i}`), `비슷한 바틀 ${i}`);
+  assert.ok(text().includes('92%'), '유사도');
   await pressRight('향미', '전체 보기');
-  await pressRight('비슷한 바틀', '더 보기');
-  assert.ok(text().includes('6.5') && text().includes(label(14)));
-  assert.ok(text().includes('Similar 5'));
+  assert.ok(text().includes(label(5)) && text().includes(label(14)));
   await pressRight('향미', '접기');
-  assert.ok(!text().includes('6.5'));
+  assert.ok(!text().includes(label(5)));
+  await pressRight('향미', '전체 보기');
   await act(async () => { ctx.set({ detailId: 'whisky_other' }); });
   await act(async () => { ctx.set({ detailId: ID }); });
   await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
-  assert.ok(!text().includes('Similar 4'), '다시 열면 접힌 상태');
+  assert.ok(!text().includes(label(5)), '다시 열면 접힌 상태');
 });
 
 test('서버 향미를 받지 못하면 앱의 육각 그래프를 바로 보여 주고, 미시음 바틀은 이름·향미를 가린 채 서버를 부르지 않는다', async () => {
@@ -180,7 +194,7 @@ test('서버 향미를 받지 못하면 앱의 육각 그래프를 바로 보여
   assert.deepEqual(paths.filter((p) => p.includes(id)), []);
 });
 
-test('주종·시음은 한 번만: 서버 주종 원문이 부제에 겹치지 않고, 시음일은 한 줄, 원산지·지역은 한 줄', async () => {
+test('주종·시음·나라는 한 번만: 서버 주종 원문이 부제에 겹치지 않고, 시음일은 한 줄, 나라는 위쪽 줄에만', async () => {
   serve();
   // sub = 서버 주종 원문("맥주") — 예전에는 부제 첫 칸에 들어가 윗줄 주종과 겹쳤다
   const ctx = await mount({});
@@ -192,6 +206,27 @@ test('주종·시음은 한 번만: 서버 주종 원문이 부제에 겹치지 
   assert.ok(!t.includes('맥주 · 벨지안'), '부제에 주종이 다시 나오지 않음');
   assert.ok(!t.includes('시음함') && !t.includes('시음일'), '시음 표시는 날짜 줄 하나');
   assert.ok(/✦ 2026\D+12\D+20\D*시음/.test(t), t.slice(0, 200));
-  assert.ok(t.includes('United Kingdom · Antwerp'), '원산지·지역 한 줄');
-  assert.ok(!t.includes('지역'), '지역 줄은 따로 없음');
+  assert.equal(t.split('United Kingdom').length - 1, 1, '나라는 한 번');
+  assert.ok(t.includes('지역') && t.includes('Antwerp'), '기본 정보에는 지역');
+});
+
+test('⋯ 메뉴: 시음 기록에서 지우기 → 한 번 더 확인 → 지우면 상세가 닫힌다', async () => {
+  serve();
+  const ctx = await mount({});
+  taste();
+  await act(async () => { ctx.set({ detailId: ID }); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+  await pressLabel('더 보기');
+  assert.ok(text().includes('시음 기록에서 지우기'));
+  await pressLabel('메뉴 닫기');
+  assert.ok(!text().includes('시음 기록에서 지우기'), '바깥을 누르면 닫힘');
+  await pressLabel('더 보기');
+  const key = Object.keys(container).find((k) => k.startsWith('__reactContainer$'));
+  const find = (pred) => { let hit = null; const visit = (f) => { if (!f || hit) return; if (pred(f.memoizedProps)) hit = f.memoizedProps; visit(f.child); visit(f.sibling); }; visit(container[key].stateNode.current); return hit; };
+  await pressLabel('시음 기록에서 지우기');
+  assert.ok(text().includes('시음 기록에서 이 바틀을 지울까요?'), '확인 문구');
+  const rm = find((p) => p?.label === '지우기' && p?.onPress);
+  await act(async () => { rm.onPress(); });
+  assert.equal(text().trim(), '', '상세가 닫힘');
+  assert.ok(!BU.getTasted(ID), '시음 기록에서 빠짐');
 });
