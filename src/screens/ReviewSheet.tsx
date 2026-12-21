@@ -276,8 +276,8 @@ function AxisRow({ ax, v, setAxis, disabled }: { ax: FlavorAxis; v: number | nul
     <View style={{ paddingTop: 10 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 28 }}>
         <T sb style={{ flex: 1, fontSize: 14.5, color: on ? C.text : ink(75) }}>{info.label}</T>
-        {/* 점수와 세기 표현 — 슬라이더를 움직이면 같이 바뀐다(예: 3 · 살짝 달콤 → 7 · 꽤 달콤) */}
-        {on && <T sb style={{ fontSize: 14.5, color: C.accent700 }}>{`${v} · ${intensityWord(ax, v as number)}`}</T>}
+        {/* 세기 표현과 점수 — 슬라이더를 움직이면 같이 바뀐다(예: 살짝 달콤 (3) → 꽤 달콤 (7)) */}
+        {on && <T sb style={{ fontSize: 14.5, color: C.accent700 }}>{`${intensityWord(ax, v as number)} (${v})`}</T>}
         {/* 지우기 = 평가 안 함(null)으로 되돌림. 0(느끼지 못함)과 다르다 */}
         {on && !disabled && (
           <Pressable
@@ -305,7 +305,7 @@ function AxisRow({ ax, v, setAxis, disabled }: { ax: FlavorAxis; v: number | nul
           maximumTrackTintColor={C.neutral300}
           thumbTintColor={C.accent}
           accessibilityLabel={tr(`${info.label} intensity`, `${info.label} 강도`)}
-          accessibilityValue={{ text: `${v} · ${intensityWord(ax, v as number)}` }}
+          accessibilityValue={{ text: `${intensityWord(ax, v as number)} (${v})` }}
         />
       ) : (
         // 평가 전 — 슬라이더 대신 누르는 빈 막대(손잡이 없음). 스크롤 중에는 눌림이 취소돼 스치기만 해서는 점수가 들어가지 않는다.
