@@ -2,7 +2,7 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
-import { mockFetch, reply } from '../auth/helpers.mjs';
+import { loginBody, mockFetch, reply } from '../auth/helpers.mjs';
 import * as secure from '../auth/stubs/expo-secure-store.mjs';
 import * as asyncStore from '../auth/stubs/async-storage.mjs';
 import { Platform } from '../auth/stubs/react-native.mjs';
@@ -80,7 +80,7 @@ function collectText(node) {
 const { createRoot } = await import('react-dom/client');
 const { BUProvider, useBU } = await import('../../src/state/store.tsx');
 const { BU } = await import('../../src/data/bottles.ts');
-const { clearSession } = await import('../../src/auth/session.ts');
+const { clearSession, setSession } = await import('../../src/auth/session.ts');
 const { setLang } = await import('../../src/i18n/index.ts');
 const { FLAVOR_AXES, AXIS_INFO } = await import('../../src/reviews/axes.ts');
 const { default: DetailScreen } = await import('../../src/screens/DetailScreen.tsx?flags=pub0,desc0');
@@ -124,7 +124,7 @@ const pressLabel = async (label) => {
 };
 const serve = (over = {}) => mockFetch(async (req) => {
   paths.push(req.path);
-  if (over[req.path]) return over[req.path]();
+  if (over[req.path]) return over[req.path](req);
   if (req.path === `/v1/products/${ID}`) return reply(200, PRODUCT);
   if (req.path === `/v1/products/${ID}/flavor`) return reply(200, FLAVOR);
   if (req.path === `/v1/products/${ID}/recommendations`) return reply(200, RECS);
@@ -229,4 +229,68 @@ test('⋯ 메뉴: 시음 기록에서 지우기 → 한 번 더 확인 → 지�
   await act(async () => { rm.onPress(); });
   assert.equal(text().trim(), '', '상세가 닫힘');
   assert.ok(!BU.getTasted(ID), '시음 기록에서 빠짐');
+});
+
+// 이름 없이 props 모양으로 요소를 찾는다(닫기 막대·스크롤 영역 등)
+const findProps = (pred) => {
+  const key = Object.keys(container).find((k) => k.startsWith('__reactContainer$'));
+  let hit = null;
+  const visit = (f) => { if (!f || hit) return; if (pred(f.memoizedProps)) hit = f.memoizedProps; visit(f.child); visit(f.sibling); };
+  visit(container[key].stateNode.current);
+  return hit;
+};
+
+test('닫기 막대: 배경을 칠하지 않고 화면 위에 떠 있다. 내용이 밑으로 들어가면 흐림이 켜지고, 맨 위로 오면 꺼진다', async () => {
+  serve();
+  const ctx = await mount({});
+  taste();
+  await act(async () => { ctx.set({ detailId: ID }); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+  const bar = () => findProps((p) => p && typeof p === 'object' && 'scrolled' in p && typeof p.onPress === 'function');
+  const scroll = findProps((p) => p?.onScroll && p?.contentContainerStyle);
+  assert.equal(bar().scrolled, false);
+  assert.equal(scroll.contentContainerStyle.paddingTop, 58 + 44 + 4, '내용은 막대 높이만큼 내려서 시작');
+  await act(async () => { scroll.onScroll({ nativeEvent: { contentOffset: { y: 60 } } }); });
+  assert.equal(bar().scrolled, true);
+  await act(async () => { scroll.onScroll({ nativeEvent: { contentOffset: { y: 0 } } }); });
+  assert.equal(bar().scrolled, false);
+});
+
+test('내 리뷰: 카드 대신 섹션 제목 + 수정 링크, 삭제는 ⋯ 메뉴의 리뷰 지우기 → 확인 → 지우면 다시 향미 버블', async () => {
+  await setSession(loginBody());
+  const scores = Object.fromEntries(FLAVOR_AXES.map((a) => [a, null]));
+  FLAVOR_AXES.slice(0, 4).forEach((a, i) => { scores[a] = 3 + i; });
+  let deleted = 0;
+  serve({
+    [`/v1/products/${ID}/reviews/me`]: (req) => {
+      if (req.method === 'DELETE') { deleted += 1; return new Response(null, { status: 204 }); }
+      if (deleted) return reply(404, { error: { code: 'review_not_found' } });
+      return reply(200, {
+        id: 'rev-1', product_id: ID, type: 'short', body: null, scores,
+        analysis: { status: 'not_required', attempts: 0, error_code: null, analyzed_at: null },
+        created_at: '2026-12-20T00:00:00Z', updated_at: '2026-12-20T00:00:00Z',
+      });
+    },
+  });
+  const ctx = await mount({ introOn: false, authReady: true, profile: { name: 'BottleFriend', email: 'a@b.com', joined: Date.now(), sub: 'user-uuid-1' } });
+  taste();
+  await act(async () => { ctx.set({ detailId: ID }); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 60)); });
+  const t = text();
+  assert.ok(t.includes('간단 리뷰') && t.includes('향미 4개를 평가했어요'), t.slice(0, 300));
+  const header = findProps((p) => p?.title === '내 리뷰');
+  assert.equal(header?.right, '수정', '제목 오른쪽 수정 링크');
+  assert.ok(!t.includes('삭제'), '본문에는 삭제 버튼이 없다');
+
+  await pressLabel('더 보기');
+  assert.ok(text().includes('리뷰 지우기') && text().includes('시음 기록에서 지우기'));
+  await pressLabel('리뷰 지우기');
+  assert.ok(text().includes('이 바틀에 쓴 내 리뷰를 지울까요?'));
+  const rm = findProps((p) => p?.label === '지우기' && p?.onPress);
+  await act(async () => { rm.onPress(); await new Promise((r) => setTimeout(r, 30)); });
+  assert.equal(deleted, 1, 'DELETE 한 번');
+  const after = text();
+  assert.ok(!after.includes('리뷰 지우기'), '메뉴가 닫힘');
+  assert.ok(after.includes('어떤 맛이었나요?'), '리뷰가 없어져 향미 버블로');
+  assert.ok(BU.getTasted(ID), '시음 기록은 그대로');
 });
