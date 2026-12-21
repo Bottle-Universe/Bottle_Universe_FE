@@ -1,5 +1,5 @@
 import { useAtlasInsets } from '../theme/useAtlasInsets';
-// 도전과제 탭 — 일일 과제(마젠타 메달) + 전체 과제(시안 메달)
+// 도전과제 탭 — 주별 과제(마젠타 메달) + 전체 과제(시안 메달)
 // 진행 데이터는 실제 시음 기록(BU.tastedList — 계정별 DB 로드)에서 파생. 별도 상태 저장 없음.
 import React, { useMemo, useState } from 'react';
 import { Animated, ScrollView, View, useWindowDimensions } from 'react-native';
@@ -12,8 +12,14 @@ import { Btn, Card, Divider, Overline, ProgressBar, SectionHeader, T, Tag } from
 import { PressScale, Reveal, useGrow } from '../components/Motion';
 import { CheckIcon, ChevronIcon, QuestIcon } from '../components/Icons';
 import { locale, tr, useLang } from '../i18n';
+import { weekIndex, weekStart } from '../lib/week';
 
 // ── 과제 파생 계산 — AccountScreen과 공유 ──
+
+// 향미 계열이 속한 주종 — 여기 없는 계열(셰리·피트·럼 등)은 위스키·증류주
+const CL_CAT: Record<string, Cat> = {
+  belgian: 'beer', hoppy: 'beer', stout: 'beer', lager: 'beer', ginjo: 'sake', junmai: 'sake', white: 'wine', red: 'wine', spark: 'wine',
+};
 
 export type QuestAction = 'scan' | 'globe' | null;
 export interface QuestRow {
@@ -36,9 +42,9 @@ export interface QuestData {
   clCnt: Record<string, number>;
   quests: QuestRow[];
   questDone: number;
-  dailyQuests: QuestRow[];
-  dailyDone: number;
-  today: Date;
+  weeklyQuests: QuestRow[];
+  weeklyDone: number;
+  weekEnd: Date; // 이번 주 과제의 마지막 날(일요일)
 }
 
 export function computeQuestData(registered: string[]): QuestData {
@@ -77,27 +83,27 @@ export function computeQuestData(registered: string[]): QuestData {
   const quests = QDEF.map(toRow);
   const questDone = quests.filter((q) => q.done).length;
 
-  // 일일 과제 — 날짜 시드 로테이션, "오늘 시음한 레코드(at 타임스탬프)" 기준
-  const today = new Date();
-  const isToday = (at?: number) => {
-    if (!at) return false;
-    const d = new Date(at);
-    return d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth() && d.getDate() === today.getDate();
-  };
-  const todayTasted = drunkArr.filter((r) => isToday(r.at));
-  const dSeed = today.getFullYear() * 10000 + (today.getMonth() + 1) * 100 + today.getDate();
+  // 주별 과제 — 주 번호로 돌아가며 고르고, 이번 주(월~일)에 시음한 레코드(at 타임스탬프)만 센다
+  const now = new Date();
+  const from = weekStart(now).getTime();
+  const next = weekStart(now, 1);
+  const weekTasted = drunkArr.filter((r) => !!r.at && r.at >= from && r.at < next.getTime());
+  const week = weekIndex(now);
   const clKeys = Object.keys(BU.clusters);
-  const pickCl = clKeys[dSeed % clKeys.length];
-  const pickCat = (['sake', 'wine', 'beer', 'whisky'] as const)[dSeed % 4];
-  const DDEF: Def[] = [
-    { t: tr('Taste of the day', '오늘의 시음'), ic: 'scan', d: tr('Register one bottle today', '오늘 바틀 하나를 등록하세요'), cur: Math.min(todayTasted.length, 1), max: 1, action: 'scan' },
-    { t: tr('Flavor of the day — ', '오늘의 향미 — ') + (BU.clusters[pickCl] ? BU.clusters[pickCl].ko : ''), ic: 'flask', d: tr('Taste one bottle from today’s flavor family', '오늘의 향미 계열 바틀 하나를 시음하세요'), cur: todayTasted.some((r) => r.cl === pickCl) ? 1 : 0, max: 1, action: 'globe' },
-    { t: tr('Category of the day — ', '오늘의 주종 — ') + BU.cats[pickCat].ko, ic: 'wine', d: tr('Taste one bottle of today’s category', '오늘의 주종 바틀 하나를 시음하세요'), cur: todayTasted.some((r) => r.cat === pickCat) ? 1 : 0, max: 1, action: 'globe' },
+  const pickCl = clKeys[week % clKeys.length];
+  // 향미 계열과 다른 주종을 골라 한 병으로 두 과제가 함께 끝나지 않게 한다
+  const cats = (['sake', 'wine', 'beer', 'whisky'] as const).filter((c) => c !== (CL_CAT[pickCl] ?? 'whisky'));
+  const pickCat = cats[week % cats.length];
+  const WDEF: Def[] = [
+    { t: tr('Tastings', '이번 주 시음'), ic: 'scan', d: tr('Register 3 bottles this week', '이번 주에 바틀 3개를 등록하세요'), cur: Math.min(weekTasted.length, 3), max: 3, action: 'scan' },
+    { t: tr('Flavor — ', '이번 주 향미 — ') + BU.clusters[pickCl].ko, ic: 'flask', d: tr('Taste one bottle from this week’s flavor family', '이번 주 향미 계열 바틀 하나를 시음하세요'), cur: weekTasted.some((r) => r.cl === pickCl) ? 1 : 0, max: 1, action: 'globe' },
+    { t: tr('Category — ', '이번 주 주종 — ') + BU.cats[pickCat].ko, ic: 'wine', d: tr('Taste one bottle of this week’s category', '이번 주 주종 바틀 하나를 시음하세요'), cur: weekTasted.some((r) => r.cat === pickCat) ? 1 : 0, max: 1, action: 'globe' },
   ];
-  const dailyQuests = DDEF.map(toRow);
-  const dailyDone = dailyQuests.filter((q) => q.done).length;
+  const weeklyQuests = WDEF.map(toRow);
+  const weeklyDone = weeklyQuests.filter((q) => q.done).length;
+  const weekEnd = new Date(next.getFullYear(), next.getMonth(), next.getDate() - 1);
 
-  return { drunkArr, ctryKeys, drunkCtry, catCnt, clCnt, quests, questDone, dailyQuests, dailyDone, today };
+  return { drunkArr, ctryKeys, drunkCtry, catCnt, clCnt, quests, questDone, weeklyQuests, weeklyDone, weekEnd };
 }
 
 // ── 진행 링 — 처음 보일 때 0에서 차오른다 ──
@@ -130,9 +136,9 @@ function questGo(set: ReturnType<typeof useBU>['set'], action: QuestAction) {
 }
 const actLabel = (a: QuestAction) => a === 'scan' ? tr('Scan', '스캔') : a === 'globe' ? tr('Globe', '지구본') : '';
 
-// ── 요약 — 배지 진행 링 + 다음 목표 + 오늘의 진행 ──
-function Summary({ quests, questDone, daily, dailyDone, next }: {
-  quests: QuestRow[]; questDone: number; daily: QuestRow[]; dailyDone: number; next?: QuestRow;
+// ── 요약 — 배지 진행 링 + 다음 목표 + 이번 주 진행 ──
+function Summary({ quests, questDone, weekly, weeklyDone, next }: {
+  quests: QuestRow[]; questDone: number; weekly: QuestRow[]; weeklyDone: number; next?: QuestRow;
 }) {
   const pct = quests.length ? (questDone / quests.length) * 100 : 0;
   return (
@@ -154,19 +160,19 @@ function Summary({ quests, questDone, daily, dailyDone, next }: {
         )}
         <View style={{ height: 1, backgroundColor: ink(10), marginVertical: 13 }} />
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <T style={{ fontSize: 11.5, color: C.muted, flex: 1 }}>{tr('Today', '오늘의 과제')}</T>
-          {daily.map((q) => (
+          <T style={{ fontSize: 11.5, color: C.muted, flex: 1 }}>{tr('This week', '이번 주 과제')}</T>
+          {weekly.map((q) => (
             <View key={q.ic} style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: q.done ? C.accent2 : ink(16) }} />
           ))}
-          <T sb style={{ fontSize: 12, marginLeft: 2, fontVariant: ['tabular-nums'] }}>{dailyDone + '/' + daily.length}</T>
+          <T sb style={{ fontSize: 12, marginLeft: 2, fontVariant: ['tabular-nums'] }}>{weeklyDone + '/' + weekly.length}</T>
         </View>
       </View>
     </Card>
   );
 }
 
-// ── 오늘의 과제 한 줄 — 줄 전체를 누르면 바로 해당 화면으로 ──
-function DailyRow({ q }: { q: QuestRow }) {
+// ── 이번 주 과제 한 줄 — 줄 전체를 누르면 바로 해당 화면으로 ──
+function WeeklyRow({ q }: { q: QuestRow }) {
   const { set } = useBU();
   const body = (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 14, paddingHorizontal: 16 }}>
@@ -176,6 +182,12 @@ function DailyRow({ q }: { q: QuestRow }) {
       <View style={{ flex: 1, minWidth: 0 }}>
         <T sb numberOfLines={1} style={{ fontSize: 15, color: q.done ? C.muted : C.text }}>{q.t}</T>
         <T numberOfLines={2} style={{ fontSize: 12.5, lineHeight: 18, color: C.muted, marginTop: 2 }}>{q.d}</T>
+        {q.max > 1 && !q.done && (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 7 }}>
+            <ProgressBar pct={q.pct} height={4} style={{ flex: 1 }} />
+            <T style={{ fontSize: 12, color: C.muted, fontVariant: ['tabular-nums'] }}>{q.cur + '/' + q.max}</T>
+          </View>
+        )}
       </View>
       {q.done ? (
         <View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: C.accent2, alignItems: 'center', justifyContent: 'center' }}>
@@ -252,9 +264,10 @@ export default function QuestsScreen() {
   const { st } = useBU();
   // st.dataVersion — BU.drunk 변경(스캔 등록) 시 재계산 트리거
   const lang = useLang(); // 과제 제목·설명이 언어에 따라 달라 다시 계산
-  const qd = useMemo(() => computeQuestData(st.registered), [st.registered, st.dataVersion, lang]);
-  const { quests, questDone, dailyQuests, dailyDone, today } = qd;
-  const dailyReset = today.toLocaleDateString(locale(), { month: 'short', day: 'numeric' }) + tr(' · resets at midnight', ' · 자정에 초기화');
+  const week = weekIndex(new Date()); // 앱을 켜 둔 채 월요일이 되면 새 과제로 다시 계산
+  const qd = useMemo(() => computeQuestData(st.registered), [st.registered, st.dataVersion, lang, week]);
+  const { quests, questDone, weeklyQuests, weeklyDone, weekEnd } = qd;
+  const until = weekEnd.toLocaleDateString(locale(), { month: 'short', day: 'numeric', weekday: 'short' });
   // 다음 목표 — 진행률이 가장 높은 미완료 과제
   const next = useMemo(() => quests.filter((q) => !q.done).sort((a, b) => b.pct - a.pct)[0], [quests]);
   const [pick, setPick] = useState<string | null>(null);
@@ -274,16 +287,16 @@ export default function QuestsScreen() {
       </Reveal>
 
       <Reveal index={1}>
-        <Summary quests={quests} questDone={questDone} daily={dailyQuests} dailyDone={dailyDone} next={next} />
+        <Summary quests={quests} questDone={questDone} weekly={weeklyQuests} weeklyDone={weeklyDone} next={next} />
       </Reveal>
 
       <Reveal index={2}>
-        <SectionHeader title={tr('Today', '오늘의 과제')} right={dailyReset} />
+        <SectionHeader title={tr('This week', '이번 주 과제')} right={tr(`Until ${until}`, `${until}까지`)} />
         <Card>
-          {dailyQuests.map((q, i) => (
+          {weeklyQuests.map((q, i) => (
             <View key={q.ic}>
               {i > 0 && <Divider inset={70} />}
-              <DailyRow q={q} />
+              <WeeklyRow q={q} />
             </View>
           ))}
         </Card>
