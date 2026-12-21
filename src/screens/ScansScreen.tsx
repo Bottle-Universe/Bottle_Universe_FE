@@ -5,7 +5,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { useBU } from '../state/store';
 import { C, ink } from '../theme/tokens';
-import { Btn, CloseBar, FormNotice, NewsRule, Overline, T } from '../components/ui';
+import { Btn, CLOSE_BAR_H, CloseBar, FormNotice, NewsRule, Overline, T, useBarScroll } from '../components/ui';
 import { ScanItem, canSync, collectionErrorMessage, deleteScan, listScans } from '../collection/api';
 import { locale, tr } from '../i18n';
 
@@ -51,6 +51,8 @@ function ScanRow({ s, onOpen, onDelete }: { s: ScanItem; onOpen: (() => void) | 
 
 export default function ScansScreen() {
   const { st, set, openProduct } = useBU();
+  // 닫기 막대는 화면 위에 떠 있고, 내용이 밑으로 들어가면 흐려진다
+  const bar = useBarScroll();
   const signedIn = !!st.profile && !st.profile.ghost && canSync();
   const [items, setItems] = useState<ScanItem[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -80,8 +82,7 @@ export default function ScansScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <Cosmos />
-      <CloseBar onPress={() => set({ page: null })} />
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingTop: 0, paddingHorizontal: 22, paddingBottom: 48 }} showsVerticalScrollIndicator={false}>
+      <ScrollView style={{ flex: 1 }} onScroll={bar.onScroll} scrollEventThrottle={bar.scrollEventThrottle} contentContainerStyle={{ paddingTop: CLOSE_BAR_H, paddingHorizontal: 22, paddingBottom: 48 }} showsVerticalScrollIndicator={false}>
         <Overline>{tr('Bottle Universe · My account', 'Bottle Universe · 내 계정')}</Overline>
         <T sb style={{ fontSize: 24, letterSpacing: -0.4, marginTop: 4, marginBottom: 3 }}>{tr('Scan history', '스캔 기록')}</T>
         <T style={{ fontSize: 11, color: ink(55), lineHeight: 16 }}>{tr('Label scans made while signed in, newest first', '로그인한 상태로 찍은 라벨 스캔, 최신순')}</T>
@@ -113,6 +114,7 @@ export default function ScansScreen() {
           </>
         )}
       </ScrollView>
+      <CloseBar onPress={() => set({ page: null })} scrolled={bar.scrolled} />
     </View>
   );
 }

@@ -35,7 +35,7 @@ export default function AuthScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       {view === 'login' ? <LoginBackground /> : <Cosmos />}
-      <CloseBar onPress={close} transparent={view === 'login'} />
+      <CloseBar onPress={close} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         {view === 'login' ? (
           // 로그인 — 로고는 밤하늘 위에, 버튼은 모래 언덕 아래에 고정(스크롤 비활성).

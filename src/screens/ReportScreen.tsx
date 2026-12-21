@@ -6,7 +6,7 @@ import { BU } from '../data/bottles';
 import { tasteProfile } from '../analytics/taste';
 import { useBU } from '../state/store';
 import { C, ink } from '../theme/tokens';
-import { Btn, CloseBar, NewsRule, Overline, ProgressBar, T, TableRow } from '../components/ui';
+import { Btn, CLOSE_BAR_H, CloseBar, NewsRule, Overline, ProgressBar, T, TableRow, useBarScroll } from '../components/ui';
 import RadarChart from '../components/RadarChart';
 import { useRemote } from '../lib/useRemote';
 import { LEVEL_EN, getTasteReport } from '../catalog/api';
@@ -98,6 +98,8 @@ function ServerTasteReport({ refreshKey }: { refreshKey: string }) {
 
 export default function ReportScreen() {
   const { st, set } = useBU();
+  // 닫기 막대는 화면 위에 떠 있고, 내용이 밑으로 들어가면 흐려진다
+  const bar = useBarScroll();
   const lang = useLang(); // 리포트 문구가 언어에 따라 달라 다시 계산
   const tp = useMemo(() => tasteProfile(BU.tastedList()), [st.dataVersion, lang]); // eslint-disable-line react-hooks/exhaustive-deps
   const catMax = Math.max(1, ...tp.catMix.map((m) => m.count));
@@ -107,8 +109,7 @@ export default function ReportScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <Cosmos />
-      <CloseBar onPress={() => set({ page: null })} />
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingTop: 0, paddingHorizontal: 22, paddingBottom: 48 }} showsVerticalScrollIndicator={false}>
+      <ScrollView style={{ flex: 1 }} onScroll={bar.onScroll} scrollEventThrottle={bar.scrollEventThrottle} contentContainerStyle={{ paddingTop: CLOSE_BAR_H, paddingHorizontal: 22, paddingBottom: 48 }} showsVerticalScrollIndicator={false}>
         <Overline>{tr('Bottle Universe · My taste', 'Bottle Universe · 내 취향')}</Overline>
         <T sb style={{ fontSize: 24, letterSpacing: -0.4, marginTop: 4, marginBottom: 3 }}>{tr('Taste report', '취향 리포트')}</T>
 
@@ -177,6 +178,7 @@ export default function ReportScreen() {
           </>
         )}
       </ScrollView>
+      <CloseBar onPress={() => set({ page: null })} scrolled={bar.scrolled} />
     </View>
   );
 }

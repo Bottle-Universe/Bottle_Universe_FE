@@ -1,6 +1,7 @@
 // Night Atlas — shared controls
 import React from 'react';
-import { Animated, Pressable, StyleProp, StyleSheet, Text, TextInput, TextInputProps, TextProps, TextStyle, View, ViewStyle } from 'react-native';
+import { Animated, NativeScrollEvent, NativeSyntheticEvent, Platform, Pressable, StyleProp, StyleSheet, Text, TextInput, TextInputProps, TextProps, TextStyle, View, ViewStyle } from 'react-native';
+import { BlurView } from 'expo-blur';
 import { C, font, ink, radius, type as typography } from '../theme/tokens';
 import { tr } from '../i18n';
 import { ease, motionReduced, useCountUp } from './Motion';
@@ -119,16 +120,47 @@ export function Btn({
   );
 }
 
-// 서브 화면(상세·추천·리포트·인사이트) 상단 "← Close" 바 — 스크롤 영역 밖에 두어 맨 위에 고정.
-// 배경을 칠해 아래로 스크롤되는 내용이 바 뒤로 가려지게 한다. 아래 ScrollView 는 paddingTop 0 으로 붙인다.
+// 서브 화면(상세·추천·리포트·인사이트) 상단 "← Close" 바.
+// 배경을 칠하지 않는다 — 화면마다 깔린 별 하늘(Cosmos)이 상태 표시줄까지 끊기지 않게 이어지도록.
+// scrolled 를 넘기면 화면 위에 떠 있는 막대가 된다. 내용(ScrollView, paddingTop CLOSE_BAR_H)이 밑으로 지나가고,
+// 조금이라도 내리면 흐림·얇은 선이 서서히 나타나 막대와 내용이 겹쳐 보이지 않게 한다(iOS 내비게이션 막대 방식).
+// 흐림은 문서 안내대로 스크롤 내용보다 나중에 그려야 갱신되므로, 떠 있는 막대는 ScrollView 뒤에 둔다.
+export const CLOSE_BAR_H = 58 + 44 + 4; // 위 여백 + 버튼 + 아래 여백
 // right: 오른쪽 끝에 둘 작은 동작(예: 상세의 저장 별). 없으면 지금과 같다.
-export function CloseBar({ onPress, transparent = false, right }: { onPress: () => void; transparent?: boolean; right?: React.ReactNode }) {
+export function CloseBar({ onPress, right, scrolled }: { onPress: () => void; right?: React.ReactNode; scrolled?: boolean }) {
+  const floating = scrolled !== undefined;
+  const veil = React.useRef(new Animated.Value(scrolled ? 1 : 0)).current;
+  React.useEffect(() => {
+    if (!floating) return;
+    const a = Animated.timing(veil, { toValue: scrolled ? 1 : 0, duration: motionReduced() ? 0 : 180, easing: ease.out, useNativeDriver: true });
+    a.start();
+    return () => a.stop();
+  }, [veil, floating, scrolled]);
   return (
-    <View style={{ paddingTop: 58, paddingHorizontal: 22, paddingBottom: 4, backgroundColor: transparent ? 'transparent' : C.bg, zIndex: 2, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+    <View style={[{ paddingTop: 58, paddingHorizontal: 22, paddingBottom: 4, zIndex: 2, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+      floating && { position: 'absolute', top: 0, left: 0, right: 0 }]}>
+      {floating && (
+        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: veil }]}>
+          <BlurView intensity={38} tint="systemUltraThinMaterialDark" style={StyleSheet.absoluteFill} />
+          {/* Android 는 흐림 대신 반투명 막이라 조금 더 진하게 덮는다 */}
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: Platform.OS === 'ios' ? 'rgba(6,7,11,0.35)' : 'rgba(6,7,11,0.82)' }]} />
+          <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: StyleSheet.hairlineWidth, backgroundColor: ink(14) }} />
+        </Animated.View>
+      )}
       <Btn kind="ghost" label={tr('← Close', '← 닫기')} onPress={onPress} style={{ alignSelf: 'flex-start', marginLeft: -5 }} />
       {right}
     </View>
   );
+}
+
+// 떠 있는 CloseBar 와 짝 — 내용이 막대 밑으로 들어갔는지만 기억한다(매 프레임 값이 아니라 참/거짓이 바뀔 때만 다시 그림).
+export function useBarScroll() {
+  const [scrolled, setScrolled] = React.useState(false);
+  const onScroll = React.useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const next = e.nativeEvent.contentOffset.y > 4;
+    setScrolled((prev) => (prev === next ? prev : next));
+  }, []);
+  return { scrolled, onScroll, scrollEventThrottle: 16 };
 }
 
 export function StatNumber({ value, size = 26 }: { value: string | number; size?: number }) {

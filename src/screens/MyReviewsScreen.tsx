@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { useBU } from '../state/store';
 import { C, ink } from '../theme/tokens';
-import { Btn, CloseBar, FormNotice, NewsRule, Overline, T } from '../components/ui';
+import { Btn, CLOSE_BAR_H, CloseBar, FormNotice, NewsRule, Overline, T, useBarScroll } from '../components/ui';
 import { Review, canReview, reviewApi, reviewErrorMessage } from '../reviews/api';
 import { BU } from '../data/bottles';
 import { ReviewCard } from './ProductReviews';
@@ -12,6 +12,8 @@ import { tr } from '../i18n';
 
 export default function MyReviewsScreen() {
   const { st, set, openProduct } = useBU();
+  // 닫기 막대는 화면 위에 떠 있고, 내용이 밑으로 들어가면 흐려진다
+  const bar = useBarScroll();
   const signedIn = !!st.profile && !st.profile.ghost && canReview();
   const [items, setItems] = useState<Review[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -44,8 +46,7 @@ export default function MyReviewsScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <Cosmos />
-      <CloseBar onPress={() => set({ page: null })} />
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingTop: 0, paddingHorizontal: 22, paddingBottom: 48 }} showsVerticalScrollIndicator={false}>
+      <ScrollView style={{ flex: 1 }} onScroll={bar.onScroll} scrollEventThrottle={bar.scrollEventThrottle} contentContainerStyle={{ paddingTop: CLOSE_BAR_H, paddingHorizontal: 22, paddingBottom: 48 }} showsVerticalScrollIndicator={false}>
         <Overline>{tr('Bottle Universe · My account', 'Bottle Universe · 내 계정')}</Overline>
         <T sb style={{ fontSize: 24, letterSpacing: -0.4, marginTop: 4, marginBottom: 3 }}>{tr('My reviews', '내 리뷰')}</T>
         <T style={{ fontSize: 11, color: ink(55), lineHeight: 16 }}>{tr('Every review you’ve written, newest first', '내가 쓴 리뷰 전체, 최신순')}</T>
@@ -79,6 +80,7 @@ export default function MyReviewsScreen() {
           </>
         )}
       </ScrollView>
+      <CloseBar onPress={() => set({ page: null })} scrolled={bar.scrolled} />
     </View>
   );
 }
