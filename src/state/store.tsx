@@ -51,6 +51,7 @@ export interface BUState {
   backTo: BackPage | null; // 상세를 닫으면 돌아갈 서브 화면(목록에서 열었을 때). null 이면 탭 화면으로
   cats: Record<'sake' | 'wine' | 'beer' | 'whisky', boolean>;
   photo: string | null; // 업로드 사진 uri
+  photoOwner: { accountId: string; epoch: number } | null; // 업로드 사진을 고른 계정·세션 epoch
   camOn: boolean;
   camErr: CamErr;
   capture: string | null; // 스캔 크롭 uri
@@ -95,7 +96,7 @@ const initial: BUState = {
   tab: 'universe', page: null, scanning: false, step: 0, sel: null, focus: null,
   detailId: 'whisky_wp_0281', detailBottle: null, backTo: null,
   cats: { sake: true, wine: true, beer: true, whisky: true },
-  photo: null, camOn: false, camErr: null, capture: null,
+  photo: null, photoOwner: null, camOn: false, camErr: null, capture: null,
   hasScan: false, birth: null, registered: [], scanResultOn: false, scanResult: null, uniMode: null, atlasView: 'mine',
   searchOn: false, q: '', filterOn: false,
   flt: { cl: null, abvMin: 0, abvMax: 70 }, // 70 = 도감 실데이터 최고 ABV(67.5%) 커버 (61로 잡으면 캐스크스트렝스 위스키 일부가 필터 켜자마자 사라짐)
@@ -188,13 +189,22 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   const accountGenRef = useRef(0);
   // 결과 팝업 내 수동·웹 검색 공통 요청 번호 — 늦게 끝난 이전 검색이 최신 결과를 덮지 않게 막는다.
   const lookupSeqRef = useRef(0);
+  const prevAcctRef = useRef<string>(accountId(initial.profile));
 
-  // 진행 중 스캔 잠금 해제 — 계정 세대가 바뀌면 스캔 타이머와 scanning 상태를 즉시 초기화한다.
-  const resetScanInFlight = useCallback(() => {
+  // 진행 중 스캔 잠금 해제 및 이전 계정 사진·캡처·결과 초기화 — 원래 계정 기준으로 임시 파일도 정리한다.
+  const resetScanInFlight = useCallback((ownerAcct?: string) => {
     lookupSeqRef.current += 1;
     timers.current.forEach(clearTimeout);
     timers.current = [];
+    const cur = stRef.current;
+    const acctForCleanup = cur.photoOwner?.accountId ?? ownerAcct ?? prevAcctRef.current;
+    const staleUris = [...new Set([cur.photo, cur.capture].filter((u): u is string => typeof u === 'string' && u.length > 0))];
     set(resetScanPatch);
+    if (acctForCleanup && staleUris.length) {
+      for (const uri of staleUris) {
+        void auth.cleanupTempFileUri(acctForCleanup, uri);
+      }
+    }
   }, [set]);
 
   // 탈퇴 완료 시 메모리·화면·스캔 상태를 초기 상태로 되돌린다.
@@ -221,6 +231,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       scanning: false,
       step: 0,
       photo: null,
+      photoOwner: null,
       capture: null,
       scanResult: null,
       scanResultOn: false,
@@ -249,7 +260,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     // 인증 오류는 절대 탈퇴 완료로 추정하지 않으므로 로컬 시음 기록은 건드리지 않는다.
     auth.setForcedLogoutHandler((reason) => {
       accountGenRef.current += 1;
-      resetScanInFlight();
+      resetScanInFlight(accountId(stRef.current.profile));
       void setAiConsentScope(null);
       db.clearProfile();
       set({ profile: null, authError: auth.errorMessage(reason), authErrorCode: null, authErrorSupport: false });
@@ -312,8 +323,10 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   const acct = accountId(st.profile);
   useEffect(() => {
     let alive = true;
+    const prevAcct = prevAcctRef.current;
+    prevAcctRef.current = acct;
     accountGenRef.current += 1;
-    resetScanInFlight();
+    resetScanInFlight(prevAcct);
     const startGen = accountGenRef.current;
     const startAuthEpoch = auth.getSessionEpoch();
     const isCurrent = () =>
@@ -536,6 +549,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   // 로그인 화면의 "Continue as guest" 를 원탭으로 동작시킨다(백엔드 미배포 상황의 폴백 경로).
   const login = useCallback(() => {
     const s = stRef.current;
+    resetScanInFlight(accountId(s.profile));
     const name = s.authName.trim() || `Explorer ${Math.floor(1000 + Math.random() * 9000)}`;
     const p: Profile = { name, email: s.authEmail.trim() || undefined, joined: Date.now() };
     db.setProfile(p);
@@ -543,7 +557,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       profile: p, authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
       authError: null, authErrorCode: null, authErrorSupport: false, authNotice: null,
     });
-  }, [set]);
+  }, [resetScanInFlight, set]);
 
   // 이메일 로그인 (백엔드 로드맵 §3.2)
   const emailLogin = useCallback(async () => {
@@ -559,6 +573,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       const prev = await db.getProfile().catch(() => null);
       const p = auth.toProfile(session.user, prev);
       await db.setProfile(p);
+      resetScanInFlight(accountId(stRef.current.profile));
       set({
         profile: p, authBusy: null, authError: null, authErrorCode: null, authErrorSupport: false, authNotice: null,
         authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
@@ -567,7 +582,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     } catch (e) {
       set({ authBusy: null, authError: auth.errorMessage(e, { flow: 'login' }), authErrorCode: auth.errorCode(e), authErrorSupport: auth.errorNeedsSupport(e) });
     }
-  }, [set]);
+  }, [resetScanInFlight, set]);
 
   // 이메일 가입 — 성공해도 로그인은 안 됨(이메일 인증 전, §3.2). 인증 메일 안내 후 로그인 화면으로 전환.
   const emailSignup = useCallback(async () => {
@@ -633,6 +648,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       const prev = await db.getProfile().catch(() => null);
       const p = auth.toProfile(session.user, prev);
       await db.setProfile(p);
+      resetScanInFlight(accountId(stRef.current.profile));
       set({
         profile: p, emailVerify: { status: 'success', message: null },
         authError: null, authErrorCode: null, authErrorSupport: false, authNotice: null,
@@ -647,7 +663,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
         authView: 'login', authError: message, authErrorCode: auth.errorCode(e), authErrorSupport: auth.errorNeedsSupport(e), authNotice: null,
       });
     }
-  }, [set]);
+  }, [resetScanInFlight, set]);
 
   const dismissEmailVerify = useCallback(() => set({ emailVerify: null }), [set]);
 
@@ -682,6 +698,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       const p = auth.toProfile(session.user, prev);
       p.provider = provider;
       await db.setProfile(p);
+      resetScanInFlight(accountId(stRef.current.profile));
       set({
         profile: p, authBusy: null, authError: null, authErrorCode: null, authErrorSupport: false, authNotice: null,
         socialNicknamePrompt: null, authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
@@ -718,7 +735,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
         authErrorSupport: cancelled ? false : auth.errorNeedsSupport(e),
       });
     }
-  }, [set]);
+  }, [resetScanInFlight, set]);
 
   // socialNicknamePrompt 화면에서 "Continue" —
   // 1차 로그인에서 signup_token 을 받았으면 재로그인 없이 POST /v1/auth/oauth/complete 로 즉시 가입을 마친다.
@@ -743,6 +760,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       const p = auth.toProfile(session.user, prev);
       p.provider = provider;
       await db.setProfile(p);
+      resetScanInFlight(accountId(stRef.current.profile));
       set({
         profile: p, authBusy: null, authError: null, authErrorCode: null, authErrorSupport: false, authNotice: null,
         socialNicknamePrompt: null, authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
@@ -761,7 +779,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       }
       set({ authBusy: null, authError: auth.errorMessage(e, { flow: 'login' }), authErrorCode: code, authErrorSupport: auth.errorNeedsSupport(e) });
     }
-  }, [set, socialLogin]);
+  }, [resetScanInFlight, set, socialLogin]);
 
   const cancelSocialNickname = useCallback(() => {
     pendingAppleName.current = undefined;
@@ -772,7 +790,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   const logout = useCallback(() => {
     if (stRef.current.accountDeleting) return;
     accountGenRef.current += 1;
-    resetScanInFlight();
+    resetScanInFlight(accountId(stRef.current.profile));
     pendingSignupToken.current = null;
     pendingAppleName.current = undefined;
     void setAiConsentScope(null);

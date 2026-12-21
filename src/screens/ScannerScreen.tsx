@@ -166,6 +166,8 @@ export default function ScannerScreen() {
   profileRef.current = st.profile;
   const photoRef = useRef(st.photo);
   photoRef.current = st.photo;
+  const photoOwnerRef = useRef(st.photoOwner);
+  photoOwnerRef.current = st.photoOwner;
   const captureRef = useRef(st.capture);
   captureRef.current = st.capture;
   const activeTabRef = useRef(st.tab);
@@ -241,10 +243,18 @@ export default function ScannerScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 탈퇴 등으로 st.photo 가 비워지면 메모리의 base64 캐시도 즉시 폐기
+  // 탈퇴·로그아웃·계정 전환 등으로 st.photo 가 비워지거나 소유자·세션이 달라지면 메모리 base64 를 즉시 폐기
   useEffect(() => {
-    if (!st.photo) photoB64.current = null;
-  }, [st.photo]);
+    if (!st.photo) {
+      photoB64.current = null;
+      return;
+    }
+    const curAcct = accountId(st.profile);
+    const curEpoch = getSessionEpoch();
+    if (!st.photoOwner || st.photoOwner.accountId !== curAcct || st.photoOwner.epoch !== curEpoch) {
+      photoB64.current = null;
+    }
+  }, [st.photo, st.photoOwner, st.profile]);
 
   // 계정이 바뀌면 이전 계정의 사진 준비 오류 배너를 비운다
   useEffect(() => {
@@ -291,7 +301,7 @@ export default function ScannerScreen() {
         }
         const prevPhoto = photoRef.current;
         photoB64.current = prepared.base64;
-        set({ photo: prepared.uri });
+        set({ photo: prepared.uri, photoOwner: { accountId: acct, epoch: startEpoch } });
         if (preparedIsCache) void trackTempFileUri(acct, prepared.uri);
         // 상태 교체 뒤 더 이상 참조하지 않는 원본 캐시와 이전 출력만 정리한다(삭제 성공 시에만 추적 해제).
         if (a.uri !== prepared.uri && a.uri !== captureRef.current) {
@@ -310,7 +320,7 @@ export default function ScannerScreen() {
         }
         const prevPhoto = photoRef.current;
         photoB64.current = null;
-        set({ photo: null });
+        set({ photo: null, photoOwner: null });
         setPrepError(tr('Could not prepare the photo for scanning. Please try again.', '스캔할 사진을 준비하지 못했어요. 다시 시도해 주세요.'));
         if (a.uri !== captureRef.current) {
           void cleanupTempFileUri(acct, a.uri, { trackOnFailure: true });
@@ -415,12 +425,21 @@ export default function ScannerScreen() {
           return;
         }
       } else if (st.photo) {
+        // 전송 직전 사진을 고른 계정·세션 epoch 가 현재와 일치하는지 확인해 다르면 보내지 않고 정리한다.
+        const owner = photoOwnerRef.current;
+        if (!owner || owner.accountId !== acct || owner.epoch !== startEpoch) {
+          const stalePhoto = st.photo;
+          photoB64.current = null;
+          set({ photo: null, photoOwner: null });
+          if (owner?.accountId) void cleanupTempFileUri(owner.accountId, stalePhoto);
+          return;
+        }
         if (photoB64.current) {
           cap = st.photo;
           b64 = photoB64.current;
           shouldStart = true;
         } else {
-          // 탭 전환 등으로 화면이 다시 마운트되어 메모리 base64 가 비었으면 다시 준비한다.
+          // 같은 세션에서 탭을 오갔다 돌아와 메모리 base64 가 비었으면 다시 준비한다.
           const oldPhoto = st.photo;
           setPreparing(true);
           try {
@@ -433,7 +452,7 @@ export default function ScannerScreen() {
             }
             const prevCapture = captureRef.current;
             photoB64.current = prepared.base64;
-            set({ photo: prepared.uri });
+            set({ photo: prepared.uri, photoOwner: { accountId: acct, epoch: startEpoch } });
             if (preparedIsCache) void trackTempFileUri(acct, prepared.uri);
             cap = prepared.uri;
             b64 = prepared.base64;

@@ -1188,6 +1188,231 @@ test('[재리뷰 3] authorizedFetch: 첫 토큰(ensureFreshSession) 대기 중 A
   assert.equal(scanCall?.headers.Authorization, 'Bearer ACC-B-FRESH');
 });
 
+test('[최종 1건] A→로그아웃→B 및 셔터 소유자 가드: A 가 고른 사진은 로그아웃 시 비워지고 원래 계정 기준으로 정리되며 B 토큰으로 전송되지 않는다', async () => {
+  const prevLang = getLang();
+  setLang('ko');
+  await session.setSession(loginBody({ access_token: 'ACC-A', refresh_token: 'REF-A', user: { id: 'user-A', email: 'a@b.com', nickname: 'A' } }));
+  await setAiConsentScope('user-A');
+  await setAiConsent('granted');
+
+  const scanCalls = [];
+  mockFetch((req) => {
+    if (req.path === '/v1/auth/me') {
+      return reply(200, { id: 'user-A', email: 'a@b.com', display_name: 'A', nickname: 'A', is_email_verified: true });
+    }
+    if (req.path === '/scan_base64') {
+      scanCalls.push(req);
+      return reply(200, { extraction: {}, result: { status: 'MISS' } });
+    }
+    return reply(200, {});
+  });
+
+  manipStub.__setHandler(makeFixedSizeHandler(4032, 3024, { outUriPrefix: 'file:///cache/ImageManipulator/a-pick' }));
+  const { container, getBU, unmount } = await mountScanner();
+  try {
+    const deadline = Date.now() + 1000;
+    while (getBU().st.profile?.sub !== 'user-A' && Date.now() < deadline) {
+      await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    }
+    assert.equal(getBU().st.profile?.sub, 'user-A');
+    await act(async () => {
+      await setAiConsentScope('user-A');
+      await setAiConsent('granted');
+    });
+
+    // A 가 앨범 사진 선택
+    const photosBtn = findButtonByLabel(container, (s) => s.includes('사진첩'));
+    await act(async () => {
+      photosBtn.onPress();
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    const aPhotoUri = 'file:///cache/ImageManipulator/a-pick-1.jpg';
+    assert.equal(getBU().st.photo, aPhotoUri);
+    assert.equal(getBU().st.photoOwner?.accountId, 'user-A');
+    assert.equal(fsStub.files.has(aPhotoUri), true);
+
+    // A 로그아웃 → photo·photoOwner·capture·scanResult 비워지고 A 계정 기준으로 캐시 파일 삭제
+    await act(async () => {
+      getBU().logout();
+      await new Promise((r) => setTimeout(r, 40));
+    });
+    assert.equal(getBU().st.photo, null);
+    assert.equal(getBU().st.photoOwner, null);
+    assert.equal(getBU().st.capture, null);
+    assert.equal(getBU().st.scanResult, null);
+    assert.equal(fsStub.files.has(aPhotoUri), false, '로그아웃 시 A 의 임시 사진 캐시 삭제');
+    assert.deepEqual(await getTrackedTempFiles('user-A'), [], '로그아웃 시 A 의 임시 파일 추적 해제');
+
+    // B 로그인 (카메라 off 상태에서 셔터를 눌러도 A 사진은 전송되지 않음)
+    await act(async () => {
+      await session.setSession(loginBody({ access_token: 'ACC-B', refresh_token: 'REF-B', user: { id: 'user-B', email: 'b@b.com', nickname: 'B' } }));
+      await setAiConsentScope('user-B');
+      await setAiConsent('granted');
+      getBU().set({ profile: { name: 'B', sub: 'user-B', joined: Date.now() }, camOn: false });
+      await new Promise((r) => setTimeout(r, 30));
+    });
+
+    // 방어선 2: 설령 photo 에 A 소유 URI 가 남아 있더라도 셔터 전송 직전 소유자·epoch 불일치로 차단 + 원래 계정 정리
+    const staleAUri = 'file:///cache/ImageManipulator/stale-a.jpg';
+    fsStub.files.add(staleAUri);
+    await trackTempFileUri('user-A', staleAUri);
+    await act(async () => {
+      getBU().set({ photo: staleAUri, photoOwner: { accountId: 'user-A', epoch: session.getSessionEpoch() - 1 } });
+    });
+    const shutterB = findButtonByLabel(container, (s) => s.includes('라벨 스캔'));
+    await act(async () => {
+      shutterB.onPress();
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    assert.equal(scanCalls.length, 0, 'B 토큰으로 A 의 사진이 /scan_base64 에 전송되면 안 됨');
+    assert.equal(getBU().st.photo, null);
+    assert.equal(fsStub.files.has(staleAUri), false, '불일치 감지 시 원래 계정(A) 기준으로 캐시 정리');
+    assert.deepEqual(await getTrackedTempFiles('user-A'), []);
+  } finally {
+    await unmount();
+    setLang(prevLang);
+  }
+});
+
+test('[최종 1건] 게스트→로그인: 게스트로 고른 사진은 로그인 후 넘어가지 않고 게스트 기준으로 정리된다', async () => {
+  const prevLang = getLang();
+  setLang('ko');
+  await setAiConsent('granted');
+
+  const scanCalls = [];
+  mockFetch((req) => {
+    if (req.path === '/v1/auth/email/login') {
+      return reply(200, loginBody({ access_token: 'ACC-C', refresh_token: 'REF-C', user: { id: 'user-C', email: 'c@b.com', nickname: 'C' } }));
+    }
+    if (req.path === '/scan_base64') {
+      scanCalls.push(req);
+      return reply(200, { extraction: {}, result: { status: 'MISS' } });
+    }
+    return reply(200, {});
+  });
+
+  manipStub.__setHandler(makeFixedSizeHandler(4032, 3024, { outUriPrefix: 'file:///cache/ImageManipulator/guest-pick' }));
+  const { container, getBU, unmount } = await mountScanner();
+  try {
+    // 게스트 상태에서 앨범 사진 선택
+    const photosBtn = findButtonByLabel(container, (s) => s.includes('사진첩'));
+    await act(async () => {
+      photosBtn.onPress();
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    const guestUri = 'file:///cache/ImageManipulator/guest-pick-1.jpg';
+    const guestAcct = getBU().st.profile?.ghost ? 'ghost' : 'anon';
+    assert.equal(getBU().st.photo, guestUri);
+    assert.equal(getBU().st.photoOwner?.accountId, guestAcct);
+    assert.equal(fsStub.files.has(guestUri), true);
+
+    // 로그인 실행 (게스트 → user-C)
+    await act(async () => {
+      getBU().set({ authEmail: 'c@b.com', authPassword: 'Password123!' });
+    });
+    await act(async () => {
+      await getBU().emailLogin();
+      await new Promise((r) => setTimeout(r, 40));
+    });
+
+    assert.equal(getBU().st.profile?.sub, 'user-C');
+    assert.equal(getBU().st.photo, null, '게스트로 고른 사진은 로그인 후 비워짐');
+    assert.equal(getBU().st.photoOwner, null);
+    assert.equal(getBU().st.capture, null);
+    assert.equal(getBU().st.scanResult, null);
+    assert.equal(fsStub.files.has(guestUri), false, '게스트 임시 사진 삭제');
+    assert.deepEqual(await getTrackedTempFiles(guestAcct), [], '게스트 임시 파일 추적 해제');
+    assert.equal(scanCalls.length, 0);
+  } finally {
+    await unmount();
+    setLang(prevLang);
+  }
+});
+
+test('[최종 1건] 같은 세션 탭 복귀: 탭을 오가며 언마운트·리마운트되고 정상 토큰 갱신이 일어나도 사진이 유지되어 정상 스캔된다', async () => {
+  const prevLang = getLang();
+  setLang('ko');
+  await session.setSession(loginBody({ access_token: 'ACC-1', refresh_token: 'REF-1', user: { id: 'user-stay', email: 's@b.com', nickname: 'Stay' } }));
+  await setAiConsentScope('user-stay');
+  await setAiConsent('granted');
+
+  const scanCalls = [];
+  mockFetch((req) => {
+    if (req.path === '/v1/auth/me') {
+      return reply(200, { id: 'user-stay', email: 's@b.com', display_name: 'Stay', nickname: 'Stay', is_email_verified: true });
+    }
+    if (req.path === '/scan_base64' && req.headers.Authorization === 'Bearer ACC-1') {
+      scanCalls.push(req);
+      return reply(401, { error: { code: 'invalid_access_token' } });
+    }
+    if (req.path === '/v1/auth/refresh') {
+      return reply(200, loginBody({ access_token: 'ACC-2', refresh_token: 'REF-2', user: { id: 'user-stay', email: 's@b.com', nickname: 'Stay' } }));
+    }
+    if (req.path === '/scan_base64' && req.headers.Authorization === 'Bearer ACC-2') {
+      scanCalls.push(req);
+      return reply(200, {
+        extraction: { producer: 'Glenfiddich', expression: '12', category: '위스키', country: 'Scotland', abv: 40, confidence: 0.92 },
+        result: { status: 'HIT', score: 0.9, product: { id: 'whisky_1260', name: 'Glenfiddich 12', category: '위스키', country: 'Scotland', abv: 40 } },
+      });
+    }
+    return reply(200, {});
+  });
+
+  manipStub.__setHandler(makeFixedSizeHandler(4032, 3024, { outUriPrefix: 'file:///cache/ImageManipulator/stay' }));
+
+  let ctx = null;
+  function Probe() { ctx = useBU(); return null; }
+  function TabHost() {
+    const { st } = useBU();
+    return st.tab === 'scan' ? React.createElement(ScannerScreen) : null;
+  }
+  const container = fakeDoc.createElement('div');
+  const root = createRoot(container);
+  try {
+    await act(async () => {
+      root.render(React.createElement(BUProvider, null, React.createElement(Probe), React.createElement(TabHost)));
+    });
+    const deadline = Date.now() + 1000;
+    while (ctx.st.profile?.sub !== 'user-stay' && Date.now() < deadline) {
+      await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    }
+    await act(async () => {
+      await setAiConsentScope('user-stay');
+      await setAiConsent('granted');
+      ctx.set({ tab: 'scan' });
+    });
+
+    // 1) 스캔 탭에서 사진 선택
+    const photosBtn = findButtonByLabel(container, (s) => s.includes('사진첩'));
+    await act(async () => {
+      photosBtn.onPress();
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    const firstUri = 'file:///cache/ImageManipulator/stay-1.jpg';
+    assert.equal(ctx.st.photo, firstUri);
+    assert.equal(ctx.st.photoOwner?.accountId, 'user-stay');
+
+    // 2) 같은 세션에서 다른 탭으로 이동(ScannerScreen 언마운트 → 메모리 base64 초기화) 후 스캔 탭 복귀
+    await act(async () => { ctx.set({ tab: 'universe' }); });
+    await act(async () => { ctx.set({ tab: 'scan' }); });
+    assert.equal(ctx.st.photo, firstUri, '같은 세션 탭 복귀 시 선택한 사진 유지');
+
+    // 3) 셔터 실행 → 재준비 + 401 정상 토큰 갱신(epoch 유지) 후 ACC-2 로 전송 성공
+    const shutter = findButtonByLabel(container, (s) => s.includes('라벨 스캔'));
+    await act(async () => {
+      shutter.onPress();
+      await new Promise((r) => setTimeout(r, 40));
+    });
+    assert.equal(scanCalls.length, 2, '401 후 정상 토큰 갱신 재전송 포함 2회');
+    assert.equal(scanCalls[1].headers.Authorization, 'Bearer ACC-2');
+    assert.equal(scanCalls[1].body.image_base64, 'JPEG_B64_2_1568x1176');
+    assert.equal(fsStub.files.has(firstUri), false, '재준비로 교체된 이전 파일 정리');
+  } finally {
+    await act(async () => { root.unmount(); });
+    setLang(prevLang);
+  }
+});
+
 test('startScan: 서버 응답이 타임아웃되면 무한 로딩 없이 scanning=false 와 TIMEOUT 결과로 종료한다', async () => {
   await setAiConsent('granted');
   setScanHttpTimeoutForTest(40);
