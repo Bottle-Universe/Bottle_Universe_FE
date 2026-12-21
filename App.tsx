@@ -15,6 +15,7 @@ import { BUProvider, useBU } from './src/state/store';
 import AtlasScreen from './src/screens/AtlasScreen';
 import { Cosmos } from './src/components/Cosmos';
 import TabBar from './src/components/TabBar';
+import { isCropping } from './src/scan/crop';
 import UniverseScreen from './src/screens/UniverseScreen';
 import ScannerScreen from './src/screens/ScannerScreen';
 import QuestsScreen from './src/screens/QuestsScreen';
@@ -69,7 +70,7 @@ function Shell() {
       <SecondaryStage tab={st.tab} />
 
       {/* z3 — 플로팅 탭 바 */}
-      {st.authReady && !st.introOn && <TabBar />}
+      {st.authReady && !st.introOn && !isCropping(st) && <TabBar />}
 
       {/* z4 — 스캔 결과(후보 확인) 팝업 */}
       {st.scanResultOn && (

@@ -2,7 +2,7 @@ import { useAtlasInsets } from '../theme/useAtlasInsets';
 // 라벨 스캐너 — 실시간 카메라(expo-camera) / 업로드 사진 / 모의 바틀 폴백 + 스캔 진행 UI
 // 레퍼런스: dc.html data-screen-label="스캐너" (192–264행) + renderVals() 스캐너 값들
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Easing, Image, Platform, Pressable, StyleSheet, View, ViewStyle } from 'react-native';
+import { ActivityIndicator, Animated, BackHandler, Easing, Image, Platform, Pressable, StyleSheet, View, ViewStyle } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import type { AvailableLenses, LensInfo } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
@@ -16,7 +16,7 @@ import { NO_PHOTO } from '../state/authNav';
 import { accountId } from '../data/db';
 import { cleanupTempFileUri, deleteAppCacheFileUri, getSessionEpoch, isAppCacheFileUri, trackTempFileUri } from '../auth';
 import { preparePhotoCopy, prepareScanImage, ScanImagePrepareError } from '../scan/prepareImage';
-import { cropToPixels, FULL_CROP, isFullCrop } from '../scan/crop';
+import { cropToPixels, FULL_CROP, isCropping, isFullCrop } from '../scan/crop';
 import { AiConsentModal } from '../components/AiConsentModal';
 import { getAiConsent, setAiConsent, useAiConsent } from '../legal/aiConsent';
 import { tr } from '../i18n';
@@ -527,6 +527,16 @@ export default function ScannerScreen() {
     void startCam();
   };
 
+  // Android 뒤로가기 — 자르는 중에는 우주 탭 대신 카메라로 돌아간다(위에 다른 화면·결과창이 떠 있으면 그것부터 닫게 둔다)
+  const cropping = isCropping(st) && !st.page && !st.scanResultOn && !st.emailVerify;
+  const backRef = useRef(() => {});
+  backRef.current = () => { if (loadingPhoto) cancelPick(); else backToCamera(); };
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !cropping) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { backRef.current(); return true; });
+    return () => sub.remove();
+  }, [cropping]);
+
   // 결과창에서 고른 동작(다른 사진·같은 영역 재시도·카메라 켜기)을 스캔 화면이 떠 있을 때 이어서 실행한다.
   useEffect(() => {
     if (!st.scanIntent || st.tab !== 'scan') return;
@@ -599,27 +609,37 @@ export default function ScannerScreen() {
 
   return (
     <View style={{ flex: 1 }}>
-      {/* 헤더 */}
+      {/* 헤더 — 자르는 중에는 한 줄로 줄여 사진을 크게 보여 준다 */}
+      {photoMode ? (
+        <View style={{ paddingTop: insets.headerTop - 8, paddingLeft: 10, paddingRight: 10 + insets.headerRight, flexDirection: 'row', alignItems: 'center' }}>
+          <View style={{ flex: 1, alignItems: 'flex-start' }}>
+            <Btn kind="ghost" disabled={busy} label={tr('‹ Camera', '‹ 카메라')} onPress={backToCamera} />
+          </View>
+          <T sb accessibilityRole="header" style={{ fontSize: 16 }}>{tr('Select label', '라벨 선택')}</T>
+          <View style={{ flex: 1, alignItems: 'flex-end' }}>
+            <Btn kind="ghost" disabled={busy || wholePhoto} label={tr('Reset', '초기화')} onPress={() => set({ photoCrop: null })} textStyle={{ color: C.accent700 }} />
+          </View>
+        </View>
+      ) : (
       <View style={{ paddingTop: insets.headerTop, paddingLeft: 20, paddingRight: 20 + insets.headerRight, paddingBottom: 6 }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' }}>
           <Overline>Bottle Universe</Overline>
-          <T style={{ fontSize: 10, letterSpacing: 10 * 0.06, color: ink(55) }}>{photoMode || frozen.length ? 'PHOTO' : showCam ? 'LIVE' : ''}</T>
+          <T style={{ fontSize: 10, letterSpacing: 10 * 0.06, color: ink(55) }}>{frozen.length ? 'PHOTO' : showCam ? 'LIVE' : ''}</T>
         </View>
         <T sb style={{ fontSize: 28, letterSpacing: -0.6, marginTop: 9, marginBottom: 2 }}>{tr('Label Scanner', '라벨 스캐너')}</T>
         <T style={{ fontSize: 14, color: C.muted }}>
-          {photoMode
-            ? tr('Drag the corners to keep only the label.', '모서리를 끌어 스캔할 라벨만 남겨 주세요.')
-            : tr('Frame the label, then tap the shutter.', '라벨을 맞추고 촬영 버튼을 누르세요.')}
+          {tr('Frame the label, then tap the shutter.', '라벨을 맞추고 촬영 버튼을 누르세요.')}
         </T>
       </View>
+      )}
 
       {/* 뷰파인더 */}
-      <View style={{ flex: 1, marginTop: 12, marginHorizontal: 16, minHeight: 180, borderRadius: radius, overflow: 'hidden' }}>
-        <LinearGradient
+      <View style={{ flex: 1, marginTop: photoMode ? 6 : 12, marginHorizontal: photoMode ? 0 : 16, minHeight: 180, borderRadius: photoMode ? 0 : radius, overflow: 'hidden' }}>
+        {!photoMode && <LinearGradient
           colors={['#101018', '#302833', '#0e0e14']} locations={[0, 0.55, 1]}
           start={{ x: 0.33, y: 0.03 }} end={{ x: 0.67, y: 0.97 }}
           style={StyleSheet.absoluteFill}
-        />
+        />}
         {showCam && (
           <CameraView
             ref={camRef}
@@ -723,21 +743,19 @@ export default function ScannerScreen() {
       </View>
 
       {photoMode ? (
-        // 자르기 화면 조작 — 셔터 대신 무엇을 보내는지 적힌 버튼
-        <View style={{ paddingTop: 14, paddingHorizontal: 16, paddingBottom: insets.bottom + 80, gap: 6 }}>
+        // 자르기 화면 조작 — 셔터 대신 무엇을 보내는지 적힌 버튼. 스캔을 시작하면 이 자리에 탭 바가 다시 나오므로,
+        // 사진 크기가 바뀌지 않게 자리는 그대로 두고 보이지만 않게 한다.
+        <View
+          pointerEvents={st.scanning ? 'none' : 'auto'} accessibilityElementsHidden={st.scanning} importantForAccessibility={st.scanning ? 'no-hide-descendants' : 'auto'}
+          style={{ paddingTop: 14, paddingHorizontal: 16, paddingBottom: insets.bottom + 6, gap: 4, opacity: st.scanning ? 0 : 1 }}
+        >
           {!st.scanning && notices}
           <Btn
             block disabled={busy}
-            label={st.scanning ? tr('Recognizing…', '인식 중…') : preparing ? tr('Preparing photo…', '사진 준비 중…')
-              : wholePhoto ? tr('Scan whole photo', '사진 전체 스캔') : tr('Scan this area', '이 부분 스캔')}
+            label={preparing ? tr('Preparing photo…', '사진 준비 중…') : wholePhoto ? tr('Scan whole photo', '사진 전체 스캔') : tr('Scan this area', '이 부분 스캔')}
             onPress={onShutter}
           />
-          {/* 영역 초기화는 늘 자리를 차지하게 둔다 — 나타났다 사라지면 위 사진 크기가 바뀐다 */}
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-            <Btn kind="ghost" disabled={busy} label={tr('Another photo', '다른 사진')} onPress={pickPhoto} />
-            <Btn kind="ghost" disabled={busy || wholePhoto} label={tr('Reset', '영역 초기화')} onPress={() => set({ photoCrop: null })} />
-            <Btn kind="ghost" disabled={busy} label={tr('Back to camera', '카메라로 돌아가기')} onPress={backToCamera} />
-          </View>
+          <Btn kind="ghost" disabled={busy} label={tr('Choose another photo', '다른 사진 고르기')} onPress={pickPhoto} style={{ alignSelf: 'center' }} />
         </View>
       ) : (
       <>

@@ -12,6 +12,7 @@ export const FULL_CROP: CropBox = { x: 0, y: 0, w: 1, h: 1 };
 export const CROP_MIN_VIEW = 56; // 화면에서 손가락으로 다시 잡을 수 있는 최소 크기(pt)
 export const CROP_MIN_PIXELS = 200; // 라벨 글자를 읽을 수 있는 최소 원본 크기(px)
 export const CROP_TOUCH = 28; // 변·모서리를 잡는 여유(pt)
+export const CROP_TAP_SLOP = 6; // 이보다 적게 움직이고 떼면 끌기가 아니라 누르기로 본다(pt)
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
@@ -75,6 +76,28 @@ export function dragCrop(start: CropBox, grip: CropGrip, dx: number, dy: number,
     h = clamp(h + ny, Math.min(min.h, 1 - y), 1 - y);
   }
   return { x, y, w, h };
+}
+
+/**
+ * 라벨을 눌렀을 때의 상자 — 처음에는 누른 곳을 가운데로 라벨 크기의 상자를 놓고, 이미 고른 뒤에는 같은 크기로 옮긴다.
+ * 끌기로 봐야 하는 자리(고른 상자 안쪽·변, 사진 전체일 때의 모서리)와 사진 밖은 null.
+ */
+export function tapCrop(point: { x: number; y: number }, box: CropBox, frame: Frame, min: { w: number; h: number }): CropBox | null {
+  const px = (point.x - frame.x) / frame.width;
+  const py = (point.y - frame.y) / frame.height;
+  if (!(px >= 0 && px <= 1 && py >= 0 && py <= 1)) return null;
+  const grip = hitCrop(point, box, frame);
+  const full = isFullCrop(box);
+  if (grip && !(full && !(grip.h && grip.v))) return null;
+  const side = Math.min(frame.width, frame.height) * 0.42;
+  const w = full ? clamp(side / frame.width, min.w, 1) : box.w;
+  const h = full ? clamp((side * 1.15) / frame.height, min.h, 1) : box.h;
+  return { x: clamp(px - w / 2, 0, 1 - w), y: clamp(py - h / 2, 0, 1 - h), w, h };
+}
+
+/** 사진을 자르는 중인지 — 이때는 탭 바를 숨겨 사진을 크게 보여 준다. 스캔을 시작하면 다른 탭을 볼 수 있게 다시 나온다. */
+export function isCropping(s: { tab: string; photo: string | null; photoSize: Size | null; scanning: boolean }): boolean {
+  return s.tab === 'scan' && s.photo != null && s.photoSize != null && !s.scanning;
 }
 
 /** 사실상 사진 전체인지 — 손끝 오차(0.5%)는 전체로 본다 */
