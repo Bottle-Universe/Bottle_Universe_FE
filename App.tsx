@@ -20,6 +20,7 @@ import ScannerScreen from './src/screens/ScannerScreen';
 import QuestsScreen from './src/screens/QuestsScreen';
 import AccountScreen from './src/screens/AccountScreen';
 import ScanResult from './src/screens/ScanResult';
+import { ScanReadyToast, showScanReady } from './src/components/ScanReadyToast';
 import DetailScreen from './src/screens/DetailScreen';
 import InsightsScreen from './src/screens/InsightsScreen';
 import ReportScreen from './src/screens/ReportScreen';
@@ -121,6 +122,9 @@ function Shell() {
           <AuthScreen />
         </SheetIn>
       )}
+
+      {/* z5 — 다른 화면에 있는 동안 끝난 스캔 알림 (서브 화면 위에도 보이게 마지막에 그린다) */}
+      {showScanReady(st) && <ScanReadyToast />}
 
       {/* z6 — 첫 진입 랜딩(로고·로그인) — 세션 확인(authReady) 완료 후 비로그인일 때만 표시해 로그인 화면 스침 방지 */}
       <FadePresence show={st.authReady && st.introOn} duration={520} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 6 }}>
