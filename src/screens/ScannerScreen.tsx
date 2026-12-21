@@ -130,6 +130,7 @@ function MockBottle() {
 function CamBtn({ label, onPress }: { label: string; onPress: () => void }) {
   return (
     <Pressable
+      accessibilityRole="button" hitSlop={10}
       onPress={onPress}
       style={({ pressed }) => [
         { paddingVertical: 6, paddingHorizontal: 13, borderRadius: 14, borderWidth: 1, borderColor: 'rgba(246,244,240,0.55)', backgroundColor: 'rgba(0,0,0,0.35)' },
@@ -318,17 +319,16 @@ export default function ScannerScreen() {
           return;
         }
         const prevPhoto = photoRef.current;
+        const prevCapture = captureRef.current; // 이전 사진에서 보낸 조각
         set({
           photo: prepared.uri, photoOwner: { accountId: acct, epoch: startEpoch },
-          photoSize: { width: prepared.width, height: prepared.height }, photoCrop: null,
+          photoSize: { width: prepared.width, height: prepared.height }, photoCrop: null, capture: null,
         });
         if (preparedIsCache) void trackTempFileUri(acct, prepared.uri);
         // 상태 교체 뒤 더 이상 참조하지 않는 원본 캐시와 이전 출력만 정리한다(삭제 성공 시에만 추적 해제).
-        if (a.uri !== prepared.uri && a.uri !== captureRef.current) {
-          void cleanupTempFileUri(acct, a.uri, { trackOnFailure: true });
-        }
-        if (prevPhoto && prevPhoto !== prepared.uri && prevPhoto !== captureRef.current) {
-          void cleanupTempFileUri(acct, prevPhoto);
+        if (a.uri !== prepared.uri) void cleanupTempFileUri(acct, a.uri, { trackOnFailure: true });
+        for (const old of new Set([prevPhoto, prevCapture])) {
+          if (old && old !== prepared.uri && old !== a.uri) void cleanupTempFileUri(acct, old);
         }
       } catch (err) {
         if (isInvalidContext()) {
@@ -522,12 +522,13 @@ export default function ScannerScreen() {
     void startCam();
   };
 
-  // 결과창에서 고른 동작(다른 사진·같은 영역 재시도)을 스캔 화면이 떠 있을 때 이어서 실행한다.
+  // 결과창에서 고른 동작(다른 사진·같은 영역 재시도·카메라 켜기)을 스캔 화면이 떠 있을 때 이어서 실행한다.
   useEffect(() => {
     if (!st.scanIntent || st.tab !== 'scan') return;
     const intent = st.scanIntent;
     set({ scanIntent: null });
-    if (intent === 'pick') pickPhoto();
+    if (intent === 'camera') void startCam();
+    else if (intent === 'pick') pickPhoto();
     else onShutter();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [st.scanIntent, st.tab]);
@@ -720,9 +721,11 @@ export default function ScannerScreen() {
               : wholePhoto ? tr('Scan whole photo', '사진 전체 스캔') : tr('Scan this area', '이 부분 스캔')}
             onPress={onShutter}
           />
-          <View style={{ flexDirection: 'row' }}>
-            <Btn kind="ghost" disabled={busy} label={tr('Another photo', '다른 사진')} onPress={pickPhoto} style={{ flex: 1 }} />
-            <Btn kind="ghost" disabled={busy} label={tr('Back to camera', '카메라로 돌아가기')} onPress={backToCamera} style={{ flex: 1 }} />
+          {/* 영역 초기화는 늘 자리를 차지하게 둔다 — 나타났다 사라지면 위 사진 크기가 바뀐다 */}
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+            <Btn kind="ghost" disabled={busy} label={tr('Another photo', '다른 사진')} onPress={pickPhoto} />
+            <Btn kind="ghost" disabled={busy || wholePhoto} label={tr('Reset', '영역 초기화')} onPress={() => set({ photoCrop: null })} />
+            <Btn kind="ghost" disabled={busy} label={tr('Back to camera', '카메라로 돌아가기')} onPress={backToCamera} />
           </View>
         </View>
       ) : (

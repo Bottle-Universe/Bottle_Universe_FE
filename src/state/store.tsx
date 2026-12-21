@@ -54,7 +54,7 @@ export interface BUState {
   photoOwner: { accountId: string; epoch: number } | null; // 업로드 사진을 고른 계정·세션 epoch
   photoSize: Size | null; // photo 의 픽셀 크기
   photoCrop: CropBox | null; // 스캔할 영역(비율). null 이면 사진 전체
-  scanIntent: null | 'pick' | 'retry'; // 결과창에서 요청한 다음 동작 — 스캐너가 처리한 뒤 비운다(다른 사진 고르기·같은 영역 재시도)
+  scanIntent: null | 'pick' | 'retry' | 'camera'; // 결과창에서 요청한 다음 동작 — 스캐너가 처리한 뒤 비운다(다른 사진 고르기·같은 영역 재시도·카메라 켜기)
   camOn: boolean;
   camErr: CamErr;
   capture: string | null; // 스캔 크롭 uri
