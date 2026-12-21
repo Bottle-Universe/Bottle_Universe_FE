@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { createRenderer } from './createRenderer';
 import { Platform } from 'react-native';
 import { coast, sampleVelocity } from './globeMotion';
+import { backdropScale, clampZoom, fogRange, START_R } from './zoom';
 import { ExpoWebGLRenderingContext } from 'expo-gl';
 import { feature as topoFeature } from 'topojson-client';
 import { C, CAT_INK } from '../theme/tokens';
@@ -51,13 +52,14 @@ export class UniverseEngine {
   private ren!: THREE.WebGLRenderer;
   private scene!: THREE.Scene;
   private cam!: THREE.PerspectiveCamera;
+  private _fog!: THREE.Fog;
   private ptW = 1; private ptH = 1;
   private ready = false;
   private raf: number | null = null;
 
   // 카메라 구면 좌표 + 트윈 목표
-  private _sph = { r: 13.2, th: 0.7, ph: 1.15 };
-  private _goal = { r: 13.2, th: 0.7, ph: 1.15 };
+  private _sph = { r: START_R.space, th: 0.7, ph: 1.15 };
+  private _goal = { r: START_R.space, th: 0.7, ph: 1.15 };
   private _tgt: [number, number, number] = [0, 0, 0];
   private _tgtGoal: [number, number, number] = [0, 0, 0];
   private _idleAt = 0;
@@ -149,7 +151,8 @@ export class UniverseEngine {
 
     const T = THREE;
     const scene = (this.scene = new T.Scene());
-    scene.fog = new T.Fog(C.night, 11, 32);
+    const fog = fogRange(this.mode, START_R[this.mode]);
+    this._fog = scene.fog = new T.Fog(C.night, fog.near, fog.far); // 거리에 따라 frame 에서 갱신
     this.cam = new T.PerspectiveCamera(50, Math.max(ptW, 1) / Math.max(ptH, 1), 0.1, 100);
 
     const ren = this.ren = createRenderer(gl);
@@ -159,7 +162,7 @@ export class UniverseEngine {
     this._glowTex = glowTexture();
     this._ringTex = ringTexture();
 
-    this._sph.r = this._goal.r = this.mode === 'space' ? 13.2 : 11.7;
+    this._sph.r = this._goal.r = START_R[this.mode];
 
     // 중앙 코어 구 — 국가 단위 지구본
     const globe = new T.Group();
@@ -498,7 +501,7 @@ export class UniverseEngine {
     this._labelKey = '';
     this._labelTick = 0;
     this.cb.onLabels([], v === 'space');
-    this._sph.r = this._goal.r = v === 'space' ? 13.2 : 11.7;
+    this._sph.r = this._goal.r = START_R[v];
     this._tgt = [0, 0, 0];
     this._tgtGoal = [0, 0, 0];
     this._env();
@@ -536,7 +539,6 @@ export class UniverseEngine {
     if (this._catsAttr == null || this._catsAttr === '') return null;
     return new Set(this._catsAttr.split(','));
   }
-  private minR() { return this.mode === 'globe' ? 3.2 : 4.8; }
 
   // ── 국가 지오메트리 ────────────────────────────────
   private loadCountries() {
@@ -693,7 +695,7 @@ export class UniverseEngine {
     if (this.mode === 'globe') this.buildPoints();
     this.emitCountry(null);
     // 닫으면 지구본 전체 뷰로 복귀 — 국가에 확대된 채 남지 않게 카메라 리셋
-    this._goal.r = 11.7; this._tgtGoal = [0, 0, 0]; this._idleAt = this.now();
+    this._goal.r = START_R.globe; this._tgtGoal = [0, 0, 0]; this._idleAt = this.now();
   }
 
   // ── 점·라벨 ─────────────────────────────────────────
@@ -1146,10 +1148,11 @@ export class UniverseEngine {
       arr.forEach((t) => this._pts.set(t.id, [t.x, t.y]));
       const a = [arr[0].x, arr[0].y], b = [arr[1].x, arr[1].y];
       const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
-      if (this._pinch) this._goal.r = Math.min(18, Math.max(this.minR(), this._goal.r * (this._pinch / d)));
+      if (this._pinch) this._goal.r = clampZoom(this.mode, this._goal.r * (this._pinch / d));
       this._pinch = d;
       const cx = (a[0] + b[0]) / 2, cy = (a[1] + b[1]) / 2;
-      if (this._cent) this.pan(cx - this._cent[0], cy - this._cent[1]);
+      // 지구본은 확대·축소해도 늘 화면 가운데에 둔다 — 두 손가락 이동은 별자리에서만 쓴다
+      if (this._cent && this.mode === 'space') this.pan(cx - this._cent[0], cy - this._cent[1]);
       this._cent = [cx, cy];
       this._moved += 10;
     }
@@ -1238,6 +1241,14 @@ export class UniverseEngine {
       this._tgt[2] + distance * sp * Math.cos(s.th),
     );
     this.cam.lookAt(this._tgt[0], this._tgt[1], this._tgt[2]);
+
+    Object.assign(this._fog, fogRange(this.mode, s.r));
+    // 배경은 바라보는 중심을 따라가 별자리를 옮겨도 카메라가 별·성운 사이로 들어가지 않는다
+    const sky = backdropScale(s.r);
+    for (const o of this._nebula ? [...this._starfield, this._nebula] : this._starfield) {
+      o.position.set(this._tgt[0], this._tgt[1], this._tgt[2]);
+      o.scale.setScalar(sky);
+    }
 
     const df = Math.min(1, s.r / 9);
     if (this.mode === 'globe') {

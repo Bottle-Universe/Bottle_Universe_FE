@@ -191,7 +191,8 @@ function toRecognition(extraction: BackExtraction, result: BackResult, source: '
 // 이미지(base64) → 인식 결과. 실패해도 throw 하지 않고 error 필드로 반환.
 // 초기 전송 전, 토큰 갱신 후 재전송 전, 익명 폴백 직전마다 현재 사용자 스코프의 AI 동의와
 // 최초 세션 epoch 를 다시 확인한다(정상 토큰 갱신은 epoch 를 유지하고, 로그아웃·재로그인은 epoch 가 바뀐다).
-export async function recognizeImage(imageBase64: string | null): Promise<RecognitionResult> {
+// cancel 이 중단되면(사용자가 스캔 취소) 요청을 끊고, 토큰 갱신 뒤 재전송도 하지 않는다.
+export async function recognizeImage(imageBase64: string | null, cancel?: AbortSignal): Promise<RecognitionResult> {
   const scope = getAiConsentScope();
   const startEpoch = getSessionEpoch();
   const initialUid = getSession()?.user.id ?? null;
@@ -201,6 +202,7 @@ export async function recognizeImage(imageBase64: string | null): Promise<Recogn
   if (!imageBase64) return { candidates: [], source: 'vlm', error: 'NO_IMAGE' };
   if (!hasApiBase()) return { candidates: [], source: 'vlm', error: 'NO_KEY' };
   const guard = () => {
+    if (cancel?.aborted) throw new ScanTimeoutError();
     assertAiConsent(scope);
     if (getSessionEpoch() !== startEpoch) {
       throw new ScanSessionChangedError();
@@ -208,6 +210,9 @@ export async function recognizeImage(imageBase64: string | null): Promise<Recogn
   };
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), scanTimeoutMs);
+  const onCancel = () => ctrl.abort();
+  if (cancel?.aborted) ctrl.abort();
+  else cancel?.addEventListener('abort', onCancel, { once: true });
   try {
     const init: RequestInit = {
       method: 'POST',
@@ -223,7 +228,7 @@ export async function recognizeImage(imageBase64: string | null): Promise<Recogn
       } catch (e) {
         if (e instanceof AiConsentRequiredError) return { candidates: [], source: 'vlm', error: 'AI_CONSENT_REQUIRED' };
         if (e instanceof ScanSessionChangedError) return { candidates: [], source: 'vlm', error: 'SESSION_CHANGED' };
-        if (e instanceof ScanTimeoutError || ctrl.signal.aborted) return { candidates: [], source: 'vlm', error: 'TIMEOUT' };
+        if (e instanceof ScanTimeoutError || ctrl.signal.aborted) return { candidates: [], source: 'vlm', error: cancel?.aborted ? 'CANCELLED' : 'TIMEOUT' };
         if (e instanceof AuthError && e.code === 'session_changed') return { candidates: [], source: 'vlm', error: 'SESSION_CHANGED' };
         if (!(e instanceof AuthError) || e.code === 'network_error') throw e;
         guard();
@@ -239,10 +244,11 @@ export async function recognizeImage(imageBase64: string | null): Promise<Recogn
   } catch (e) {
     if (e instanceof AiConsentRequiredError) return { candidates: [], source: 'vlm', error: 'AI_CONSENT_REQUIRED' };
     if (e instanceof ScanSessionChangedError) return { candidates: [], source: 'vlm', error: 'SESSION_CHANGED' };
-    if (e instanceof ScanTimeoutError || ctrl.signal.aborted) return { candidates: [], source: 'vlm', error: 'TIMEOUT' };
+    if (e instanceof ScanTimeoutError || ctrl.signal.aborted) return { candidates: [], source: 'vlm', error: cancel?.aborted ? 'CANCELLED' : 'TIMEOUT' };
     return { candidates: [], source: 'vlm', error: (e as Error).message || 'NET_FAIL' };
   } finally {
     clearTimeout(timer);
+    cancel?.removeEventListener('abort', onCancel);
   }
 }
 

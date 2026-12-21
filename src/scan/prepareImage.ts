@@ -3,9 +3,13 @@
 // 작은 사진은 확대하지 않으며, HEIC/PNG 등 비-JPEG 입력도 항상 JPEG base64 로 변환해 반환한다.
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { deleteAppCacheFileUri, isAppCacheFileUri } from '../auth/tempFiles';
+import type { PixelRect } from './crop';
 
 export const SCAN_MAX_LONG_EDGE = 1568;
 export const SCAN_JPEG_QUALITY = 0.8;
+// 사진첩 사진의 작업용 복사본 — 여기서 영역을 잘라 보내므로 12MP(4032px)는 줄이지 않고 그대로 둔다.
+export const PHOTO_WORK_LONG_EDGE = 4096;
+export const PHOTO_WORK_QUALITY = 0.92;
 
 export interface PreparedScanImage {
   uri: string;
@@ -32,6 +36,10 @@ export interface PrepareScanImageOptions {
   height?: number | null;
   maxLongEdge?: number;
   compress?: number;
+  /** 잘라 낼 영역(원본 픽셀). 원본 해상도에서 먼저 자른 뒤 축소해 멀리 찍힌 라벨 글자를 살린다. */
+  crop?: PixelRect | null;
+  /** 전송하지 않는 복사본은 false — 큰 base64 문자열을 만들지 않는다(기본 true). */
+  base64?: boolean;
 }
 
 /**
@@ -92,18 +100,25 @@ export async function prepareScanImage(
   }
   const maxLongEdge = opts?.maxLongEdge ?? SCAN_MAX_LONG_EDGE;
   const compress = opts?.compress ?? SCAN_JPEG_QUALITY;
+  const wantBase64 = opts?.base64 !== false;
 
   let ctx: ReturnType<typeof ImageManipulator.manipulate> | null = null;
   let rendered: Awaited<ReturnType<ReturnType<typeof ImageManipulator.manipulate>['renderAsync']>> | null = null;
 
   try {
-    ctx = ImageManipulator.manipulate(trimmed, { maxWidth: maxLongEdge, maxHeight: maxLongEdge });
+    if (opts?.crop) {
+      // 디코딩 때 미리 줄이면 자를 좌표가 어긋나고 해상도도 잃으므로 원본 크기로 연다.
+      ctx = ImageManipulator.manipulate(trimmed);
+      ctx.crop(opts.crop);
+    } else {
+      ctx = ImageManipulator.manipulate(trimmed, { maxWidth: maxLongEdge, maxHeight: maxLongEdge });
+    }
     rendered = await ctx.renderAsync();
 
     // 디코딩 다운샘플링이 적용되지 않았더라도(예: 특수 포맷·로더) 긴 변 제한을 확실히 보장한다.
     // ImageRef 의 width/height 는 EXIF 방향이 반영된 픽셀 기준이다.
-    const refW = rendered.width > 0 ? rendered.width : opts?.width;
-    const refH = rendered.height > 0 ? rendered.height : opts?.height;
+    const refW = rendered.width > 0 ? rendered.width : opts?.crop?.width ?? opts?.width;
+    const refH = rendered.height > 0 ? rendered.height : opts?.crop?.height ?? opts?.height;
     const extraResize = computeScanResize(refW, refH, maxLongEdge);
     if (extraResize) {
       safeRelease(rendered);
@@ -115,7 +130,7 @@ export async function prepareScanImage(
     const saved = await rendered.saveAsync({
       format: SaveFormat.JPEG,
       compress,
-      base64: true,
+      base64: wantBase64,
     });
 
     const outUri = typeof saved?.uri === 'string' ? saved.uri.trim() : '';
@@ -131,7 +146,7 @@ export async function prepareScanImage(
       outH > 0 &&
       Math.max(outW, outH) <= maxLongEdge;
 
-    if (!outUri || !outBase64 || !hasValidDims) {
+    if (!outUri || (wantBase64 && !outBase64) || !hasValidDims) {
       let orphanUri: string | null = null;
       if (outUri) {
         const deleted = await deleteAppCacheFileUri(outUri);
@@ -140,7 +155,7 @@ export async function prepareScanImage(
         }
       }
       throw new ScanImagePrepareError(
-        !outUri || !outBase64
+        !outUri || (wantBase64 && !outBase64)
           ? 'resized image is missing uri or base64'
           : `invalid resized dimensions: ${String(outW)}x${String(outH)}`,
         undefined,
@@ -161,4 +176,9 @@ export async function prepareScanImage(
     safeRelease(rendered);
     safeRelease(ctx);
   }
+}
+
+/** 사진첩에서 고른 사진을 자르기 화면용 복사본으로 만든다(방향 반영, JPEG 통일). 크기를 정확히 알아야 자를 좌표가 맞는다. */
+export function preparePhotoCopy(uri: string, size?: { width?: number | null; height?: number | null }): Promise<PreparedScanImage> {
+  return prepareScanImage(uri, { ...size, maxLongEdge: PHOTO_WORK_LONG_EDGE, compress: PHOTO_WORK_QUALITY, base64: false });
 }

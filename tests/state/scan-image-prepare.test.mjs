@@ -164,6 +164,12 @@ function makeFixedSizeHandler(origW, origH, opts = {}) {
         }
         return ctx;
       },
+      crop(rect) {
+        rec.crops.push(rect);
+        w = rect.width;
+        h = rect.height;
+        return ctx;
+      },
       release() { rec.ctxReleased = true; },
       async renderAsync() {
         if (failOn === 'render') throw new Error('decode error');
@@ -182,7 +188,7 @@ function makeFixedSizeHandler(origW, origH, opts = {}) {
               uri: outUri,
               width: savedW,
               height: savedH,
-              base64: omitBase64 ? undefined : `JPEG_B64_${rec.id}_${savedW}x${savedH}`,
+              base64: omitBase64 || !saveOptions?.base64 ? undefined : `JPEG_B64_${rec.id}_${savedW}x${savedH}`,
             };
           },
         };
@@ -748,7 +754,7 @@ test('[중요 3] ScannerScreen 촬영·앨범 경로: 성공 시 불필요 원�
     assert.equal(getBU().st.photo, 'file:///cache/ImageManipulator/album-2.jpg');
 
     // 3) 앨범 선택 2회차 → 교체된 이전 출력(album-2.jpg) 삭제·추적 해제
-    const photosBtn2 = findButtonByLabel(container, (s) => s.includes('사진첩'));
+    const photosBtn2 = findButtonByLabel(container, (s) => s.includes('다른 사진'));
     await act(async () => {
       photosBtn2.onPress();
       await new Promise((r) => setTimeout(r, 30));
@@ -759,14 +765,14 @@ test('[중요 3] ScannerScreen 촬영·앨범 경로: 성공 시 불필요 원�
     assert.equal(trackedAfterReplace.includes('file:///cache/ImageManipulator/album-2.jpg'), false, '교체된 출력 추적 해제');
     assert.equal(trackedAfterReplace.includes('file:///cache/ImageManipulator/album-3.jpg'), true);
 
-    // 선택한 사진으로 셔터 실행 → 최신 리사이즈 JPEG 전송
-    const shutter2 = findButtonByLabel(container, (s) => s.includes('라벨 스캔'));
+    // 영역을 고르지 않고 스캔 → 사진 전체를 최신 복사본에서 1568px 로 줄여 전송
+    const shutter2 = findButtonByLabel(container, (s) => s.includes('사진 전체 스캔'));
     await act(async () => {
       shutter2.onPress();
       await new Promise((r) => setTimeout(r, 30));
     });
     assert.equal(scanRequests.length, 2);
-    assert.equal(scanRequests[1].image_base64, 'JPEG_B64_3_1568x1176');
+    assert.equal(scanRequests[1].image_base64, 'JPEG_B64_4_1568x1176');
   } finally {
     await unmount();
     setLang(prevLang);
@@ -1051,9 +1057,9 @@ test('[재리뷰 1] iOS /var 와 /private/var 를 같은 경로로 정규화하�
   const { container, getBU, unmount } = await mountScanner();
   try {
     await act(async () => {
-      getBU().set({ photo: prevPhoto });
+      getBU().set({ photo: prevPhoto, photoSize: { width: 1568, height: 1176 } });
     });
-    const photosBtn = findButtonByLabel(container, (s) => s.includes('사진첩'));
+    const photosBtn = findButtonByLabel(container, (s) => s.includes('다른 사진'));
     await act(async () => {
       photosBtn.onPress();
       await new Promise((r) => setTimeout(r, 20));
@@ -1257,9 +1263,9 @@ test('[최종 1건] A→로그아웃→B 및 셔터 소유자 가드: A 가 고�
     fsStub.files.add(staleAUri);
     await trackTempFileUri('user-A', staleAUri);
     await act(async () => {
-      getBU().set({ photo: staleAUri, photoOwner: { accountId: 'user-A', epoch: session.getSessionEpoch() - 1 } });
+      getBU().set({ photo: staleAUri, photoSize: { width: 1568, height: 1176 }, photoOwner: { accountId: 'user-A', epoch: session.getSessionEpoch() - 1 } });
     });
-    const shutterB = findButtonByLabel(container, (s) => s.includes('라벨 스캔'));
+    const shutterB = findButtonByLabel(container, (s) => s.includes('사진 전체 스캔'));
     await act(async () => {
       shutterB.onPress();
       await new Promise((r) => setTimeout(r, 30));
@@ -1397,8 +1403,8 @@ test('[최종 1건] 같은 세션 탭 복귀: 탭을 오가며 언마운트·리
     await act(async () => { ctx.set({ tab: 'scan' }); });
     assert.equal(ctx.st.photo, firstUri, '같은 세션 탭 복귀 시 선택한 사진 유지');
 
-    // 3) 셔터 실행 → 재준비 + 401 정상 토큰 갱신(epoch 유지) 후 ACC-2 로 전송 성공
-    const shutter = findButtonByLabel(container, (s) => s.includes('라벨 스캔'));
+    // 3) 스캔 실행 → 전송용 준비 + 401 정상 토큰 갱신(epoch 유지) 후 ACC-2 로 전송 성공
+    const shutter = findButtonByLabel(container, (s) => s.includes('사진 전체 스캔'));
     await act(async () => {
       shutter.onPress();
       await new Promise((r) => setTimeout(r, 40));
@@ -1406,7 +1412,7 @@ test('[최종 1건] 같은 세션 탭 복귀: 탭을 오가며 언마운트·리
     assert.equal(scanCalls.length, 2, '401 후 정상 토큰 갱신 재전송 포함 2회');
     assert.equal(scanCalls[1].headers.Authorization, 'Bearer ACC-2');
     assert.equal(scanCalls[1].body.image_base64, 'JPEG_B64_2_1568x1176');
-    assert.equal(fsStub.files.has(firstUri), false, '재준비로 교체된 이전 파일 정리');
+    assert.equal(fsStub.files.has(firstUri), true, '영역을 다시 맞출 수 있게 고른 사진은 보존');
   } finally {
     await act(async () => { root.unmount(); });
     setLang(prevLang);
@@ -1437,4 +1443,528 @@ test('startScan: 서버 응답이 타임아웃되면 무한 로딩 없이 scanni
   } finally {
     await unmount();
   }
+});
+
+// ── 6. 사진첩 자르기 화면과 재스캔 흐름 (#19) ───────────────────────────────
+
+const HIT = {
+  extraction: { producer: 'Macallan', expression: '17', category: '위스키', country: 'Scotland', abv: 43, confidence: 0.95 },
+  result: { status: 'HIT', score: 0.95, product: { id: 'whisky_wd_0031', name: 'The Macallan 17', category: '위스키', country: 'Scotland', abv: 43 } },
+};
+const settle = (ms = 30) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+const press = async (container, label) => {
+  const btn = findButtonByLabel(container, (s) => s.includes(label));
+  assert.ok(btn, `버튼 없음: ${label}`);
+  await act(async () => { btn.onPress(); });
+  await settle();
+};
+// 스캐너와 결과창을 앱처럼 함께 띄운다(결과창 → 스캐너 동작 전달까지 확인)
+async function mountScanFlow({ Toast } = {}) {
+  setLang('ko');
+  await setAiConsent('granted');
+  let ctx = null;
+  const Probe = () => { ctx = useBU(); return null; };
+  const Host = () => {
+    const { st } = useBU();
+    return React.createElement(React.Fragment, null,
+      st.tab === 'scan' ? React.createElement(ScannerScreen) : null,
+      st.scanResultOn ? React.createElement(ScanResult) : null,
+      Toast && Toast.showScanReady(st) ? React.createElement(Toast.ScanReadyToast) : null);
+  };
+  const container = fakeDoc.createElement('div');
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(React.createElement(BUProvider, null, React.createElement(Probe), React.createElement(Host)));
+  });
+  await settle();
+  await act(async () => { ctx.set({ tab: 'scan' }); });
+  await settle();
+  return { container, getBU: () => ctx, unmount: () => act(async () => { root.unmount(); }) };
+}
+const waitResult = async (getBU) => {
+  const end = Date.now() + 5000;
+  while (!getBU().st.scanResultOn && Date.now() < end) await settle(50);
+  assert.equal(getBU().st.scanResultOn, true);
+};
+
+test('[#19] 고른 부분만 원본 해상도에서 잘라 보내고, 영역 다시 맞추기로 돌아오면 사진과 상자가 그대로 남는다', async () => {
+  const prevLang = getLang();
+  const sent = [];
+  mockFetch((req) => { if (req.path === '/scan_base64') { sent.push(req.body.image_base64); return reply(200, HIT); } return reply(200, {}); });
+  manipStub.__setHandler(makeFixedSizeHandler(4032, 3024));
+  const { container, getBU, unmount } = await mountScanFlow();
+  try {
+    await press(container, '사진첩');
+    const source = getBU().st.photo;
+    assert.deepEqual(getBU().st.photoSize, { width: 4032, height: 3024 }, '작업용 복사본은 12MP 를 줄이지 않는다');
+    assert.equal(manipStub.calls[0].saveOptions.base64, false, '고르기만 한 사진은 base64 를 만들지 않는다');
+    assert.equal(sent.length, 0, '고르기만 해서는 아무것도 전송하지 않는다');
+
+    await act(async () => { getBU().set({ photoCrop: { x: 0.25, y: 0.25, w: 0.25, h: 0.5 } }); });
+    await press(container, '이 부분 스캔');
+    assert.equal(manipStub.calls[1].source, source);
+    assert.equal(manipStub.calls[1].loadOptions, null, '자르기 전에는 디코딩 축소를 하지 않는다');
+    assert.deepEqual(manipStub.calls[1].crops, [{ originX: 1008, originY: 756, width: 1008, height: 1512 }]);
+    assert.deepEqual(sent, ['JPEG_B64_2_1008x1512'], '잘라 낸 조각만 전송');
+    await waitResult(getBU);
+    const firstCapture = getBU().st.capture;
+    assert.notEqual(firstCapture, source);
+
+    await press(container, '영역 다시 맞추기');
+    assert.equal(getBU().st.scanResultOn, false);
+    assert.equal(getBU().st.photo, source);
+    assert.deepEqual(getBU().st.photoCrop, { x: 0.25, y: 0.25, w: 0.25, h: 0.5 });
+    assert.equal(sent.length, 1, '돌아오기만 해서는 다시 보내지 않는다');
+
+    await act(async () => { getBU().set({ photoCrop: { x: 0.5, y: 0.25, w: 0.25, h: 0.5 } }); });
+    await press(container, '이 부분 스캔');
+    assert.equal(manipStub.calls[2].crops[0].originX, 2016);
+    assert.equal(fsStub.files.has(firstCapture), false, '이전에 보낸 조각은 정리');
+    assert.equal(fsStub.files.has(source), true);
+    await waitResult(getBU);
+
+    // 등록하면 사진·조각을 모두 비운다
+    const lastCapture = getBU().st.capture;
+    await act(async () => { getBU().pickCandidate(getBU().st.scanResult.candidates[0]); });
+    await settle();
+    const { photo, photoOwner, photoSize, photoCrop, capture } = getBU().st;
+    assert.deepEqual({ photo, photoOwner, photoSize, photoCrop, capture }, { photo: null, photoOwner: null, photoSize: null, photoCrop: null, capture: null });
+    assert.equal(fsStub.files.has(source), false);
+    assert.equal(fsStub.files.has(lastCapture), false);
+  } finally { await unmount(); setLang(prevLang); }
+});
+
+test('[#19] 카메라로 돌아가기·카메라로 찍기는 사진을 비우고 카메라를 다시 보여 준다', async () => {
+  const prevLang = getLang();
+  mockFetch((req) => (req.path === '/scan_base64' ? reply(200, HIT) : reply(200, {})));
+  manipStub.__setHandler(makeFixedSizeHandler(3024, 4032));
+  const { container, getBU, unmount } = await mountScanFlow();
+  try {
+    await press(container, '사진첩');
+    const first = getBU().st.photo;
+    await press(container, '‹ 카메라');
+    assert.equal(getBU().st.photo, null);
+    assert.equal(fsStub.files.has(first), false);
+    assert.ok(findButtonByLabel(container, (s) => s.includes('라벨 스캔')), '셔터가 다시 보인다');
+
+    await press(container, '사진첩');
+    await press(container, '사진 전체 스캔');
+    await waitResult(getBU);
+    await press(container, '카메라로 찍기');
+    assert.equal(getBU().st.photo, null);
+    assert.equal(getBU().st.scanResultOn, false);
+    await press(container, '라벨 스캔');
+    assert.equal(camStub.takePictureCalls.length, 1, '이전 사진이 아니라 새로 촬영한다');
+  } finally { await unmount(); setLang(prevLang); }
+});
+
+test('[#19] 결과창: 서버 오류일 때만 같은 사진 재시도를 보여 주고, 다른 사진은 앨범을 다시 연다', async () => {
+  const prevLang = getLang();
+  let mode = 500;
+  const sent = [];
+  mockFetch((req) => {
+    if (req.path !== '/scan_base64') return reply(200, {});
+    sent.push(req.body.image_base64);
+    return mode === 500 ? reply(500, {}) : reply(200, { extraction: {}, result: { status: 'MISS' } });
+  });
+  manipStub.__setHandler(makeFixedSizeHandler(3024, 4032));
+  const { container, getBU, unmount } = await mountScanFlow();
+  try {
+    await press(container, '사진첩');
+    await press(container, '사진 전체 스캔');
+    await waitResult(getBU);
+    mode = 200;
+    await press(container, '같은 사진으로 다시 시도');
+    assert.equal(sent.length, 2);
+    assert.equal(getBU().st.scanIntent, null, '한 번만 실행');
+    await waitResult(getBU);
+    assert.equal(findButtonByLabel(container, (s) => s.includes('같은 사진으로 다시 시도')), null, '라벨을 못 읽은 경우에는 권하지 않는다');
+    // 다른 탭에서 결과를 보다가 눌러도 스캔 탭으로 와서 앨범이 열린다
+    await act(async () => { getBU().set({ tab: 'atlas' }); });
+    await press(container, '다른 사진');
+    assert.equal(getBU().st.tab, 'scan');
+    assert.equal(pickerStub.pickCalls.length, 2);
+    assert.equal(sent.length, 2);
+  } finally { await unmount(); setLang(prevLang); }
+});
+
+test('[#19] 사진 불러오는 중 표시·버튼 잠금·취소: 취소하면 바로 다시 쓸 수 있고 늦게 도착한 사진은 버린다', async () => {
+  const prevLang = getLang();
+  mockFetch(() => reply(200, {}));
+  manipStub.__setHandler(makeFixedSizeHandler(4032, 3024));
+  const slow = gate();
+  const late = 'file:///cache/picker/late.heic';
+  pickerStub.__setPickImpl(async () => {
+    await slow.promise;
+    fsStub.files.add(late);
+    return { canceled: false, assets: [{ uri: late, width: 4032, height: 3024 }] };
+  });
+  const { container, getBU, unmount } = await mountScanFlow();
+  try {
+    await press(container, '사진첩');
+    assert.ok(collectText(container).join(' ').includes('사진 불러오는 중'));
+    assert.equal(findButtonByLabel(container, (s) => s.includes('라벨 스캔')).disabled, true);
+    await press(container, '취소');
+    assert.equal(collectText(container).join(' ').includes('사진 불러오는 중'), false);
+    assert.equal(findButtonByLabel(container, (s) => s.includes('라벨 스캔')).disabled, false);
+    await act(async () => { slow.open(); });
+    await settle();
+    assert.equal(getBU().st.photo, null);
+    assert.equal(fsStub.files.has(late), false, '늦게 온 사진 파일 정리');
+    assert.equal(manipStub.calls.length, 0);
+    pickerStub.__setPickImpl(async () => ({ canceled: true, assets: null }));
+    await press(container, '사진첩');
+    assert.equal(pickerStub.pickCalls.length, 2);
+    assert.equal(collectText(container).join(' ').includes('사진 불러오는 중'), false, '앨범을 그냥 닫으면 표시도 사라진다');
+  } finally { await unmount(); setLang(prevLang); }
+});
+
+test('[#19] 자르기 상자를 실제로 끌면 손을 뗄 때 한 번 저장되고, 큰 영역은 자른 뒤 1568px 로 줄여 보낸다', async () => {
+  const prevLang = getLang();
+  const sent = [];
+  mockFetch((req) => { if (req.path === '/scan_base64') { sent.push(req.body.image_base64); return reply(200, HIT); } return reply(200, {}); });
+  manipStub.__setHandler(makeFixedSizeHandler(4032, 3024));
+  const { container, getBU, unmount } = await mountScanFlow();
+  const cropper = () => findFiberNodes(container, (f) => typeof f.memoizedProps?.onPanResponderGrant === 'function')[0].memoizedProps;
+  const drag = async (from, moves) => {
+    await act(async () => { cropper().onPanResponderGrant({ nativeEvent: { locationX: from.x, locationY: from.y } }); });
+    for (const [dx, dy] of moves) await act(async () => { cropper().onPanResponderMove({}, { dx, dy }); });
+  };
+  const release = () => act(async () => { cropper().onPanResponderRelease(); });
+  try {
+    await press(container, '사진첩');
+    // 테스트 플랫폼(Android)은 여백이 20 이라 사진은 (20,20) 에서 400x300 으로 보인다
+    await act(async () => { cropper().onLayout({ nativeEvent: { layout: { width: 440, height: 340 } } }); });
+    assert.equal(cropper().accessibilityValue.text, '사진 전체 선택됨');
+
+    // 1pt(0.25%)만 움직이면 사진 전체로 되돌아온다
+    await drag({ x: 420, y: 320 }, [[-1, -1]]);
+    await release();
+    assert.equal(getBU().st.photoCrop, null);
+    const boxStyle = () => findFiberNodes(container, (f) => f.memoizedProps?.style?.borderWidth === 1 && f.memoizedProps.style.position === 'absolute' && f.memoizedProps.style.width > 100)[0].memoizedProps.style;
+    assert.deepEqual([boxStyle().width, boxStyle().height], [400, 300], '화면의 상자도 전체로 맞춘다');
+
+    // 오른쪽 아래 모서리를 끌어 3/4 크기로
+    await drag({ x: 420, y: 320 }, [[-40, -30], [-100, -75]]);
+    assert.equal(getBU().st.photoCrop, null, '끄는 동안에는 저장하지 않는다');
+    await release();
+    assert.deepEqual(getBU().st.photoCrop, { x: 0, y: 0, w: 0.75, h: 0.75 });
+    assert.equal(cropper().accessibilityValue.text, '사진 일부 선택됨');
+
+    await press(container, '이 부분 스캔');
+    assert.deepEqual(manipStub.calls[1].crops, [{ originX: 0, originY: 0, width: 3024, height: 2268 }]);
+    assert.deepEqual(sent, ['JPEG_B64_2_1568x1176'], '자른 비율 그대로 축소');
+    assert.equal(cropper().onStartShouldSetPanResponder(), false, '스캔 중에는 상자를 잡을 수 없다');
+    await waitResult(getBU);
+
+    await press(container, '영역 다시 맞추기');
+    await press(container, '초기화');
+    assert.equal(getBU().st.photoCrop, null);
+    assert.ok(findButtonByLabel(container, (s) => s.includes('사진 전체 스캔')));
+    assert.equal(findButtonByLabel(container, (s) => s.includes('초기화')), null, '되돌릴 것이 없으면 눌리지 않는다');
+  } finally { await unmount(); setLang(prevLang); }
+});
+
+test('[#19] 카메라로 찍기는 꺼져 있던 카메라를 다시 켜고, 다른 사진을 고르면 이전에 보낸 조각도 지운다', async () => {
+  const prevLang = getLang();
+  mockFetch((req) => (req.path === '/scan_base64' ? reply(200, HIT) : reply(200, {})));
+  manipStub.__setHandler(makeFixedSizeHandler(3024, 4032));
+  camStub.__setPermission({ granted: false });
+  const { container, getBU, unmount } = await mountScanFlow();
+  try {
+    assert.equal(getBU().st.camErr, 'denied');
+    await press(container, '사진첩');
+    await press(container, '사진 전체 스캔');
+    await waitResult(getBU);
+    const { photo, capture } = getBU().st;
+    await press(container, '다른 사진');
+    assert.equal(getBU().st.capture, null);
+    assert.equal(fsStub.files.has(photo), false);
+    assert.equal(fsStub.files.has(capture), false, '이전에 보낸 조각 정리');
+    assert.equal(fsStub.files.has(getBU().st.photo), true);
+
+    await press(container, '사진 전체 스캔');
+    await waitResult(getBU);
+    camStub.__setPermission({ granted: true }); // 설정에서 권한을 허용하고 돌아온 상황
+    await press(container, '카메라로 찍기');
+    assert.equal(getBU().st.camOn, true);
+    assert.equal(getBU().st.camErr, null);
+    assert.equal(getBU().st.scanIntent, null);
+  } finally { await unmount(); setLang(prevLang); }
+});
+
+// ── 7. 스캔 취소와 대기 표시 (#20) ──────────────────────────────────────────
+
+test('[#20] 스캔 취소: 요청을 끊고 바로 다시 스캔할 수 있으며, 늦은 응답은 새 결과를 덮지 않는다', async () => {
+  const prevLang = getLang();
+  const first = gate();
+  const signals = [];
+  let n = 0;
+  mockFetch(async (req) => {
+    if (req.path !== '/scan_base64') return reply(200, {});
+    n += 1;
+    if (n === 1) { await first.promise; return reply(200, { extraction: {}, result: { status: 'MISS' } }); }
+    return reply(200, HIT);
+  });
+  const inner = globalThis.fetch;
+  globalThis.fetch = (url, init) => { if (String(url).includes('/scan_base64')) signals.push(init.signal); return inner(url, init); };
+  manipStub.__setHandler(makeFixedSizeHandler(4032, 3024));
+  const { container, getBU, unmount } = await mountScanFlow();
+  try {
+    await press(container, '사진첩');
+    const source = getBU().st.photo;
+    await act(async () => { getBU().set({ photoCrop: { x: 0.25, y: 0.25, w: 0.25, h: 0.5 } }); });
+    await press(container, '이 부분 스캔');
+    assert.equal(getBU().st.scanning, true);
+    const piece = getBU().st.capture;
+    await press(container, '취소');
+    assert.equal(getBU().st.scanning, false);
+    assert.equal(signals[0].aborted, true, '진행 중인 요청을 실제로 끊는다');
+    assert.equal(fsStub.files.has(piece), false, '보낸 조각 정리');
+    assert.equal(getBU().st.photo, source, '고른 사진과 영역은 유지');
+    assert.deepEqual(getBU().st.photoCrop, { x: 0.25, y: 0.25, w: 0.25, h: 0.5 });
+    await settle(700);
+    assert.equal(getBU().st.scanResultOn, false, '취소한 스캔은 결과창을 띄우지 않는다');
+
+    await press(container, '이 부분 스캔');
+    await act(async () => { first.open(); });
+    await waitResult(getBU);
+    assert.equal(getBU().st.scanResult.candidates.length, 1);
+    assert.equal(n, 2);
+  } finally { await unmount(); setLang(prevLang); }
+});
+
+test('[#20] recognizeImage: 토큰 갱신을 기다리는 동안 취소하면 재전송도 익명 폴백도 보내지 않는다', async () => {
+  await session.setSession(loginBody({ access_token: 'ACC-1', refresh_token: 'REF-1', user: { id: 'user-cancel', email: 'x@b.com', nickname: 'X' } }));
+  await setAiConsentScope('user-cancel');
+  await setAiConsent('granted');
+  const refresh = gate();
+  let scans = 0;
+  mockFetch(async (req) => {
+    if (req.path === '/scan_base64') { scans += 1; return reply(401, { error: { code: 'invalid_access_token' } }); }
+    if (req.path === '/v1/auth/refresh') {
+      await refresh.promise;
+      return reply(200, loginBody({ access_token: 'ACC-2', refresh_token: 'REF-2', user: { id: 'user-cancel', email: 'x@b.com', nickname: 'X' } }));
+    }
+    return reply(200, {});
+  });
+  const ctrl = new AbortController();
+  const pending = recognizeImage('B64', ctrl.signal);
+  await new Promise((r) => setTimeout(r, 20));
+  ctrl.abort();
+  assert.equal((await pending).error, 'CANCELLED');
+  refresh.open();
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(scans, 1);
+});
+
+test('[#20] 다른 화면에서 스캔이 끝나면 결과창 대신 알림, 스캔 화면으로 돌아오면 결과창', async () => {
+  const prevLang = getLang();
+  const Toast = await import('../../src/components/ScanReadyToast.tsx');
+  mockFetch((req) => (req.path === '/scan_base64' ? reply(200, HIT) : reply(200, {})));
+  manipStub.__setHandler(makeFixedSizeHandler(3024, 4032));
+  const { container, getBU, unmount } = await mountScanFlow({ Toast });
+  const leaveWhileScanning = async () => {
+    await press(container, '라벨 스캔');
+    assert.equal(getBU().st.scanning, true);
+    await act(async () => { getBU().set({ tab: 'atlas' }); });
+    await settle(700);
+    assert.equal(getBU().st.scanning, false);
+    assert.equal(getBU().st.scanResultOn, false, '보던 화면을 덮지 않는다');
+    assert.equal(getBU().st.scanReady, true);
+  };
+  try {
+    await leaveWhileScanning();
+    assert.ok(collectText(container).join(' ').includes('The Macallan 17'));
+    await press(container, '결과 보기');
+    assert.equal(getBU().st.tab, 'scan');
+    assert.equal(getBU().st.scanReady, false);
+    assert.equal(getBU().st.scanResultOn, true);
+    await act(async () => { getBU().closeScanResult(); });
+
+    await leaveWhileScanning();
+    await act(async () => { getBU().set({ tab: 'scan' }); });
+    await settle();
+    assert.equal(getBU().st.scanResultOn, true, '직접 돌아와도 결과창을 연다');
+    await act(async () => { getBU().closeScanResult(); });
+
+    await leaveWhileScanning();
+    await press(container, '알림 닫기');
+    await act(async () => { getBU().set({ tab: 'scan' }); });
+    await settle();
+    assert.equal(getBU().st.scanResultOn, false, '닫은 알림의 결과는 다시 띄우지 않는다');
+
+    await leaveWhileScanning();
+    await act(async () => { getBU().logout(); });
+    await settle();
+    assert.equal(getBU().st.scanReady, false, '계정이 바뀌면 이전 계정의 알림도 사라진다');
+    assert.equal(getBU().st.scanResult, null);
+  } finally { await unmount(); setLang(prevLang); }
+});
+
+test('[#20] 로그인 화면에서는 알림을 숨기고, 닫으면 입력을 비운 뒤 보여 준다. 스캔 중 로그아웃하면 늦은 응답도 알리지 않는다', async () => {
+  const prevLang = getLang();
+  const { openAuthPatch, closeAuthPatch } = await import('../../src/state/authNav.ts');
+  const Toast = await import('../../src/components/ScanReadyToast.tsx');
+  let hold = null;
+  mockFetch(async (req) => {
+    if (req.path !== '/scan_base64') return reply(200, {});
+    if (hold) await hold.promise;
+    return reply(200, HIT);
+  });
+  manipStub.__setHandler(makeFixedSizeHandler(3024, 4032));
+  const { container, getBU, unmount } = await mountScanFlow({ Toast });
+  const shown = () => !!findButtonByLabel(container, (s) => s.includes('결과 보기'));
+  try {
+    await press(container, '라벨 스캔');
+    await act(async () => { const { st, set } = getBU(); set({ tab: 'me', ...openAuthPatch(st), authPassword: 'typing' }); });
+    await settle(700);
+    assert.equal(getBU().st.scanReady, true);
+    assert.equal(shown(), false, '비밀번호를 입력하는 화면 위에는 띄우지 않는다');
+    await act(async () => { const { st, set } = getBU(); set(closeAuthPatch(st)); });
+    assert.equal(shown(), true, '로그인 화면을 닫으면 보여 준다');
+    assert.equal(getBU().st.authPassword, '');
+    await press(container, '결과 보기');
+    assert.equal(getBU().st.scanResultOn, true);
+    await act(async () => { getBU().closeScanResult(); });
+
+    hold = gate();
+    await press(container, '라벨 스캔');
+    await act(async () => { getBU().set({ tab: 'atlas' }); });
+    await act(async () => { getBU().logout(); });
+    await act(async () => { hold.open(); });
+    await settle(700);
+    assert.equal(getBU().st.scanReady, false);
+    assert.equal(getBU().st.scanResult, null);
+  } finally { await unmount(); setLang(prevLang); }
+});
+
+test('[#20] 지연 안내는 스캔을 시작한 시각 기준이라 다른 탭에 다녀와도 처음부터 다시 세지 않는다', async () => {
+  const prevLang = getLang();
+  const hold = gate();
+  mockFetch(async (req) => { if (req.path === '/scan_base64') { await hold.promise; return reply(200, HIT); } return reply(200, {}); });
+  manipStub.__setHandler(makeFixedSizeHandler(3024, 4032));
+  const { container, getBU, unmount } = await mountScanFlow();
+  const slow = () => collectText(container).join(' ').includes('오래 걸리고 있어요');
+  try {
+    await press(container, '라벨 스캔');
+    assert.ok(Date.now() - getBU().st.scanStartedAt < 1000);
+    assert.equal(slow(), false);
+    await act(async () => { getBU().set({ tab: 'atlas', scanStartedAt: Date.now() - 7900 }); });
+    await act(async () => { getBU().set({ tab: 'scan' }); });
+    assert.equal(slow(), false);
+    await settle(200);
+    assert.equal(slow(), true, '남은 시간만 기다린다');
+    await act(async () => { getBU().set({ tab: 'atlas' }); });
+    await act(async () => { getBU().set({ tab: 'scan' }); });
+    assert.equal(slow(), true, '이미 지났으면 돌아오자마자 보여 준다');
+    await act(async () => { hold.open(); });
+    await waitResult(getBU);
+  } finally { await unmount(); setLang(prevLang); }
+});
+
+// ── [#27] 촬영한 사진 고정 ──────────────────────────────────────────────────
+const frozenPhotos = (container) => [...new Set(findFiberNodes(container, (f) => f.memoizedProps?.accessibilityLabel === '촬영한 사진' && f.memoizedProps?.source)
+  .map((f) => f.memoizedProps.source.uri))];
+
+test('[#27] 촬영하면 전송 준비 중부터 결과창을 닫을 때까지 찍힌 사진을 보여 주고, 닫거나 취소하면 카메라로 돌아간다', async () => {
+  const prevLang = getLang();
+  const RAW = 'file:///cache/camera/raw-capture.jpg';
+  const shutter = gate();
+  const prepare = gate();
+  mockFetch((req) => (req.path === '/scan_base64' ? reply(200, HIT) : reply(200, {})));
+  const fixed = makeFixedSizeHandler(3024, 4032);
+  manipStub.__setHandler((...args) => {
+    const ctx = fixed(...args);
+    const render = ctx.renderAsync;
+    ctx.renderAsync = async () => { await prepare.promise; return render(); };
+    return ctx;
+  });
+  camStub.__setTakePicture(async () => { await shutter.promise; return { uri: RAW, width: 3024, height: 4032 }; });
+  const { container, getBU, unmount } = await mountScanFlow();
+  try {
+    await press(container, '라벨 스캔');
+    assert.deepEqual(frozenPhotos(container), [], '아직 찍히지 않았으면 카메라를 그대로 보여 준다');
+    assert.ok(collectText(container).join(' ').includes('사진 준비 중'), '누르자마자 버튼을 잠그고 진행을 알린다');
+    await act(async () => { shutter.open(); });
+    await settle();
+    assert.deepEqual(frozenPhotos(container), [RAW], '전송 준비를 기다리지 않고 바로 멈춘다');
+    await act(async () => { prepare.open(); });
+    await settle();
+    assert.equal(getBU().st.scanning, true);
+    assert.deepEqual(frozenPhotos(container), [RAW, getBU().st.capture], '원본 파일이 지워져도 전송한 사진이 위에 남는다');
+    await waitResult(getBU);
+    assert.equal(frozenPhotos(container).length, 2);
+    await act(async () => { getBU().closeScanResult(); });
+    assert.deepEqual(frozenPhotos(container), [], '결과창을 닫으면 카메라');
+
+    await press(container, '라벨 스캔');
+    assert.equal(getBU().st.scanning, true);
+    await act(async () => { getBU().set({ tab: 'atlas' }); });
+    await act(async () => { getBU().set({ tab: 'scan' }); });
+    assert.deepEqual(frozenPhotos(container), [getBU().st.capture], '다른 탭에 다녀와도 찍힌 사진이 보인다');
+    await press(container, '취소');
+    assert.deepEqual(frozenPhotos(container), [], '취소하면 카메라');
+  } finally { await unmount(); setLang(prevLang); }
+});
+
+test('[#27] 다시 촬영할 때 이전 사진이 비치지 않고, 촬영에 실패하면 카메라에 남아 바로 다시 찍을 수 있다', async () => {
+  const prevLang = getLang();
+  mockFetch((req) => (req.path === '/scan_base64' ? reply(200, HIT) : reply(200, {})));
+  manipStub.__setHandler(makeFixedSizeHandler(3024, 4032));
+  const { container, getBU, unmount } = await mountScanFlow();
+  try {
+    await press(container, '라벨 스캔');
+    await waitResult(getBU);
+    await act(async () => { getBU().closeScanResult(); });
+    const second = gate();
+    camStub.__setTakePicture(async () => { await second.promise; throw new Error('camera'); });
+    await press(container, '라벨 스캔');
+    assert.deepEqual(frozenPhotos(container), [], '이전에 찍은 사진을 다시 띄우지 않는다');
+    await act(async () => { second.open(); });
+    await settle();
+    assert.deepEqual(frozenPhotos(container), []);
+    assert.ok(collectText(container).join(' ').includes('사진을 촬영하지 못했어요'));
+    camStub.__reset();
+    await press(container, '라벨 스캔');
+    assert.equal(getBU().st.scanning, true);
+  } finally { await unmount(); setLang(prevLang); }
+});
+
+test('[#33] 라벨을 누르면 그 자리에 상자가 생기고 그 부분만 보낸다. 다른 병을 누르면 옮겨 가고, 끌거나 시스템이 터치를 가져가면 누르기로 보지 않는다', async () => {
+  const prevLang = getLang();
+  mockFetch((req) => (req.path === '/scan_base64' ? reply(200, HIT) : reply(200, {})));
+  manipStub.__setHandler(makeFixedSizeHandler(3000, 4000));
+  const { container, getBU, unmount } = await mountScanFlow();
+  const cropper = () => findFiberNodes(container, (f) => typeof f.memoizedProps?.onPanResponderGrant === 'function')[0].memoizedProps;
+  const touch = async (x, y, end = 'onPanResponderRelease', move = null) => {
+    await act(async () => { cropper().onPanResponderGrant({ nativeEvent: { locationX: x, locationY: y } }); });
+    if (move) await act(async () => { cropper().onPanResponderMove({}, move); });
+    await act(async () => { cropper()[end](); });
+  };
+  const HINT = '스캔할 병의 라벨을 눌러 주세요';
+  try {
+    await press(container, '사진첩');
+    await act(async () => { cropper().onLayout({ nativeEvent: { layout: { width: 340, height: 440 } } }); });
+    assert.ok(collectText(container).join(' ').includes(HINT));
+    await touch(170, 220, 'onPanResponderTerminate');
+    await touch(170, 220, 'onPanResponderRelease', { dx: 30, dy: 0 });
+    assert.equal(getBU().st.photoCrop, null);
+
+    await touch(170, 220, 'onPanResponderRelease', { dx: 2, dy: 1 });
+    const first = getBU().st.photoCrop;
+    assert.ok(Math.abs(first.x + first.w / 2 - 0.5) < 1e-9 && Math.abs(first.y + first.h / 2 - 0.5) < 1e-9, '누른 곳이 가운데');
+    assert.ok(!collectText(container).join(' ').includes(HINT), '고른 뒤에는 안내를 치운다');
+    await touch(170, 220);
+    assert.deepEqual(getBU().st.photoCrop, first, '고른 상자 안을 눌러도 그대로');
+    await touch(310, 60);
+    const second = getBU().st.photoCrop;
+    assert.deepEqual([second.w, second.h, second.y], [first.w, first.h, 0]);
+    assert.ok(Math.abs(second.x + second.w - 1) < 1e-9, '사진 밖으로 나가지 않는다');
+
+    await press(container, '이 부분 스캔');
+    const [cut] = manipStub.calls[1].crops;
+    assert.deepEqual([cut.originX + cut.width, cut.originY], [3000, 0]);
+    await waitResult(getBU);
+  } finally { await unmount(); setLang(prevLang); }
 });

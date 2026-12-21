@@ -1,7 +1,7 @@
 // insights.ts — 이벤트 로그 → 관리자 콘솔 집계 지표. (A1 커버리지 · A3 믹스 · A4 퍼널 · A5-lite 경로/비용)
 // 개인 식별 없이 집계만 산출(콘솔은 이 결과만 소비). 백엔드 승격 시 이 계산을 일별 배치+k-익명으로 이관.
-import { AnalyticsEvent } from './events';
-import { BU, Cat } from '../data/bottles';
+import type { AnalyticsEvent } from './events';
+import { BU, type Cat } from '../data/bottles';
 import { countryName } from '../data/dogam';
 import { tr } from '../i18n';
 import { atlasIndex } from '../data/atlas';
@@ -29,11 +29,13 @@ function dayLabel(ms: number): string { const d = new Date(ms); return `${d.getM
 
 export function computeInsights(events: AnalyticsEvent[]): Insights {
   const scanStart = events.filter((e) => e.t === 'scan_start');
-  const results = events.filter((e) => e.t === 'scan_result');
+  const results = events.filter((e) => e.t === 'scan_result' && e.outcome !== 'cancelled');
+  const cancels = events.filter((e) => e.t === 'scan_result' && e.outcome === 'cancelled');
   const recognized = results.filter((e) => e.outcome === 'recognized');
   const registers = events.filter((e) => e.t === 'register');
 
-  const scans = scanStart.length || results.length;
+  // 사용자가 취소한 스캔은 인식 실패가 아니므로 인식률·퍼널·일별 활동에서 뺀다
+  const scans = Math.max(0, scanStart.length - cancels.length) || results.length;
   const recRate = scans ? recognized.length / scans : 0;
 
   // A4 퍼널 — 스캔 → 인식 → 등록 (각 단계 직전 대비 전환율)
@@ -75,6 +77,7 @@ export function computeInsights(events: AnalyticsEvent[]): Insights {
   const activity: DayBucket[] = [];
   const dayCount: Record<string, number> = {};
   scanStart.forEach((e) => { const k = dayKey(e.at); dayCount[k] = (dayCount[k] || 0) + 1; });
+  cancels.forEach((e) => { const k = dayKey(e.at); dayCount[k] = Math.max(0, (dayCount[k] || 0) - 1); });
   for (let d = 13; d >= 0; d--) { const ms = now - d * 86400000; const k = dayKey(ms); activity.push({ key: k, label: dayLabel(ms), count: dayCount[k] || 0 }); }
 
   // A1 커버리지 — 탐험 국가/카테고리
