@@ -2,9 +2,9 @@
 import type { Cat } from '../data/bottles';
 import { AXIS_INFO, FLAVOR_AXES, SCORE_MAX, SCORE_MIN } from './axes';
 import { tr } from '../i18n';
-import type { FlavorAxis, FlavorScores } from './axes';
+import type { FlavorAxis } from './axes';
 
-// 주종별로 먼저 보여 줄 6개. 15개를 한꺼번에 늘어놓으면 부담이 커서 나머지는 '더 보기'로 접는다.
+// 주종별로 앞쪽에 둘 6개. 15개를 모두 보여 주되 이 주종에서 먼저 떠올릴 만한 항목을 앞에 둔다.
 // 앱이 정한 목록이지 집계 결과가 아니다 — 화면에서 "자주 느끼는" 같은 표현을 쓰지 않는다.
 // 순서는 서버 축 순서(FLAVOR_AXES)를 따른다.
 export const FOCUS_AXES: Record<Cat, readonly FlavorAxis[]> = {
@@ -24,35 +24,20 @@ export function splitAxes(cat: Cat | null | undefined): { primary: FlavorAxis[];
   };
 }
 
-// 나머지 항목 중 이미 점수가 있는 게 있으면 처음부터 펼친다 — 수정할 때 점수가 숨지 않도록.
-export const restHasScore = (rest: readonly FlavorAxis[], scores: FlavorScores): boolean =>
-  rest.some((ax) => typeof scores[ax] === 'number');
+// 화면에 늘어놓을 순서 — 주요 6개 먼저, 이어서 나머지(각각 서버 축 순서). 주종을 모르면 서버 축 순서 그대로.
+export function orderedAxes(cat: Cat | null | undefined): FlavorAxis[] {
+  const { primary, rest } = splitAxes(cat);
+  return [...primary, ...rest];
+}
+
+// 간단 리뷰는 향미를 이만큼 이상 골라야 등록된다 — 한두 개만으로는 바틀의 성격이 드러나지 않는다.
+export const SHORT_MIN_RATED = 3;
 
 // 슬라이더 막대에서 누르거나 끈 가로 위치 → 점수(0~10 정수). 폭을 모르면 null(평가하지 않음).
 export function scoreAt(x: number, width: number): number | null {
   if (!(width > 0) || !isFinite(x)) return null;
   const v = Math.round((x / width) * (SCORE_MAX - SCORE_MIN) + SCORE_MIN);
   return Math.max(SCORE_MIN, Math.min(SCORE_MAX, v));
-}
-
-// '다음' 버튼이 넘어갈 향미 — 지금 항목 뒤에서부터 한 바퀴 돌며 아직 평가하지 않은 첫 항목. 없으면 null(완료).
-export function nextUnrated(order: readonly FlavorAxis[], scores: FlavorScores, from: FlavorAxis): FlavorAxis | null {
-  // 목록에 없으면 i = -1 이라 처음(0번)부터 본다
-  const i = order.indexOf(from);
-  for (let k = 1; k <= order.length; k++) {
-    const ax = order[(i + k) % order.length];
-    if (ax !== from && scores[ax] == null) return ax;
-  }
-  return null;
-}
-
-// 처음 연 상태에서 바뀐 게 있는지 — 닫기 전 확인을 띄울지 정한다. 본문은 앞뒤 공백을 무시한다.
-export function isDraftDirty(
-  initial: { scores: FlavorScores; body: string },
-  current: { scores: FlavorScores; body: string },
-): boolean {
-  if (FLAVOR_AXES.some((ax) => (initial.scores[ax] ?? null) !== (current.scores[ax] ?? null))) return true;
-  return initial.body.trim() !== current.body.trim();
 }
 
 // 점수에 따라 바뀌는 세기 표현 — 슬라이더를 움직이면 숫자 옆 말이 같이 바뀐다.

@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FLAVOR_AXES, emptyScores } from '../../src/reviews/axes.ts';
-import { FOCUS_AXES, isDraftDirty, nextUnrated, restHasScore, scoreAt, splitAxes } from '../../src/reviews/focus.ts';
+import { FOCUS_AXES, SHORT_MIN_RATED, orderedAxes, scoreAt, splitAxes } from '../../src/reviews/focus.ts';
 
 test('주종별 주요 항목은 6개이고 모두 서버가 아는 축이다', () => {
   for (const [cat, axes] of Object.entries(FOCUS_AXES)) {
@@ -34,14 +34,13 @@ test('주종을 모르면 나누지 않고 15개를 전부 보여 준다', () =>
   }
 });
 
-test('나머지 항목에 점수(0 포함)가 있으면 펼친 채로 연다', () => {
-  const { rest } = splitAxes('whisky');
-  const s = emptyScores();
-  assert.equal(restHasScore(rest, s), false);
-  s.sweet = 7; // 주요 항목 점수는 상관없음
-  assert.equal(restHasScore(rest, s), false);
-  s.acidity = 0; // 0 = 느끼지 못함도 점수다
-  assert.equal(restHasScore(rest, s), true);
+test('orderedAxes: 15개 전부, 주요 6개가 앞에', () => {
+  const all = orderedAxes('sake');
+  assert.equal(all.length, 15);
+  assert.equal(new Set(all).size, 15);
+  assert.deepEqual(all.slice(0, 6), splitAxes('sake').primary);
+  assert.deepEqual(orderedAxes(null), [...FLAVOR_AXES]);
+  assert.equal(SHORT_MIN_RATED, 3);
 });
 
 test('scoreAt: 누른 위치를 0~10 정수로, 폭을 모르면 null', () => {
@@ -55,24 +54,6 @@ test('scoreAt: 누른 위치를 0~10 정수로, 폭을 모르면 null', () => {
   assert.equal(scoreAt(50, 0), null);
   assert.equal(scoreAt(50, -10), null);
   assert.equal(scoreAt(NaN, 200), null);
-});
-
-test('isDraftDirty: 점수·본문이 처음과 다를 때만 true', () => {
-  const initial = { scores: emptyScores(), body: '' };
-  assert.equal(isDraftDirty(initial, { scores: emptyScores(), body: '' }), false);
-  assert.equal(isDraftDirty(initial, { scores: emptyScores(), body: '   ' }), false, '공백만은 입력 아님');
-  assert.equal(isDraftDirty(initial, { scores: emptyScores(), body: '향이 좋다' }), true);
-  const s = emptyScores();
-  s.finish = 0;
-  assert.equal(isDraftDirty(initial, { scores: s, body: '' }), true, '0점도 입력');
-
-  // 기존 리뷰를 열고 그대로 두거나, 바꿨다가 되돌리면 확인하지 않는다
-  const saved = emptyScores();
-  saved.sweet = 4;
-  const fromSaved = { scores: { ...saved }, body: '' };
-  assert.equal(isDraftDirty(fromSaved, { scores: { ...saved }, body: '' }), false);
-  assert.equal(isDraftDirty(fromSaved, { scores: { ...saved, sweet: 5 }, body: '' }), true);
-  assert.equal(isDraftDirty(fromSaved, { scores: { ...saved, sweet: null }, body: '' }), true, '지우기도 변경');
 });
 
 test('intensityWord: 0·10은 양 끝 표현, 그 사이는 세 구간으로 바뀐다(한/영)', async () => {
@@ -97,18 +78,3 @@ test('intensityWord: 0·10은 양 끝 표현, 그 사이는 세 구간으로 바
   assert.equal(intensityWord('sweet', 7), '꽤 달콤');
 });
 
-test('nextUnrated: 지금 항목 뒤에서부터 돌며 평가 안 한 첫 항목, 다 했으면 null', () => {
-  const order = ['sweet', 'acidity', 'umami', 'body'];
-  const s = emptyScores();
-  assert.equal(nextUnrated(order, s, 'sweet'), 'acidity');
-  s.acidity = 4;
-  assert.equal(nextUnrated(order, s, 'sweet'), 'umami', '평가한 항목은 건너뜀');
-  assert.equal(nextUnrated(order, s, 'body'), 'sweet', '끝에서 처음으로 돈다');
-  s.umami = 0;
-  assert.equal(nextUnrated(order, s, 'sweet'), 'body', '0(느끼지 못함)도 평가한 것');
-  s.body = 7;
-  assert.equal(nextUnrated(order, s, 'sweet'), null, '자기 자신은 후보가 아님');
-  s.sweet = 5;
-  assert.equal(nextUnrated(order, s, 'acidity'), null);
-  assert.equal(nextUnrated(order, emptyScores(), 'fruity'), 'sweet', '목록에 없는 항목이면 처음부터');
-});
