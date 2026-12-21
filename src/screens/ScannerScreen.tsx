@@ -12,8 +12,8 @@ import { Overline, T } from '../components/ui';
 import { CheckIcon } from '../components/Icons';
 import { useBU } from '../state/store';
 import { accountId } from '../data/db';
-import { deleteAppCacheFileUri, getSessionEpoch, isAppCacheFileUri, trackTempFileUri, untrackTempFileUri } from '../auth';
-import { prepareScanImage } from '../scan/prepareImage';
+import { cleanupTempFileUri, deleteAppCacheFileUri, getSessionEpoch, isAppCacheFileUri, trackTempFileUri } from '../auth';
+import { prepareScanImage, ScanImagePrepareError } from '../scan/prepareImage';
 import { AiConsentModal } from '../components/AiConsentModal';
 import { getAiConsent, setAiConsent, useAiConsent } from '../legal/aiConsent';
 import { tr } from '../i18n';
@@ -282,36 +282,42 @@ export default function ScannerScreen() {
       setPreparing(true);
       try {
         const prepared = await prepareScanImage(a.uri, { width: a.width, height: a.height });
-        if (a.uri !== prepared.uri) void deleteAppCacheFileUri(a.uri);
+        const preparedIsCache = await isAppCacheFileUri(prepared.uri);
+        // 모든 await 뒤 캐시 판정 결과와 무관하게 유효성을 먼저 확인한다. 무효면 기존 상태·파일을 보존하고 새 파일만 버린다.
         if (isStale()) {
+          if (a.uri !== prepared.uri) void deleteAppCacheFileUri(a.uri);
           void deleteAppCacheFileUri(prepared.uri);
           return;
         }
         const prevPhoto = photoRef.current;
-        if (prevPhoto && prevPhoto !== prepared.uri) {
-          void deleteAppCacheFileUri(prevPhoto);
-          void untrackTempFileUri(acct, prevPhoto);
-        }
-        if (await isAppCacheFileUri(prepared.uri)) {
-          if (isStale()) {
-            void deleteAppCacheFileUri(prepared.uri);
-            return;
-          }
-          void trackTempFileUri(acct, prepared.uri);
-        }
         photoB64.current = prepared.base64;
         set({ photo: prepared.uri });
-      } catch {
-        void deleteAppCacheFileUri(a.uri);
-        if (isInvalidContext()) return;
-        const prevPhoto = photoRef.current;
-        if (prevPhoto) {
-          void deleteAppCacheFileUri(prevPhoto);
-          void untrackTempFileUri(acct, prevPhoto);
+        if (preparedIsCache) void trackTempFileUri(acct, prepared.uri);
+        // 상태 교체 뒤 더 이상 참조하지 않는 원본 캐시와 이전 출력만 정리한다(삭제 성공 시에만 추적 해제).
+        if (a.uri !== prepared.uri && a.uri !== captureRef.current) {
+          void cleanupTempFileUri(acct, a.uri, { trackOnFailure: true });
         }
+        if (prevPhoto && prevPhoto !== prepared.uri && prevPhoto !== captureRef.current) {
+          void cleanupTempFileUri(acct, prevPhoto);
+        }
+      } catch (err) {
+        if (isInvalidContext()) {
+          void deleteAppCacheFileUri(a.uri);
+          return;
+        }
+        if (err instanceof ScanImagePrepareError && err.orphanUri) {
+          void trackTempFileUri(acct, err.orphanUri);
+        }
+        const prevPhoto = photoRef.current;
         photoB64.current = null;
         set({ photo: null });
         setPrepError(tr('Could not prepare the photo for scanning. Please try again.', '스캔할 사진을 준비하지 못했어요. 다시 시도해 주세요.'));
+        if (a.uri !== captureRef.current) {
+          void cleanupTempFileUri(acct, a.uri, { trackOnFailure: true });
+        }
+        if (prevPhoto && prevPhoto !== captureRef.current) {
+          void cleanupTempFileUri(acct, prevPhoto);
+        }
       }
     } catch {
       if (!isInvalidContext()) {
@@ -355,6 +361,7 @@ export default function ScannerScreen() {
     let cap: string | null = null;
     let b64: string | null = null;
     let shouldStart = false;
+    let cleanupAfterStart: (() => void) | null = null;
     try {
       if (st.camOn && !st.photo) {
         let p: { uri?: string; width?: number; height?: number } | undefined;
@@ -377,31 +384,34 @@ export default function ScannerScreen() {
         setPreparing(true);
         try {
           const prepared = await prepareScanImage(p.uri, { width: p.width, height: p.height });
-          if (p.uri !== prepared.uri) void deleteAppCacheFileUri(p.uri);
+          const preparedIsCache = await isAppCacheFileUri(prepared.uri);
           if (isStale()) {
+            if (p.uri !== prepared.uri) void deleteAppCacheFileUri(p.uri);
             void deleteAppCacheFileUri(prepared.uri);
             return;
           }
           const prevCapture = captureRef.current;
-          if (prevCapture && prevCapture !== prepared.uri && prevCapture !== photoRef.current) {
-            void deleteAppCacheFileUri(prevCapture);
-            void untrackTempFileUri(acct, prevCapture);
-          }
-          if (await isAppCacheFileUri(prepared.uri)) {
-            if (isStale()) {
-              void deleteAppCacheFileUri(prepared.uri);
-              return;
-            }
-            void trackTempFileUri(acct, prepared.uri);
-          }
+          if (preparedIsCache) void trackTempFileUri(acct, prepared.uri);
           cap = prepared.uri;
           b64 = prepared.base64;
           shouldStart = true;
-        } catch {
-          void deleteAppCacheFileUri(p.uri);
-          if (!isInvalidContext()) {
-            setPrepError(tr('Could not prepare the photo for scanning. Please try again.', '스캔할 사진을 준비하지 못했어요. 다시 시도해 주세요.'));
+          const rawUri = p.uri;
+          cleanupAfterStart = () => {
+            if (rawUri !== prepared.uri) void cleanupTempFileUri(acct, rawUri, { trackOnFailure: true });
+            if (prevCapture && prevCapture !== prepared.uri && prevCapture !== photoRef.current) {
+              void cleanupTempFileUri(acct, prevCapture);
+            }
+          };
+        } catch (err) {
+          if (isInvalidContext()) {
+            void deleteAppCacheFileUri(p.uri);
+            return;
           }
+          if (err instanceof ScanImagePrepareError && err.orphanUri) {
+            void trackTempFileUri(acct, err.orphanUri);
+          }
+          void cleanupTempFileUri(acct, p.uri, { trackOnFailure: true });
+          setPrepError(tr('Could not prepare the photo for scanning. Please try again.', '스캔할 사진을 준비하지 못했어요. 다시 시도해 주세요.'));
           return;
         }
       } else if (st.photo) {
@@ -415,30 +425,31 @@ export default function ScannerScreen() {
           setPreparing(true);
           try {
             const prepared = await prepareScanImage(oldPhoto);
+            const preparedIsCache = await isAppCacheFileUri(prepared.uri);
+            // 모든 await 뒤 캐시 판정 결과와 무관하게 유효성을 먼저 확인한다. 무효면 기존 photo·파일을 보존하고 새 파일만 버린다.
             if (isStale()) {
               if (prepared.uri !== oldPhoto) void deleteAppCacheFileUri(prepared.uri);
               return;
             }
-            if (oldPhoto !== prepared.uri) {
-              void deleteAppCacheFileUri(oldPhoto);
-              void untrackTempFileUri(acct, oldPhoto);
-            }
-            if (await isAppCacheFileUri(prepared.uri)) {
-              if (isStale()) {
-                void deleteAppCacheFileUri(prepared.uri);
-                return;
-              }
-              void trackTempFileUri(acct, prepared.uri);
-            }
+            const prevCapture = captureRef.current;
             photoB64.current = prepared.base64;
             set({ photo: prepared.uri });
+            if (preparedIsCache) void trackTempFileUri(acct, prepared.uri);
             cap = prepared.uri;
             b64 = prepared.base64;
             shouldStart = true;
-          } catch {
-            if (!isInvalidContext()) {
-              setPrepError(tr('Could not prepare the photo for scanning. Please try again.', '스캔할 사진을 준비하지 못했어요. 다시 시도해 주세요.'));
+            cleanupAfterStart = () => {
+              if (oldPhoto !== prepared.uri) void cleanupTempFileUri(acct, oldPhoto);
+              if (prevCapture && prevCapture !== prepared.uri && prevCapture !== oldPhoto) {
+                void cleanupTempFileUri(acct, prevCapture);
+              }
+            };
+          } catch (err) {
+            if (isInvalidContext()) return;
+            if (err instanceof ScanImagePrepareError && err.orphanUri) {
+              void trackTempFileUri(acct, err.orphanUri);
             }
+            setPrepError(tr('Could not prepare the photo for scanning. Please try again.', '스캔할 사진을 준비하지 못했어요. 다시 시도해 주세요.'));
             return;
           }
         }
@@ -453,6 +464,7 @@ export default function ScannerScreen() {
     }
     if (shouldStart && !isSessionOrTabInvalid() && getAiConsent() === 'granted') {
       startScan(b64, cap);
+      cleanupAfterStart?.();
     }
   };
 

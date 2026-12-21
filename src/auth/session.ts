@@ -348,27 +348,27 @@ export async function authorizedFetch(
   opts?: AuthorizedFetchOptions,
 ): Promise<Response> {
   if (isInsecureAuthApi(url)) throw new AuthError('config_missing', 'protected API must use HTTPS in release builds');
-  const send = (token: string) => {
+  const startEpoch = epoch;
+  const assertSameEpoch = (stage: string) => {
+    if (epoch !== startEpoch) {
+      opts?.beforeSend?.();
+      throw new AuthError('session_changed', `session changed ${stage}`);
+    }
+  };
+  const send = (token: string, stage: string) => {
+    assertSameEpoch(stage);
     opts?.beforeSend?.();
     return fetch(url, { ...init, headers: { ...(init.headers as Record<string, string> | undefined), Authorization: `Bearer ${token}` } });
   };
 
   opts?.beforeSend?.();
   const s = await ensureFreshSession();
-  const startEpoch = epoch;
-  let res = await send(s.accessToken);
+  let res = await send(s.accessToken, 'before initial send');
   let code = await errorCodeOf(res);
   if (res.status === 401 && code === 'invalid_access_token') {
-    if (epoch !== startEpoch) {
-      opts?.beforeSend?.();
-      throw new AuthError('session_changed', 'session changed during request');
-    }
+    assertSameEpoch('before refresh');
     const r = await runSharedRefresh(false);
-    if (epoch !== startEpoch) {
-      opts?.beforeSend?.();
-      throw new AuthError('session_changed', 'session changed during refresh');
-    }
-    res = await send(r.accessToken);
+    res = await send(r.accessToken, 'before retry send');
     code = await errorCodeOf(res);
   }
   if (res.status === 403 && code === 'user_unavailable') {

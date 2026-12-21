@@ -2,7 +2,7 @@
 // 원본 고해상도(12MP 등) 사진을 그대로 보내면 서버 비전 처리 시간 제한을 넘겨 MISS 가 발생할 수 있다.
 // 작은 사진은 확대하지 않으며, HEIC/PNG 등 비-JPEG 입력도 항상 JPEG base64 로 변환해 반환한다.
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
-import { deleteAppCacheFileUri } from '../auth/tempFiles';
+import { deleteAppCacheFileUri, isAppCacheFileUri } from '../auth/tempFiles';
 
 export const SCAN_MAX_LONG_EDGE = 1568;
 export const SCAN_JPEG_QUALITY = 0.8;
@@ -16,10 +16,13 @@ export interface PreparedScanImage {
 
 export class ScanImagePrepareError extends Error {
   readonly cause?: unknown;
-  constructor(message: string, cause?: unknown) {
+  /** 비정상 출력 파일 삭제에 실패했을 때 호출자가 활성 계정에 추적할 수 있도록 남긴 앱 캐시 URI */
+  readonly orphanUri: string | null;
+  constructor(message: string, cause?: unknown, orphanUri: string | null = null) {
     super(message);
     this.name = 'ScanImagePrepareError';
     this.cause = cause;
+    this.orphanUri = orphanUri;
   }
 }
 
@@ -129,11 +132,19 @@ export async function prepareScanImage(
       Math.max(outW, outH) <= maxLongEdge;
 
     if (!outUri || !outBase64 || !hasValidDims) {
-      if (outUri) await deleteAppCacheFileUri(outUri);
+      let orphanUri: string | null = null;
+      if (outUri) {
+        const deleted = await deleteAppCacheFileUri(outUri);
+        if (!deleted && (await isAppCacheFileUri(outUri))) {
+          orphanUri = outUri;
+        }
+      }
       throw new ScanImagePrepareError(
         !outUri || !outBase64
           ? 'resized image is missing uri or base64'
           : `invalid resized dimensions: ${String(outW)}x${String(outH)}`,
+        undefined,
+        orphanUri,
       );
     }
 

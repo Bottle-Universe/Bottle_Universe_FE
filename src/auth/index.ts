@@ -52,6 +52,7 @@ export type {
 export {
   isAppCacheFileUri,
   deleteAppCacheFileUri,
+  cleanupTempFileUri,
   trackTempFileUri,
   untrackTempFileUri,
   getTrackedTempFiles,

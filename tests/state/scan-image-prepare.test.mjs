@@ -83,10 +83,15 @@ const {
 const {
   isAppCacheFileUri,
   deleteAppCacheFileUri,
+  cleanupTempFileUri,
+  trackTempFileUri,
+  untrackTempFileUri,
+  deleteTempFilesForAccount,
   getTrackedTempFiles,
   clearTrackedTempFilesMemory,
 } = await import('../../src/auth/tempFiles.ts');
 const session = await import('../../src/auth/session.ts');
+const { AuthError } = await import('../../src/auth/errors.ts');
 const { BUProvider, useBU } = await import('../../src/state/store.tsx');
 const { default: ScannerScreen } = await import('../../src/screens/ScannerScreen.tsx');
 const { default: ScanResult } = await import('../../src/screens/ScanResult.tsx');
@@ -988,6 +993,199 @@ test('ScannerScreen AI 동의 미허용: 촬영·앨범 모두 카메라/앨범 
     await unmount();
     setLang(prevLang);
   }
+});
+
+test('[재리뷰 1] iOS /var 와 /private/var 를 같은 경로로 정규화하고, await 중 탭 전환 시 이전 상태·파일을 보존한 채 새 파일만 버린다', async () => {
+  const prevCacheUri = fsStub.Paths.cache.uri;
+  const prevLang = getLang();
+  setLang('ko');
+  await setAiConsent('granted');
+
+  // (a) iOS /var ↔ /private/var 정규화 확인
+  try {
+    fsStub.Paths.cache.uri = 'file:///var/mobile/Containers/Data/Application/APP/Library/Caches/';
+    const privCacheFile = 'file:///private/var/mobile/Containers/Data/Application/APP/Library/Caches/ImageManipulator/ios.jpg';
+    const privDcim = 'file:///private/var/mobile/Media/DCIM/100APPLE/IMG_0001.HEIC';
+    fsStub.files.add(privCacheFile);
+    fsStub.files.add(privDcim);
+
+    assert.equal(await isAppCacheFileUri(privCacheFile), true, '/private/var 캐시 경로를 /var 캐시로 인식');
+    assert.equal(await isAppCacheFileUri(privDcim), false, '/private/var/mobile/Media/DCIM 은 캐시 밖');
+    assert.equal(await deleteAppCacheFileUri(privCacheFile), true);
+    assert.equal(fsStub.files.has(privCacheFile), false);
+    assert.equal(fsStub.files.has(privDcim), true);
+
+    // 반대 방향: Paths.cache.uri 가 /private/var 이고 파일 URI 가 /var 인 경우
+    fsStub.Paths.cache.uri = 'file:///private/var/mobile/Containers/Data/Application/APP/Library/Caches/';
+    const varCacheFile = 'file:///var/mobile/Containers/Data/Application/APP/Library/Caches/ImageManipulator/ios2.jpg';
+    assert.equal(await isAppCacheFileUri(varCacheFile), true);
+  } finally {
+    fsStub.Paths.cache.uri = prevCacheUri;
+  }
+
+  // (b) 기존 사진(prevPhoto)이 화면에 표시된 상태에서 새 사진 준비 await 중 탭 전환 →
+  //     이전 사진과 st.photo 는 그대로 보존되고 새 파일만 삭제된다.
+  const prevPhoto = 'file:///cache/ImageManipulator/keep-prev.jpg';
+  fsStub.files.add(prevPhoto);
+
+  const pickGate = gate();
+  manipStub.__setHandler((_src, _opts, rec) => ({
+    resize() { return this; },
+    release() { rec.ctxReleased = true; },
+    async renderAsync() {
+      await pickGate.promise;
+      return {
+        width: 1568,
+        height: 1176,
+        release() { rec.refReleaseCount += 1; },
+        async saveAsync() {
+          const uri = `file:///cache/ImageManipulator/new-discard-${rec.id}.jpg`;
+          fsStub.files.add(uri);
+          return { uri, width: 1568, height: 1176, base64: 'NEW_B64' };
+        },
+      };
+    },
+  }));
+
+  mockFetch(() => reply(200, {}));
+  const { container, getBU, unmount } = await mountScanner();
+  try {
+    await act(async () => {
+      getBU().set({ photo: prevPhoto });
+    });
+    const photosBtn = findButtonByLabel(container, (s) => s.includes('사진첩'));
+    await act(async () => {
+      photosBtn.onPress();
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    // prepareScanImage await 중 스캔 탭 이탈
+    await act(async () => { getBU().set({ tab: 'universe' }); });
+    await act(async () => {
+      pickGate.open();
+      await new Promise((r) => setTimeout(r, 30));
+    });
+
+    assert.equal(getBU().st.photo, prevPhoto, '무효화된 교체 시 이전 st.photo 유지');
+    assert.equal(fsStub.files.has(prevPhoto), true, '무효화된 교체 시 이전 파일은 절대 먼저 지우지 않음');
+    assert.equal(fsStub.files.has('file:///cache/ImageManipulator/new-discard-1.jpg'), false, '새 파일만 폐기·삭제');
+  } finally {
+    await unmount();
+    setLang(prevLang);
+  }
+});
+
+test('[재리뷰 2] 임시 파일 목록 직렬 큐: removeItem 지연 뒤 재시작해도 새 파일이 보존되고, 삭제 실패 시 추적을 유지하며 비정상 출력 실패도 활성 계정에만 추적한다', async () => {
+  // (a) removeItem 지연 경합: untrack(old) → track(new) 직렬화 후 재시작(메모리 초기화)
+  const acct = 'user-queue';
+  const oldUri = 'file:///cache/ImageManipulator/old.jpg';
+  const newUri = 'file:///cache/ImageManipulator/new.jpg';
+  await trackTempFileUri(acct, oldUri);
+
+  const removeGate = gate();
+  asyncStore.hooks.onRemove = async (k) => {
+    if (k === `bu:temp-files:v1:${acct}`) {
+      await removeGate.promise;
+    }
+  };
+
+  const pUntrack = untrackTempFileUri(acct, oldUri);
+  const pTrack = trackTempFileUri(acct, newUri);
+  await new Promise((r) => setTimeout(r, 20));
+  removeGate.open();
+  await Promise.all([pUntrack, pTrack]);
+  asyncStore.hooks.onRemove = null;
+
+  // 앱 재시작 시뮬레이션(메모리 캐시 비움) → 저장소에서 newUri 가 반드시 살아 있어야 함
+  clearTrackedTempFilesMemory();
+  assert.deepEqual(await getTrackedTempFiles(acct), [newUri], '지연된 removeItem 이 뒤따른 track 을 지우지 못함');
+
+  // (b) 삭제 실패 시 추적 유지, 이미 없는 파일은 삭제 성공으로 보고 추적 해제
+  const stuckUri = 'file:///cache/ImageManipulator/stuck.jpg';
+  const alreadyGoneUri = 'file:///cache/ImageManipulator/already-gone.jpg';
+  fsStub.files.add(stuckUri);
+  fsStub.failDelete.add(stuckUri);
+  await trackTempFileUri(acct, stuckUri);
+  await trackTempFileUri(acct, alreadyGoneUri);
+
+  assert.equal(await cleanupTempFileUri(acct, stuckUri), false);
+  assert.equal((await getTrackedTempFiles(acct)).includes(stuckUri), true, '삭제 실패한 파일은 목록에 유지');
+
+  assert.equal(await cleanupTempFileUri(acct, alreadyGoneUri), true, '이미 없는 파일은 삭제 성공으로 간주');
+  assert.equal((await getTrackedTempFiles(acct)).includes(alreadyGoneUri), false, '이미 없는 파일은 추적 해제');
+
+  // 이후 장애 해제 → 탈퇴 정리에서 재시도 삭제 성공
+  fsStub.failDelete.delete(stuckUri);
+  const delOut = await deleteTempFilesForAccount(acct);
+  assert.deepEqual(delOut.failedUris, []);
+  assert.equal(fsStub.files.has(stuckUri), false);
+
+  // (c) prepareImage 비정상 출력(base64 누락)의 삭제 실패: 활성 계정에서는 추적되고, 탈퇴·전환 계정은 부활하지 않음
+  const prevLang = getLang();
+  setLang('ko');
+  await setAiConsent('granted');
+  mockFetch(() => reply(200, {}));
+
+  const orphanUri = 'file:///cache/ImageManipulator/orphan-1.jpg';
+  fsStub.failDelete.add(orphanUri);
+  manipStub.__setHandler(makeFixedSizeHandler(3024, 4032, { outUriPrefix: 'file:///cache/ImageManipulator/orphan', omitBase64: true }));
+
+  const { container, getBU, unmount } = await mountScanner();
+  try {
+    const shutter = findButtonByLabel(container, (s) => s.includes('라벨 스캔'));
+    await act(async () => {
+      shutter.onPress();
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    const activeAcct = getBU().st.profile?.ghost ? 'ghost' : 'anon';
+    assert.ok((await getTrackedTempFiles(activeAcct)).includes(orphanUri), '활성 계정에서 비정상 출력 삭제 실패 시 추적 목록에 등록');
+  } finally {
+    await unmount();
+    setLang(prevLang);
+  }
+});
+
+test('[재리뷰 3] authorizedFetch: 첫 토큰(ensureFreshSession) 대기 중 A→B 계정 전환 시 전송을 차단하고, 정상 만료 갱신은 통과한다', async () => {
+  // (a) 만료된 세션 A 가 ensureFreshSession 에서 refresh 를 기다리는 동안 A→B 전환
+  await session.setSession(loginBody({ access_token: 'ACC-A-EXP', refresh_token: 'REF-A', expires_in: 0, user: { id: 'user-A', email: 'a@b.com', nickname: 'A' } }));
+
+  const refreshGate = gate();
+  const apiCalls = [];
+  mockFetch(async (req) => {
+    if (req.path === '/v1/auth/refresh') {
+      await refreshGate.promise;
+      return reply(200, loginBody({ access_token: 'ACC-A-NEW', refresh_token: 'REF-A2', expires_in: 900, user: { id: 'user-A', email: 'a@b.com', nickname: 'A' } }));
+    }
+    apiCalls.push(req);
+    return reply(200, { ok: true });
+  });
+
+  const pending = session.authorizedFetch('https://api.bottleuniverse.test/v1/users/me/scans');
+  await new Promise((r) => setTimeout(r, 15));
+
+  // A → B 전환 (epoch 변경)
+  await session.setSession(loginBody({ access_token: 'ACC-B', refresh_token: 'REF-B', expires_in: 900, user: { id: 'user-B', email: 'b@b.com', nickname: 'B' } }));
+  refreshGate.open();
+
+  await assert.rejects(
+    () => pending,
+    (e) => e instanceof AuthError && (e.code === 'session_changed' || e.code === 'invalid_refresh_token'),
+  );
+  assert.equal(apiCalls.length, 0, 'A→B 전환 뒤 A 또는 B 토큰으로 보호 API 요청이 나가면 안 됨');
+
+  // (b) 정상 만료 갱신(같은 세션 B, epoch 불변): ensureFreshSession 갱신 후 정상 전송
+  await session.setSession(loginBody({ access_token: 'ACC-B-EXP', refresh_token: 'REF-B-EXP', expires_in: 0, user: { id: 'user-B', email: 'b@b.com', nickname: 'B' } }));
+  const okCalls = mockFetch((req) => {
+    if (req.path === '/v1/auth/refresh') {
+      return reply(200, loginBody({ access_token: 'ACC-B-FRESH', refresh_token: 'REF-B-2', expires_in: 900, user: { id: 'user-B', email: 'b@b.com', nickname: 'B' } }));
+    }
+    return reply(200, { items: [] });
+  });
+
+  const okRes = await session.authorizedFetch('https://api.bottleuniverse.test/v1/users/me/scans');
+  assert.equal(okRes.status, 200);
+  const scanCall = okCalls.find((c) => c.path === '/v1/users/me/scans');
+  assert.equal(scanCall?.headers.Authorization, 'Bearer ACC-B-FRESH');
 });
 
 test('startScan: 서버 응답이 타임아웃되면 무한 로딩 없이 scanning=false 와 TIMEOUT 결과로 종료한다', async () => {
