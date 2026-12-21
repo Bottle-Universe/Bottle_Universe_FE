@@ -2,12 +2,17 @@
 // 모두 로그인 없이 된다. 서버 상품이 아니거나 실패하면 앱이 가진 데이터만 보여 준다.
 // 서버 한국어 문구는 쓰지 않는다 — 축은 AXIS_INFO 영어 이름, 주종은 앱 표기.
 import React, { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { BU, Cat } from '../data/bottles';
 import { C, ink } from '../theme/tokens';
+import { BottleThumb } from '../components/BottleDisplay';
 import RadarChart from '../components/RadarChart';
 import { Card, Divider, SectionHeader, T, Tag } from '../components/ui';
-import { AXIS_INFO } from '../reviews/axes';
+import { AXIS_INFO, FLAVOR_AXES } from '../reviews/axes';
+import type { FlavorAxis, FlavorScores } from '../reviews/axes';
+import { intensityWord } from '../reviews/focus';
+import { styleShown } from '../lib/detailText';
 import { ProductDetail, ProductFlavor, ProductRef, Recommendations } from '../catalog/api';
 import type { Remote } from '../lib/useRemote';
 import { getLang, tr } from '../i18n';
@@ -20,33 +25,31 @@ const shown = (v: string | null | undefined): string => (v && (getLang() === 'ko
 const CAT_KEY: Record<string, Cat> = { 위스키: 'whisky', 증류주: 'whisky', 와인: 'wine', 맥주: 'beer', 사케: 'sake' };
 export const catOf = (category: string): Cat | null => CAT_KEY[category.trim()] ?? null;
 
-// 처음에 보여 줄 개수 — 나머지는 섹션 제목 옆 버튼으로 펼친다
+// 처음에 보여 줄 향미 줄 수 — 나머지는 섹션 제목 옆 버튼으로 펼친다
 const TOP_AXES = 5;
-const TOP_SIMILAR = 3;
 
-// ── 기본 정보: 원산지·지역·스타일·빈티지를 표 하나로 + 소개. 앱 데이터를 먼저 쓰고 없는 값만 서버 값으로 채운다 ──
-export function ProductInfo({ remote, country = '', region = '', about = '', source = '' }: {
-  remote: Remote<ProductDetail>; country?: string; region?: string; about?: string; source?: string;
+// ── 기본 정보: 지역·스타일·빈티지·도수를 표 하나로 + 소개. 위쪽 바틀 정보에 이미 나온 말은 다시 쓰지 않는다 ──
+// country: 앱이 아는 나라(위쪽 줄에 이미 보임). 있으면 표에는 지역만, 없으면 서버 나라 + 지역을 원산지로.
+// shownAbove: 위쪽 부제 칸들 — 스타일이 거기 이미 있으면 뺀다.
+export function ProductInfo({ remote, country = '', region = '', about = '', source = '', shownAbove = [] }: {
+  remote: Remote<ProductDetail>; country?: string; region?: string; about?: string; source?: string; shownAbove?: readonly string[];
 }) {
   const p = remote.data;
   const serverCtry = !p ? '' : getLang() === 'ko' ? (p.origin.iso ? countryName(p.origin.iso) : '') || p.origin.country || p.origin.nameEn : p.origin.nameEn;
-  const ctry = country || serverCtry;
-  // 원산지와 지역은 한 줄로 — "일본 · 후쿠이현"
-  const origin = [ctry, region || shown(p?.origin.region)].filter(Boolean).join(' · ');
+  const reg = region || shown(p?.origin.region);
   const facts: [string, string][] = [
-    [tr('Origin', '원산지'), origin],
-    [tr('Style', '스타일'), shown(p?.style)],
+    // 나라를 위에서 이미 보여 줬으면 지역만 — "일본 · 후쿠이현"을 또 쓰지 않는다
+    country ? [tr('Region', '지역'), reg] : [tr('Origin', '원산지'), [serverCtry, reg].filter(Boolean).join(' · ')],
+    [tr('Style', '스타일'), styleShown(p?.style, getLang() === 'ko' ? 'ko' : 'en', shownAbove)],
     [tr('Vintage', '빈티지'), p?.vintage ? String(p.vintage) : ''],
     [tr('ABV', '도수'), p?.abv != null && p.abvEstimated ? tr(`~${p.abv}% (estimated)`, `약 ${p.abv}% (추정)`) : ''],
   ];
   const rows = facts.filter(([, v]) => v);
-  // 앱이 이미 아는 나라 하나뿐이면 위쪽 바틀 정보와 같은 내용이라 표를 만들지 않는다
-  const hasTable = rows.length > 1 || (rows.length === 1 && rows[0][1] !== country);
   const text = about || (PRODUCT_DESCRIPTION_ENABLED ? shown(p?.description) : '');
   const from = about ? source : p?.source;
   return (
     <>
-      {hasTable && (
+      {rows.length > 0 && (
         <>
           <SectionHeader title={tr('Details', '기본 정보')} />
           <Card>
@@ -73,21 +76,62 @@ export function ProductInfo({ remote, country = '', region = '', about = '', sou
   );
 }
 
-// ── 향미: 서버 평균(0~10)이 있으면 강한 순 막대, 없으면 앱의 육각 그래프. 둘 다 있으면 그래프는 펼쳤을 때 보인다 ──
-export function FlavorSection({ remote, requested, radar, notes }: {
-  remote: Remote<ProductFlavor>; requested: boolean; radar: number[] | null; notes: string[];
+// 향미 한 줄 — 금색 막대(평균 또는 내 평가)와 흰 눈금(내 평가). 오른쪽은 세기 표현(리뷰 시트와 같은 말).
+function FlavorRow({ ax, fill, tick, wordOf }: { ax: FlavorAxis; fill: number | null; tick: number | null; wordOf: number }) {
+  const pct = (v: number) => `${Math.max(0, Math.min(10, v)) * 10}%` as const;
+  const word = intensityWord(ax, Math.round(wordOf));
+  const a11y = [
+    fill != null && tick != null ? tr(`average ${fill.toFixed(1)}`, `평균 ${fill.toFixed(1)}`) : '',
+    fill != null && tick == null ? fill.toFixed(1) : '',
+    tick != null ? tr(`you ${tick}`, `내 평가 ${tick}`) : '',
+  ].filter(Boolean).join(', ');
+  return (
+    <View accessible accessibilityLabel={`${AXIS_INFO[ax].label}, ${word}, ${a11y}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+      <T style={{ width: 96, fontSize: 13, color: ink(82) }} numberOfLines={1}>{AXIS_INFO[ax].label}</T>
+      <View style={{ flex: 1, height: 12, justifyContent: 'center' }}>
+        <View style={{ height: 6, borderRadius: 3, backgroundColor: ink(10), overflow: 'hidden' }}>
+          {fill != null && (
+            <View style={{ width: pct(fill), height: 6, borderRadius: 3, overflow: 'hidden' }}>
+              <LinearGradient colors={[C.goldSoft, C.gold]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={{ flex: 1 }} />
+            </View>
+          )}
+        </View>
+        {tick != null && (
+          <View style={{ position: 'absolute', left: pct(tick), marginLeft: -1.5, top: 0, width: 3, height: 12, borderRadius: 1.5, backgroundColor: C.accent }} />
+        )}
+      </View>
+      <T numberOfLines={1} style={{ width: 70, textAlign: 'right', fontSize: 12, color: C.gold }}>{word}</T>
+    </View>
+  );
+}
+
+// ── 향미: 리뷰 평균(0~10)이 있으면 강한 순 막대 + 내 평가 눈금, 평균이 없고 내 평가만 있으면 내 평가 막대,
+//    둘 다 없으면 앱의 육각 그래프. 평균과 그래프가 둘 다 있으면 그래프는 펼쳤을 때 보인다 ──
+export function FlavorSection({ remote, requested, radar, notes, mine = null }: {
+  remote: Remote<ProductFlavor>; requested: boolean; radar: number[] | null; notes: string[]; mine?: FlavorScores | null;
 }) {
   const [open, setOpen] = useState(false);
   const f = remote.data;
   // 불러오는 동안 육각 그래프를 먼저 띄우면 막대로 바뀌면서 화면이 튄다
   const pending = requested && !f && remote.error == null;
-  const axes = (f?.axes ?? []).filter((a) => a.average != null).sort((a, b) => (b.average as number) - (a.average as number));
-  if (!pending && !axes.length && !radar && !notes.length) return null;
-  const more = axes.length > TOP_AXES || (axes.length > 0 && !!radar);
+  const avg = new Map<FlavorAxis, number>();
+  for (const a of f?.axes ?? []) if (a.average != null) avg.set(a.axis, a.average);
+  const myAxes = mine ? FLAVOR_AXES.filter((ax) => mine[ax] != null) : [];
+  const hasAvg = avg.size > 0;
+  // 줄 순서: 평균이 있으면 평균 강한 순, 평균 없는 내 평가 항목은 그 뒤. 평균이 없으면 내 평가 강한 순.
+  const rows: { ax: FlavorAxis; fill: number | null; tick: number | null; wordOf: number }[] = hasAvg
+    ? [
+      ...[...avg.entries()].sort((x, y) => y[1] - x[1]).map(([ax, v]) => ({ ax, fill: v, tick: mine?.[ax] ?? null, wordOf: v })),
+      ...myAxes.filter((ax) => !avg.has(ax)).map((ax) => ({ ax, fill: null, tick: mine![ax] as number, wordOf: mine![ax] as number })),
+    ]
+    : myAxes.map((ax) => ({ ax, fill: mine![ax] as number, tick: null, wordOf: mine![ax] as number })).sort((x, y) => (y.fill as number) - (x.fill as number));
+  if (!pending && !rows.length && !radar && !notes.length) return null;
+  const more = rows.length > TOP_AXES || (rows.length > 0 && !!radar);
   const basis = !f ? '' : [
     f.userReviewCount ? tr(`${f.userReviewCount} review${f.userReviewCount === 1 ? '' : 's'}`, `리뷰 ${f.userReviewCount}개`) : '',
     f.includesAi && f.aiCount ? tr('AI tasting notes', 'AI 테이스팅 노트') : '',
   ].filter(Boolean).join(' + ');
+  const showsMine = hasAvg && myAxes.length > 0;
   return (
     <View>
       <SectionHeader
@@ -101,27 +145,35 @@ export function FlavorSection({ remote, requested, radar, notes }: {
         </View>
       )}
       {pending && <T style={{ fontSize: 13, color: C.muted }}>{tr('Loading flavor…', '향미 불러오는 중…')}</T>}
-      {axes.length > 0 && (
+      {rows.length > 0 && (
         <>
           <View style={{ gap: 10 }}>
-            {(open ? axes : axes.slice(0, TOP_AXES)).map((a) => (
-              <View key={a.axis} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                <T style={{ width: 112, fontSize: 13, color: ink(82) }} numberOfLines={1}>{AXIS_INFO[a.axis].label}</T>
-                <View style={{ flex: 1, height: 6, borderRadius: 3, backgroundColor: ink(10), overflow: 'hidden' }}>
-                  <View style={{ width: `${Math.max(0, Math.min(10, a.average as number)) * 10}%`, height: 6, backgroundColor: C.accent }} />
-                </View>
-                <T style={{ width: 30, textAlign: 'right', fontSize: 12, color: C.muted, fontVariant: ['tabular-nums'] }}>{(a.average as number).toFixed(1)}</T>
-              </View>
-            ))}
+            {(open ? rows : rows.slice(0, TOP_AXES)).map((r) => <FlavorRow key={r.ax} {...r} />)}
           </View>
-          <T style={{ fontSize: 12, lineHeight: 18, color: C.muted, marginTop: 10 }}>
-            {(basis ? tr(`Average of ${basis}`, `${basis} 평균`) : tr('Average flavor', '평균 향미')) + ' · 0–10'}
-            {f?.insufficient ? tr(` · may change until ${f.minUserReviews || 3} reviews`, ` · 리뷰 ${f.minUserReviews || 3}개 전까지는 바뀔 수 있어요`) : ''}
-          </T>
+          {/* 범례 — 금색 막대가 무엇이고 흰 눈금이 무엇인지 */}
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 14, rowGap: 4, marginTop: 12 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <View style={{ width: 14, height: 6, borderRadius: 3, backgroundColor: C.gold }} />
+              <T style={{ fontSize: 12, color: C.muted }}>
+                {hasAvg ? (basis ? tr(`Average of ${basis}`, `${basis} 평균`) : tr('Average', '평균')) : tr('My rating', '내 평가')}
+              </T>
+            </View>
+            {showsMine && (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <View style={{ width: 3, height: 12, borderRadius: 1.5, backgroundColor: C.accent }} />
+                <T style={{ fontSize: 12, color: C.muted }}>{tr('My rating', '내 평가')}</T>
+              </View>
+            )}
+          </View>
+          {hasAvg && f?.insufficient && (
+            <T style={{ fontSize: 12, lineHeight: 18, color: C.muted, marginTop: 4 }}>
+              {tr(`May change until ${f.minUserReviews || 3} reviews`, `리뷰 ${f.minUserReviews || 3}개 전까지는 바뀔 수 있어요`)}
+            </T>
+          )}
         </>
       )}
-      {radar && !pending && (open || !axes.length) && (
-        <Card style={{ marginTop: axes.length ? 14 : 0, alignItems: 'center', paddingVertical: 16 }}>
+      {radar && !pending && (open || !rows.length) && (
+        <Card style={{ marginTop: rows.length ? 14 : 0, alignItems: 'center', paddingVertical: 16 }}>
           <RadarChart values={radar} />
         </Card>
       )}
@@ -129,7 +181,7 @@ export function FlavorSection({ remote, requested, radar, notes }: {
   );
 }
 
-// 추천 이유 — 공통으로 강한 축 이름(영어)
+// 추천 이유 — 공통으로 강한 축 이름
 function reasonText(r: Recommendations['items'][number]): string {
   const names = r.reasons.slice(0, 3).map((x) => AXIS_INFO[x.axis].label.toLowerCase());
   return names.length ? tr(`Similar ${names.join(', ')}`, `비슷한 ${names.join(', ')}`) : tr(`${r.commonAxes} flavor notes in common`, `공통 향미 ${r.commonAxes}개`);
@@ -137,56 +189,50 @@ function reasonText(r: Recommendations['items'][number]): string {
 
 export interface Neighbor { id: string; name: string; sub: string; cat: Cat; cross: boolean }
 
-// ── 비슷한 바틀: 서버 추천(개인화 아님). 없으면(실패·리뷰 부족) 앱이 계산한 향미 이웃을 보여 준다 ──
+// ── 비슷한 바틀: 가로로 넘겨 보는 카드(사진 또는 주종 병 그림). 서버 추천(개인화 아님)이 없으면 앱이 계산한 향미 이웃 ──
 export function SimilarBottles({ remote, neighbors, onOpen, onOpenLocal }: {
   remote: Remote<Recommendations>; neighbors: Neighbor[]; onOpen: (p: ProductRef) => void; onOpenLocal: (id: string) => void;
 }) {
-  const [open, setOpen] = useState(false);
   const recs = remote.data?.items ?? [];
   const rows = recs.length
     ? recs.map((it) => {
       const local = BU.resolve(it.product.id);
       const cat = local?.cat || catOf(it.product.category);
       return {
-        id: it.product.id, name: local?.ko || it.product.name, cat, cross: it.crossCategory,
+        id: it.product.id, name: local?.ko || it.product.name, cat, cross: it.crossCategory, uri: it.product.imageUrl,
         sub: [cat ? BU.cats[cat].ko : '', reasonText(it)].filter(Boolean).join(' · '),
         right: Math.round(it.similarity * 100) + '%', go: () => onOpen(it.product),
       };
     })
-    : neighbors.map((n) => ({ ...n, right: '', go: () => onOpenLocal(n.id) }));
+    : neighbors.map((n) => ({ ...n, uri: null as string | null, right: '', go: () => onOpenLocal(n.id) }));
   if (!rows.length) return null;
-  const more = rows.length > TOP_SIMILAR;
   return (
     <View>
-      <SectionHeader
-        title={tr('Similar bottles', '비슷한 바틀')}
-        right={more ? (open ? tr('Show less', '접기') : tr('Show more', '더 보기')) : undefined}
-        onRight={more ? () => setOpen((v) => !v) : undefined}
-      />
-      <Card>
-        {(open ? rows : rows.slice(0, TOP_SIMILAR)).map((r, i) => (
-          <View key={r.id}>
-            {i > 0 && <Divider inset={36} />}
-            <Pressable
-              accessibilityRole="button"
-              onPress={r.go}
-              style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, paddingHorizontal: 16 }, pressed && { opacity: 0.55 }]}
-            >
-              <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: r.cat ? BU.cats[r.cat].color : ink(30) }} />
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <T sb style={{ fontSize: 14 }} numberOfLines={1}>{r.name}</T>
-                <T style={{ fontSize: 12, color: C.muted, marginTop: 1 }} numberOfLines={1}>{r.sub}</T>
-              </View>
-              {r.cross && (
-                <Tag kind="accent2" style={{ flexShrink: 0 }}>
-                  <T sb style={{ fontSize: 10, letterSpacing: 0.3, color: C.accent2_800 }}>{tr('Cross-category', '주종 경계')}</T>
-                </Tag>
+      <SectionHeader title={tr('Similar bottles', '비슷한 바틀')} />
+      {/* 화면 양옆 여백(22)까지 넘겨 보이게 바깥으로 넓힌다 */}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -22 }} contentContainerStyle={{ paddingHorizontal: 22, gap: 10 }}>
+        {rows.map((r) => (
+          <Pressable
+            key={r.id}
+            accessibilityRole="button"
+            accessibilityLabel={[r.name, r.sub, r.cross ? tr('different category', '다른 주종') : '', r.right].filter(Boolean).join(', ')}
+            onPress={r.go}
+            style={({ pressed }) => ({ width: 136, padding: 10, borderRadius: 18, backgroundColor: C.card, opacity: pressed ? 0.6 : 1 })}
+          >
+            <View>
+              <BottleThumb cat={r.cat} uri={r.uri} name={r.name} height={96} />
+              {!!r.right && (
+                <View style={{ position: 'absolute', top: 6, right: 6, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 8, backgroundColor: 'rgba(9,10,15,0.7)' }}>
+                  <T style={{ fontSize: 10.5, color: ink(85) }}>{r.right}</T>
+                </View>
               )}
-              {!!r.right && <T style={{ fontSize: 12, color: C.muted, flexShrink: 0 }}>{r.right}</T>}
-            </Pressable>
-          </View>
+            </View>
+            <T sb numberOfLines={2} style={{ fontSize: 13.5, lineHeight: 18, marginTop: 8 }}>{r.name}</T>
+            <T numberOfLines={1} style={{ fontSize: 11.5, color: C.muted, marginTop: 2 }}>{r.sub}</T>
+            {r.cross && <T sb style={{ fontSize: 11, color: C.accent2_700, marginTop: 4 }}>{tr('Different category', '다른 주종')}</T>}
+          </Pressable>
         ))}
-      </Card>
+      </ScrollView>
     </View>
   );
 }

@@ -9,7 +9,7 @@ import { computeInsights, Insights, MixItem, FunnelStep } from '../analytics/ins
 import { useBU } from '../state/store';
 import { parentPage } from '../state/pages';
 import { C, ink, radius } from '../theme/tokens';
-import { Btn, CloseBar, NewsRule, Overline, T } from '../components/ui';
+import { Btn, CLOSE_BAR_H, CloseBar, NewsRule, Overline, T, useBarScroll } from '../components/ui';
 import { locale, tr } from '../i18n';
 
 const pctS = (x: number) => Math.round(x * 100) + '%';
@@ -106,6 +106,8 @@ function Section({ label }: { label: string }) {
 
 export default function InsightsScreen() {
   const { set } = useBU();
+  // 닫기 막대는 화면 위에 떠 있고, 내용이 밑으로 들어가면 흐려진다
+  const bar = useBarScroll();
   const [ev, setEv] = useState<AnalyticsEvent[] | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -126,8 +128,7 @@ export default function InsightsScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <Cosmos />
-      <CloseBar onPress={() => set({ page: parentPage('insights') })} />
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingTop: 0, paddingHorizontal: 22, paddingBottom: 48 }} showsVerticalScrollIndicator={false}>
+      <ScrollView style={{ flex: 1 }} onScroll={bar.onScroll} scrollEventThrottle={bar.scrollEventThrottle} contentContainerStyle={{ paddingTop: CLOSE_BAR_H, paddingHorizontal: 22, paddingBottom: 48 }} showsVerticalScrollIndicator={false}>
         <Overline>{tr('Bottle Universe · Admin console', 'Bottle Universe · 관리자 콘솔')}</Overline>
         <T sb style={{ fontSize: 24, letterSpacing: -0.4, marginTop: 4, marginBottom: 3 }}>{tr('Insights console', '인사이트 콘솔')}</T>
         <T style={{ fontSize: 11, color: ink(55), lineHeight: 16 }}>
@@ -200,6 +201,7 @@ export default function InsightsScreen() {
           </>
         )}
       </ScrollView>
+      <CloseBar onPress={() => set({ page: parentPage('insights') })} scrolled={bar.scrolled} />
     </View>
   );
 }

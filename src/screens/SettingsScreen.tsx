@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { Alert, Platform, Pressable, ScrollView, View } from 'react-native';
 import { Cosmos } from '../components/Cosmos';
-import { Card, CloseBar, Divider, Overline, SectionHeader, T } from '../components/ui';
+import { Card, CLOSE_BAR_H, CloseBar, Divider, Overline, SectionHeader, T, useBarScroll } from '../components/ui';
 import { ListRow, RowIcon } from '../components/ListRow';
 import { buildDemoRecords } from '../data/demo';
 import { seedSampleEvents } from '../analytics/events';
@@ -81,6 +81,8 @@ function Initial({ name }: { name: string }) {
 
 export default function SettingsScreen() {
   const { st, set, logout, deleteAccount, discardLocalAccountData, markTasted } = useBU();
+  // 닫기 막대는 화면 위에 떠 있고, 내용이 밑으로 들어가면 흐려진다
+  const bar = useBarScroll();
   useLang(); // 언어를 바꾸면 이 화면 문구도 바로 바뀐다
   const prof = st.profile;
   const signedIn = isSignedIn(prof);
@@ -201,8 +203,7 @@ export default function SettingsScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <Cosmos />
-      <CloseBar onPress={() => set({ page: null })} />
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 22, paddingBottom: 48 }} showsVerticalScrollIndicator={false}>
+      <ScrollView style={{ flex: 1 }} onScroll={bar.onScroll} scrollEventThrottle={bar.scrollEventThrottle} contentContainerStyle={{ paddingTop: CLOSE_BAR_H, paddingHorizontal: 22, paddingBottom: 48 }} showsVerticalScrollIndicator={false}>
         <Overline>Bottle Universe</Overline>
         <T sb style={{ fontSize: 28, letterSpacing: -0.6, marginTop: 4 }}>{tr('Settings', '설정')}</T>
 
@@ -259,6 +260,7 @@ export default function SettingsScreen() {
           </>
         )}
       </ScrollView>
+      <CloseBar onPress={() => set({ page: null })} scrolled={bar.scrolled} />
       <AiConsentModal
         visible={aiConsentOpen}
         context="settings"

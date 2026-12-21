@@ -152,7 +152,8 @@ test('[상세 소개 ProductInfo] PRODUCT_DESCRIPTION_ENABLED=false 는 서버 �
       imageUrl: null,
       nameOrig: null,
       variety: 'Blended Whisky',
-      style: 'Japanese Whisky',
+      // 한국어 화면은 영어로만 된 스타일명을 숨기므로(styleShown) 한국어 원문으로 둔다
+      style: '재패니즈 위스키',
       vintage: 2018,
       abvEstimated: false,
       origin: { country: 'Japan', iso: '392', nameEn: 'Japan', region: 'Kyoto' },
@@ -174,7 +175,7 @@ test('[상세 소개 ProductInfo] PRODUCT_DESCRIPTION_ENABLED=false 는 서버 �
     root.render(React.createElement(ProductInfoOff, { remote }));
   });
   const offText = collectText(container);
-  assert.ok(offText.includes('Japanese Whisky'), '구조화 필드(style) 유지');
+  assert.ok(offText.includes('재패니즈 위스키'), '구조화 필드(style) 유지');
   assert.ok(offText.includes('2018'), '구조화 필드(vintage) 유지');
   assert.ok(offText.includes('Kyoto'), '구조화 필드(region) 유지');
   assert.ok(!offText.includes(SERVER_EXT_REVIEW), 'desc=false 에서 서버 description 비노출');

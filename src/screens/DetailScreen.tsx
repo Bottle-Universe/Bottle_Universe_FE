@@ -1,15 +1,15 @@
 import { Cosmos } from '../components/Cosmos';
 // 바틀 상세 — 풀스크린 push (z 최상) · dc.html data-screen-label="바틀 상세" 439–521행 사양
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Pressable, ScrollView, View } from 'react-native';
+import { Animated, BackHandler, Easing, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import type { ScrollViewInstance } from 'react-native';
 import { BU } from '../data/bottles';
 import { countryName, regionName } from '../data/dogam';
 import { getLang, locale, tr } from '../i18n';
 import { useBU, isDrunk } from '../state/store';
 import { openAuthPatch } from '../state/authNav';
-import { C, ink, radius } from '../theme/tokens';
-import { T, Tag, Btn, CloseBar, FormNotice } from '../components/ui';
+import { C, ink } from '../theme/tokens';
+import { T, Tag, Btn, CLOSE_BAR_H, CloseBar, FormNotice, SectionHeader, useBarScroll } from '../components/ui';
 import BottleDisplay from '../components/BottleDisplay';
 import ReviewSheet from './ReviewSheet';
 import ProductReviews from './ProductReviews';
@@ -19,7 +19,12 @@ import { getFlavor, getProduct, getRecommendations } from '../catalog/api';
 import type { ProductRef } from '../catalog/api';
 import { useMyReview } from '../reviews/useMyReview';
 import { Review, ReviewError, reviewApi, reviewErrorMessage } from '../reviews/api';
-import { AXIS_INFO, FLAVOR_AXES, ratedCount } from '../reviews/axes';
+import { AXIS_INFO, ratedCount } from '../reviews/axes';
+import type { FlavorAxis } from '../reviews/axes';
+import type { ReviewType } from '../reviews/api';
+import { splitAxes } from '../reviews/focus';
+import type { Cat } from '../data/bottles';
+import { shadow } from '../theme/tokens';
 import { useCollectionState } from '../collection/useCollectionState';
 import { collectionErrorMessage, isSyncableId } from '../collection/api';
 import { AiConsentModal } from '../components/AiConsentModal';
@@ -49,6 +54,8 @@ export default function DetailScreen() {
 
   // 이웃 탭으로 화면 교체 시 스크롤 상단 복귀
   const scrollRef = useRef<ScrollViewInstance>(null);
+  // 닫기 막대는 화면 위에 떠 있고, 내용이 밑으로 들어가면 흐려진다
+  const bar = useBarScroll();
   const prevId = useRef(st.detailId);
   useEffect(() => {
     if (prevId.current !== st.detailId) {
@@ -59,6 +66,9 @@ export default function DetailScreen() {
 
   // 내 리뷰 — 시음(마스킹 해제)한 서버 상품에서만. 로컬 전용(user:*) 바틀은 요청을 보내지 않고 중립 안내만 표시한다.
   const [reviewOn, setReviewOn] = useState(false);
+  // 시트를 어떻게 열지 — 상세 카드의 향미 버블(그 향미를 펼친 채) 또는 '글로 쓰기 ›'(글 탭)
+  const [reviewInit, setReviewInit] = useState<{ step?: ReviewType; axis?: FlavorAxis }>({});
+  const openReview = (init: { step?: ReviewType; axis?: FlavorAxis } = {}) => { setReviewInit(init); setReviewOn(true); };
   const syncable = !!d && isSyncableId(d.id);
   const my = useMyReview(d && syncable ? d.id : null, !!d && syncable && !masked && !!st.profile && !st.profile.ghost);
   useEffect(() => { setReviewOn(false); }, [st.detailId]);
@@ -71,15 +81,24 @@ export default function DetailScreen() {
     const intent = st.reviewIntent;
     set({ reviewIntent: null });
     if (!syncable) return;
-    if (intent === 'add' && my.signedIn && !my.error) { setReviewOn(true); return; }
-    setTimeout(() => scrollRef.current?.scrollTo({ y: Math.max(0, reviewY.current - 24), animated: true }), 350);
+    if (intent === 'add' && my.signedIn && !my.error) { openReview(); return; }
+    // 내용이 떠 있는 닫기 막대 밑에서 시작하므로 막대 높이만큼 덜 내려 막대 바로 아래에 보이게 한다
+    setTimeout(() => scrollRef.current?.scrollTo({ y: Math.max(0, reviewY.current - CLOSE_BAR_H - 24), animated: true }), 350);
   }, [st.reviewIntent, d, masked, syncable, my.loading, my.signedIn, my.error, set]);
 
   // 내 보관함 상태(관심) — 로그인 계정 + 서버 상품일 때만. 시음 취소 확인 단계.
   const signedIn = !!st.profile && !st.profile.ghost;
   const col = useCollectionState(d && syncable ? d.id : null, !!d && syncable && signedIn);
-  const [confirmRm, setConfirmRm] = useState(false);
-  useEffect(() => { setConfirmRm(false); }, [st.detailId]);
+  // ⋯ 메뉴 — 자주 쓰지 않고 되돌릴 수 없는 동작(리뷰 지우기·시음 기록에서 지우기)을 본문 대신 여기에 둔다
+  const [menuOn, setMenuOn] = useState(false);
+  const closeMenu = () => { setMenuOn(false); };
+  useEffect(() => { closeMenu(); }, [st.detailId]);
+  // Android 뒤로가기 — 메뉴가 열려 있으면 메뉴만 닫는다(앱 전체 처리보다 나중에 등록돼 먼저 받는다)
+  useEffect(() => {
+    if (!menuOn) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { closeMenu(); return true; });
+    return () => sub.remove();
+  }, [menuOn]);
 
   // 서버 상품 정보·향미 평균·비슷한 바틀 — 로그인 없이 된다. 미시음(이름 가림)·직접 추가(user:) 바틀은 부르지 않는다.
   const serverId = d && !masked && isSyncableId(d.id) ? d.id : null;
@@ -116,7 +135,35 @@ export default function DetailScreen() {
   const drunk = isDrunk(d.id);
   const tastedAt = drunk ? BU.getTasted(d.id)?.at : undefined;
   // 시음 취소 → 로컬·서버에서 빼고 상세를 닫는다(미시음 데이터셋 바틀은 상세가 다시 잠기므로)
-  const removeTasted = () => { unmarkTasted(d.id); setConfirmRm(false); close(); };
+  const removeTasted = () => { unmarkTasted(d.id); closeMenu(); close(); };
+  // ⋯ 메뉴 항목 — 내 리뷰가 있으면 '리뷰 지우기', 시음했으면 '시음 기록에서 지우기'
+  const menuItems: MenuItem[] = [];
+  if (!masked && syncable && my.review) {
+    menuItems.push({
+      label: tr('Delete my review', '리뷰 지우기'),
+      message: tr('Delete your review of this bottle?', '이 바틀에 쓴 내 리뷰를 지울까요?'),
+      run: async () => { await reviewApi.remove(d.id); my.apply(null); closeMenu(); },
+    });
+  }
+  if (drunk) {
+    menuItems.push({
+      label: tr('Remove from my tastings', '시음 기록에서 지우기'),
+      message: signedIn && syncable ? tr('Remove this bottle from your tastings on all your devices?', '모든 기기의 시음 기록에서 이 바틀을 지울까요?') : tr('Remove this bottle from your tastings?', '시음 기록에서 이 바틀을 지울까요?'),
+      run: removeTasted,
+    });
+  }
+  const hasMenu = menuItems.length > 0;
+  // 지구본 — 원산지 국가 도감시트가 하단에 뜨므로 선택 카드(sel)를 비워 겹침 방지.
+  // 바틀 강조는 focus(지도 마커) + 도감시트 내 '시음' 표기로 충분.
+  const openGlobe = () => set({ page: null, tab: 'universe', uniMode: 'globe', focus: st.detailId, sel: null });
+  const tastedNote = !masked && drunk
+    ? (tastedAt
+      ? (() => { const day = new Date(tastedAt).toLocaleDateString(locale(), { year: 'numeric', month: 'short', day: 'numeric' }); return tr(`✦ Tasted ${day}`, `✦ ${day} 시음`); })()
+      : tr('✦ Tasted', '✦ 시음함'))
+    : undefined;
+  const photoUri = prod.data?.id === d.id ? prod.data.imageUrl : null;
+  // 서버 상품 정보를 아직 받는 중 — 사진이 올 수 있으니 큰 틀을 유지한다
+  const photoPending = !!serverId && prod.data?.id !== d.id && prod.error == null;
 
   return (
     <Animated.View
@@ -128,38 +175,23 @@ export default function DetailScreen() {
       }}
     >
       <Cosmos />
-      {/* 관심 저장 — 리뷰보다 덜 중요해서 위 막대 오른쪽의 별 하나로 둔다(서버 상품 + 로그인일 때만) */}
-      <CloseBar
-        onPress={close}
-        right={col.available && col.state ? (
-          <Pressable
-            onPress={col.busy ? undefined : col.toggleFavorite}
-            hitSlop={8}
-            style={({ pressed }) => ({ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', opacity: col.busy ? 0.45 : pressed ? 0.6 : 1 })}
-            accessibilityRole="button"
-            accessibilityLabel={col.state.isFavorite ? tr('Saved — tap to remove', '저장됨 — 누르면 해제') : tr('Save', '저장')}
-            accessibilityState={{ selected: col.state.isFavorite, disabled: col.busy }}
-          >
-            <T style={{ fontSize: 24, lineHeight: 28, color: col.state.isFavorite ? C.gold : C.text }}>{col.state.isFavorite ? '★' : '☆'}</T>
-          </Pressable>
-        ) : null}
-      />
       <ScrollView
         ref={scrollRef}
         style={{ flex: 1 }}
-        contentContainerStyle={{ paddingTop: 0, paddingHorizontal: 22, paddingBottom: 46 }}
+        onScroll={bar.onScroll}
+        scrollEventThrottle={bar.scrollEventThrottle}
+        contentContainerStyle={{ paddingTop: CLOSE_BAR_H, paddingHorizontal: 22, paddingBottom: 46 }}
         showsVerticalScrollIndicator={false}
       >
 
-        <BottleDisplay bottle={d} masked={masked} uri={prod.data?.id === d.id ? prod.data.imageUrl : null} />
-        {/* 시음 — '시음함'과 시음일을 따로 쓰지 않고 한 줄로 */}
-        {!masked && drunk && (
-          <T style={{ fontSize: 14, color: C.muted, textAlign: 'center', marginTop: 6 }}>
-            {tastedAt
-              ? (() => { const day = new Date(tastedAt).toLocaleDateString(locale(), { year: 'numeric', month: 'short', day: 'numeric' }); return tr(`✦ Tasted ${day}`, `✦ ${day} 시음`); })()
-              : tr('✦ Tasted', '✦ 시음함')}
-          </T>
-        )}
+        <BottleDisplay
+          bottle={d}
+          masked={masked}
+          uri={photoUri}
+          pending={photoPending}
+          note={tastedNote}
+          onCountry={masked || !d.country ? undefined : openGlobe}
+        />
         {!masked && !drunk && (
           <Btn block style={{ marginTop: 16 }} label={tr('Add to my universe', '내 우주에 기록하기')}
             onPress={() => registerTasting({ id: d.id, n: d.ko, iso: d.country, cl: d.cl, cat: d.cat, abv: d.abv, fpos: d.fpos })} />
@@ -183,14 +215,15 @@ export default function DetailScreen() {
               productId={d.id}
               localOnly={!syncable}
               state={my}
-              onOpen={() => { if (syncable) setReviewOn(true); }}
+              cat={d.cat}
+              onOpen={(init) => { if (syncable) openReview(init); }}
               onSignIn={() => set(openAuthPatch)}
             />
           </View>
         )}
 
         {/* 바틀이 바뀌면 펼친 상태를 접는다 */}
-        <FlavorSection key={`f:${d.id}`} remote={flavor} requested={!!serverId} radar={radar} notes={masked ? [] : d.notes} />
+        <FlavorSection key={`f:${d.id}`} remote={flavor} requested={!!serverId} radar={radar} notes={masked ? [] : d.notes} mine={masked ? null : my.review?.scores ?? null} />
 
         <ProductInfo
           remote={prod}
@@ -198,6 +231,7 @@ export default function DetailScreen() {
           region={(d.region && regionName(d.region)) || ''}
           about={hero?.body || desc}
           source={hero ? '' : d.source}
+          shownAbove={[...d.en.split(' · '), ...d.subKo.split(' · ')]}
         />
 
         <SimilarBottles key={`s:${d.id}`} remote={recs} neighbors={neighbors} onOpen={openRef} onOpenLocal={(id) => set({ detailId: id })} />
@@ -211,42 +245,50 @@ export default function DetailScreen() {
           />
         )}
 
-        {/* 하단 액션 — 시음: 지구본에서 원산지 위치 보기 / 미시음: 스캐너로 등록 유도 */}
-        <View style={{ marginTop: 32 }}>
-          {masked ? (
+        {/* 미시음 — 스캐너로 등록 유도. 시음한 바틀의 지구본은 위쪽 나라 이름, 시음 취소는 ⋯ 메뉴에 있다 */}
+        {masked && (
+          <View style={{ marginTop: 32 }}>
             <Btn kind="primary" label={tr('Register with scanner', '스캐너로 등록하기')} block onPress={() => set({ page: null, tab: 'scan' })} />
-          ) : (
-            // 리뷰 쓰기가 주 버튼이라 여기는 보조 버튼으로 낮춘다
-            <Btn
-              kind="secondary"
-              label={tr('View on the globe', '지구본에서 보기')}
-              block
-              // 지구본은 원산지 국가 도감시트가 하단에 뜨므로 선택 카드(sel)를 비워 겹침 방지.
-              // 바틀 강조는 focus(지도 마커) + 도감시트 내 '시음' 표기로 충분.
-              onPress={() => set({ page: null, tab: 'universe', uniMode: 'globe', focus: st.detailId, sel: null })}
-            />
-          )}
-        </View>
-
-        {/* 시음 취소 — 잘못 등록했을 때. 한 번 더 확인 */}
-        {drunk && (
-          <View style={{ marginTop: 14, alignItems: 'center' }}>
-            {confirmRm ? (
-              <>
-                <T style={{ fontSize: 11.5, color: ink(70), lineHeight: 17, textAlign: 'center' }}>
-                  {signedIn && syncable ? tr('Remove this bottle from your tastings on all your devices?', '모든 기기의 시음 기록에서 이 바틀을 지울까요?') : tr('Remove this bottle from your tastings?', '시음 기록에서 이 바틀을 지울까요?')}
-                </T>
-                <View style={{ flexDirection: 'row', gap: 4, marginTop: 4 }}>
-                  <Btn kind="ghost" label={tr('Remove', '지우기')} onPress={removeTasted} textStyle={{ fontSize: 12, color: C.accent2_700 }} />
-                  <Btn kind="ghost" label={tr('Cancel', '취소')} onPress={() => setConfirmRm(false)} textStyle={{ fontSize: 12, color: ink(60) }} />
-                </View>
-              </>
-            ) : (
-              <Btn kind="ghost" label={tr('Remove from my tastings', '시음 기록에서 지우기')} onPress={() => setConfirmRm(true)} textStyle={{ fontSize: 12, color: ink(55) }} />
-            )}
           </View>
         )}
       </ScrollView>
+
+      {/* 관심 저장(별)과 ⋯ 메뉴 — 리뷰보다 덜 중요해서 위 막대 오른쪽에 작게 둔다.
+          흐림이 스크롤 내용 위에서 갱신되도록 ScrollView 다음에 그린다 */}
+      <CloseBar
+        onPress={close}
+        right={(col.available && col.state) || hasMenu ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            {col.available && col.state && (
+              <Pressable
+                onPress={col.busy ? undefined : col.toggleFavorite}
+                hitSlop={8}
+                style={({ pressed }) => ({ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', opacity: col.busy ? 0.45 : pressed ? 0.6 : 1 })}
+                accessibilityRole="button"
+                accessibilityLabel={col.state.isFavorite ? tr('Saved — tap to remove', '저장됨 — 누르면 해제') : tr('Save', '저장')}
+                accessibilityState={{ selected: col.state.isFavorite, disabled: col.busy }}
+              >
+                <T style={{ fontSize: 24, lineHeight: 28, color: col.state.isFavorite ? C.gold : C.text }}>{col.state.isFavorite ? '★' : '☆'}</T>
+              </Pressable>
+            )}
+            {hasMenu && (
+              <Pressable
+                onPress={() => (menuOn ? closeMenu() : setMenuOn(true))}
+                hitSlop={8}
+                style={({ pressed }) => ({ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', marginRight: -10, opacity: pressed ? 0.6 : 1 })}
+                accessibilityRole="button"
+                accessibilityLabel={tr('More', '더 보기')}
+                accessibilityState={{ expanded: menuOn }}
+              >
+                <T sb style={{ fontSize: 22, lineHeight: 26, color: C.text }}>⋯</T>
+              </Pressable>
+            )}
+          </View>
+        ) : null}
+        scrolled={bar.scrolled}
+      />
+
+      {menuOn && hasMenu && <DetailMenu items={menuItems} onClose={closeMenu} />}
 
       {reviewOn && syncable && (
         <ReviewSheet
@@ -254,6 +296,8 @@ export default function DetailScreen() {
           name={d.ko}
           cat={d.cat}
           existing={my.review}
+          initialStep={reviewInit.step}
+          initialAxis={reviewInit.axis ?? null}
           onClose={() => setReviewOn(false)}
           onSaved={(r) => { my.apply(r); setReviewOn(false); }}
         />
@@ -264,33 +308,28 @@ export default function DetailScreen() {
 
 // 내 리뷰 요약 + 작성/수정/삭제. 집계(항목별 평균)는 서버가 하므로 여기선 내 점수만 보여준다.
 function MyReviewSection({
-  productId, localOnly, state, onOpen, onSignIn,
+  productId, localOnly, cat, state, onOpen, onSignIn,
 }: {
   productId: string;
   localOnly: boolean;
+  cat: Cat;
   state: ReturnType<typeof useMyReview>;
-  onOpen: () => void;
+  onOpen: (init?: { step?: ReviewType; axis?: FlavorAxis }) => void;
   onSignIn: () => void;
 }) {
   const { review, loading, error, signedIn, reload, apply } = state;
-  const [busy, setBusy] = useState<null | 'delete' | 'retry'>(null);
-  const [confirmDel, setConfirmDel] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [actErr, setActErr] = useState<string | null>(null);
   const aiConsent = useAiConsent();
   const [consentOpen, setConsentOpen] = useState(false);
   const [aiDeclinedNote, setAiDeclinedNote] = useState(false);
-  useEffect(() => { setConfirmDel(false); setActErr(null); setAiDeclinedNote(false); }, [productId, review?.id]);
+  useEffect(() => { setActErr(null); setAiDeclinedNote(false); }, [productId, review?.id]);
 
-  const del = async () => {
-    if (!confirmDel) { setConfirmDel(true); return; }
-    setBusy('delete'); setActErr(null);
-    try { await reviewApi.remove(productId); apply(null); } catch (e) { setActErr(reviewErrorMessage(e)); }
-    setBusy(null); setConfirmDel(false);
-  };
+  // 리뷰 지우기는 위쪽 ⋯ 메뉴에 있다 — 여기에는 자주 쓰는 '수정'과 분석 실패 때의 '다시 분석'만 둔다
   const runRetry = async () => {
-    setBusy('retry'); setActErr(null);
+    setBusy(true); setActErr(null);
     try { apply(await reviewApi.retryAnalysis(productId)); } catch (e) { setActErr(reviewErrorMessage(e)); }
-    setBusy(null);
+    setBusy(false);
   };
   const retry = () => {
     if (aiConsent !== 'granted') { setConsentOpen(true); return; }
@@ -308,10 +347,12 @@ function MyReviewSection({
     setAiDeclinedNote(true);
   };
 
+  // 로그인했고 아직 리뷰가 없으면 카드 제목을 질문으로 — 아래 버블과 이어진다
+  const asking = !localOnly && signedIn && !review && !loading && !error;
   let content: React.ReactNode;
   if (localOnly) {
     content = (
-      <T style={{ fontSize: 13, lineHeight: 19, color: ink(65), marginTop: 6 }}>
+      <T style={{ fontSize: 13, lineHeight: 19, color: ink(65) }}>
         {tr(
           'Saved on this device only. Account sync and reviews aren’t available for this bottle.',
           '이 바틀은 이 기기에만 저장돼요. 계정 동기화와 리뷰는 지원하지 않아요.',
@@ -321,80 +362,97 @@ function MyReviewSection({
   } else if (!signedIn) {
     content = (
       <>
-        <T style={{ fontSize: 13, lineHeight: 19, color: ink(65), marginTop: 6 }}>
+        <T style={{ fontSize: 13, lineHeight: 19, color: ink(65) }}>
           {tr('Sign in to rate how strong this bottle\'s flavors were.', '로그인하면 이 바틀의 향미를 평가할 수 있어요.')}
         </T>
         <Btn kind="secondary" block label={tr('Sign in to review', '로그인하고 리뷰 쓰기')} onPress={onSignIn} style={{ marginTop: 14 }} />
       </>
     );
   } else if (loading && !review) {
-    content = <T style={{ fontSize: 12, color: ink(50), marginTop: 6 }}>{tr('Loading your review…', '내 리뷰 불러오는 중…')}</T>;
+    content = <T style={{ fontSize: 12, color: ink(50) }}>{tr('Loading your review…', '내 리뷰 불러오는 중…')}</T>;
   } else if (error && !review && error instanceof ReviewError && error.code === 'product_unavailable') {
     // 백엔드에 없거나 비활성인 상품(예: 데모 시드 바틀) — 작성 불가, 재시도도 의미 없음
     content = (
-      <T style={{ fontSize: 12, lineHeight: 18, color: ink(55), marginTop: 6 }}>
+      <T style={{ fontSize: 12, lineHeight: 18, color: ink(55) }}>
         {reviewErrorMessage(error)}
       </T>
     );
   } else if (error && !review) {
     content = (
       <>
-        <View style={{ marginTop: 6 }}><FormNotice tone="error">{reviewErrorMessage(error)}</FormNotice></View>
+        <FormNotice tone="error">{reviewErrorMessage(error)}</FormNotice>
         <Btn kind="ghost" label={tr('Try again', '다시 시도')} onPress={reload} style={{ alignSelf: 'flex-start', marginLeft: -8, marginTop: 4 }} textStyle={{ fontSize: 12 }} />
       </>
     );
   } else if (!review) {
+    // 리뷰 없음 — '리뷰 쓰기' 버튼 대신 주종별 주요 향미 버블. 누르면 그 향미 슬라이더가 펼쳐진 채로 시트가 열린다
     content = (
       <>
-        <T style={{ fontSize: 13, lineHeight: 19, color: ink(65), marginTop: 6 }}>
-          {tr('Leave how strong each flavor was.', '향미가 얼마나 강했는지 남겨 보세요.')}
+        <T style={{ fontSize: 13, lineHeight: 19, color: ink(65) }}>
+          {tr('Tap a note you noticed to start rating.', '느낀 향미를 누르면 바로 평가를 시작해요.')}
         </T>
-        {/* 상세에서 가장 중요한 동작 — 가로로 꽉 찬 주 버튼 */}
-        <Btn kind="primary" block label={tr('Write a review', '리뷰 쓰기')} onPress={onOpen} style={{ marginTop: 14 }} />
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 14 }}>
+          {splitAxes(cat).primary.map((ax) => (
+            <Pressable
+              key={ax}
+              onPress={() => onOpen({ axis: ax })}
+              style={({ pressed }) => ({
+                minHeight: 37, paddingHorizontal: 15, borderRadius: 20, justifyContent: 'center',
+                borderWidth: 1.5, borderColor: C.neutral300, opacity: pressed ? 0.6 : 1, transform: [{ scale: pressed ? 0.96 : 1 }],
+              })}
+              accessibilityRole="button"
+              accessibilityLabel={tr(`Rate ${AXIS_INFO[ax].label}`, `${AXIS_INFO[ax].label} 평가하기`)}
+            >
+              <T sb style={{ fontSize: 14, color: ink(85) }}>{AXIS_INFO[ax].label}</T>
+            </Pressable>
+          ))}
+        </View>
+        <Btn kind="ghost" label={tr('Write instead ›', '글로 쓰기 ›')} onPress={() => onOpen({ step: 'long' })} style={{ alignSelf: 'flex-start', marginLeft: -8, marginTop: 8 }} textStyle={{ fontSize: 13, color: ink(65) }} />
       </>
     );
   } else {
+    // 리뷰 있음 — 카드 대신 금색 세로선 한 줄로 요약한다. 점수 막대는 아래 향미 섹션에서 평균과 함께 보여 준다
+    const failed = review.type === 'long' && review.analysis.status === 'failed';
     content = (
       <>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 }}>
-          <Tag kind="accent">{review.type === 'short' ? tr('Quick review', '간단 리뷰') : tr('Written review', '글 리뷰')}</Tag>
-          {review.type === 'long' && <AnalysisTag review={review} />}
+        <View style={{ borderLeftWidth: 2, borderLeftColor: C.gold, paddingLeft: 12, paddingVertical: 2 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <Tag kind="accent">{review.type === 'short' ? tr('Quick review', '간단 리뷰') : tr('Written review', '글 리뷰')}</Tag>
+            {review.type === 'long' && <AnalysisTag review={review} />}
+            {review.type === 'short' && (
+              <T style={{ fontSize: 13, color: ink(75) }}>{tr(`Rated ${ratedCount(review.scores)} notes`, `향미 ${ratedCount(review.scores)}개를 평가했어요`)}</T>
+            )}
+          </View>
+          {review.type === 'long' && !!review.body && (
+            <T numberOfLines={4} style={{ fontSize: 13, lineHeight: 20, color: ink(80), marginTop: 8 }}>{review.body}</T>
+          )}
+          {failed && (
+            <Btn kind="ghost" label={busy ? tr('Retrying…', '다시 분석 중…') : tr('Retry analysis', '다시 분석')} disabled={busy} onPress={retry} style={{ alignSelf: 'flex-start', marginLeft: -8, marginTop: 2 }} textStyle={{ fontSize: 12.5, color: C.gold }} />
+          )}
         </View>
-        {review.type === 'long' && !!review.body && (
-          <T numberOfLines={4} style={{ fontSize: 12.5, lineHeight: 19, color: ink(80), marginTop: 8 }}>{review.body}</T>
-        )}
-        <MyScores review={review} />
         {aiDeclinedNote && aiConsent !== 'granted' && (
-          <T style={{ fontSize: 11.5, lineHeight: 17, color: ink(60), marginTop: 8 }}>
+          <T style={{ fontSize: 11.5, lineHeight: 17, color: ink(60), marginTop: 10 }}>
             {tr(
               'External AI data sharing was declined, so analysis was not requested. You can edit this review as a quick slider review instead.',
               '외부 AI 데이터 전송을 거부해 재분석을 요청하지 않았어요. 수정에서 간단 리뷰(슬라이더)로 바꿀 수 있어요.',
             )}
           </T>
         )}
-        {!!actErr && <View style={{ marginTop: 8 }}><FormNotice tone="error">{actErr}</FormNotice></View>}
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 8, marginLeft: -8 }}>
-          <Btn kind="ghost" label={tr('Edit', '수정')} onPress={busy ? undefined : onOpen} textStyle={{ fontSize: 12 }} />
-          {review.type === 'long' && review.analysis.status === 'failed' && (
-            <Btn kind="ghost" label={busy === 'retry' ? tr('Retrying…', '다시 분석 중…') : tr('Retry analysis', '다시 분석')} disabled={!!busy} onPress={retry} textStyle={{ fontSize: 12 }} />
-          )}
-          <Btn
-            kind="ghost"
-            label={busy === 'delete' ? tr('Deleting…', '지우는 중…') : confirmDel ? tr('Tap again to delete', '한 번 더 누르면 지워져요') : tr('Delete', '삭제')}
-            disabled={!!busy}
-            onPress={del}
-            textStyle={{ fontSize: 12, color: confirmDel ? C.accent2_700 : ink(55) }}
-          />
-          {confirmDel && !busy && <Btn kind="ghost" label={tr('Cancel', '취소')} onPress={() => setConfirmDel(false)} textStyle={{ fontSize: 12, color: ink(55) }} />}
-        </View>
+        {!!actErr && <View style={{ marginTop: 10 }}><FormNotice tone="error">{actErr}</FormNotice></View>}
       </>
     );
   }
 
   return (
-    // 내 리뷰는 카드로 묶어 상태(리뷰 없음·있음·로그인 전·기기 전용)와 상관없이 같은 자리에 보이게 한다
-    <View style={{ marginTop: 24, backgroundColor: C.card, borderRadius: radius, paddingVertical: 18, paddingHorizontal: 18 }}>
-      <T sb style={{ fontSize: 17, letterSpacing: -0.3 }}>{tr('My review', '내 리뷰')}</T>
+    // 내 리뷰는 아래 '향미'·'비슷한 바틀'과 같은 섹션 모양 — 따로 떠 보이는 카드 없이 제목 오른쪽에 '수정'을 둔다.
+    // 상태(리뷰 없음·있음·로그인 전·기기 전용)와 상관없이 같은 자리에 보인다
+    <View>
+      <SectionHeader
+        title={asking ? tr('How did it taste?', '어떤 맛이었나요?') : tr('My review', '내 리뷰')}
+        right={review ? tr('Edit', '수정') : undefined}
+        onRight={review && !busy ? () => onOpen() : undefined}
+        style={{ marginTop: 28 }}
+      />
       {content}
       <AiConsentModal
         visible={consentOpen}
@@ -417,24 +475,53 @@ function AnalysisTag({ review }: { review: Review }) {
   return <Tag kind="neutral">{tr('Analyzing flavor…', '향미 분석 중…')}</Tag>;
 }
 
-// 내가 매긴(또는 분석된) 축만 막대로 — null 축은 생략
-function MyScores({ review }: { review: Review }) {
-  const axes = FLAVOR_AXES.filter((ax) => review.scores[ax] != null);
-  if (!axes.length) return null;
+
+// ⋯ 메뉴 — 닫기 막대 아래 오른쪽에 뜨는 작은 판. 웹에서도 동작하도록 Alert 대신 화면 안에서 한 번 더 확인한다.
+// run 이 끝나면 부르는 쪽이 메뉴를 닫는다. 실패하면 메뉴를 연 채로 이유를 보여 준다.
+type MenuItem = { label: string; message: string; run: () => void | Promise<void> };
+function DetailMenu({ items, onClose }: { items: MenuItem[]; onClose: () => void }) {
+  const [asking, setAsking] = useState<MenuItem | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const confirm = async () => {
+    if (!asking || busy) return;
+    setBusy(true); setErr(null);
+    try { await asking.run(); } catch (e) { setErr(reviewErrorMessage(e)); setBusy(false); }
+  };
   return (
-    <View style={{ marginTop: 10, gap: 6 }}>
-      {axes.map((ax) => {
-        const v = review.scores[ax] as number;
-        return (
-          <View key={ax} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            <T style={{ width: 104, fontSize: 11, color: ink(65) }}>{AXIS_INFO[ax].label}</T>
-            <View style={{ flex: 1, height: 4, borderRadius: 14, backgroundColor: C.neutral200, overflow: 'hidden' }}>
-              <View style={{ width: `${v * 10}%`, height: '100%', backgroundColor: C.accent }} />
+    <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 5 }}>
+      <Pressable style={{ flex: 1 }} onPress={busy ? undefined : onClose} accessibilityLabel={tr('Close menu', '메뉴 닫기')} />
+      <View
+        style={{
+          position: 'absolute', top: 104, right: 16, width: 248, padding: 6, borderRadius: 16,
+          backgroundColor: C.sheet, borderWidth: 1, borderColor: C.neutral200, ...shadow.lg,
+        }}
+        accessibilityViewIsModal
+      >
+        {asking ? (
+          <View style={{ padding: 10, gap: 10 }}>
+            <T style={{ fontSize: 13, lineHeight: 19, color: ink(85) }}>{asking.message}</T>
+            {!!err && <FormNotice tone="error">{err}</FormNotice>}
+            <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 4 }}>
+              <Btn kind="ghost" label={tr('Cancel', '취소')} disabled={busy} onPress={onClose} textStyle={{ fontSize: 13, color: ink(65) }} />
+              <Btn kind="secondary" label={busy ? tr('Removing…', '지우는 중…') : tr('Remove', '지우기')} disabled={busy} onPress={() => { void confirm(); }} textStyle={{ fontSize: 13, color: C.accent2_700 }} />
             </View>
-            <T sb style={{ width: 20, fontSize: 11, textAlign: 'right' }}>{String(v)}</T>
           </View>
-        );
-      })}
+        ) : items.map((it, i) => (
+          <Pressable
+            key={it.label}
+            onPress={() => setAsking(it)}
+            style={({ pressed }) => ({
+              paddingVertical: 12, paddingHorizontal: 12, borderRadius: 12, backgroundColor: pressed ? C.card : 'transparent',
+              borderTopWidth: i ? StyleSheet.hairlineWidth : 0, borderTopColor: C.neutral200,
+            })}
+            accessibilityRole="button"
+            accessibilityLabel={it.label}
+          >
+            <T style={{ fontSize: 14, color: C.accent2_700 }}>{it.label}</T>
+          </Pressable>
+        ))}
+      </View>
     </View>
   );
 }
