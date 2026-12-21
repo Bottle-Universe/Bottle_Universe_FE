@@ -50,7 +50,10 @@ export type {
   PendingDeletionRecoveryResult,
 } from './deletion';
 export {
+  isAppCacheFileUri,
+  deleteAppCacheFileUri,
   trackTempFileUri,
+  untrackTempFileUri,
   getTrackedTempFiles,
   clearTrackedTempFilesMemory,
   deleteTempFilesForAccount,

@@ -12,7 +12,7 @@ import { Overline, T } from '../components/ui';
 import { CheckIcon } from '../components/Icons';
 import { useBU } from '../state/store';
 import { accountId } from '../data/db';
-import { getSessionEpoch, trackTempFileUri } from '../auth';
+import { deleteAppCacheFileUri, getSessionEpoch, isAppCacheFileUri, trackTempFileUri, untrackTempFileUri } from '../auth';
 import { prepareScanImage } from '../scan/prepareImage';
 import { AiConsentModal } from '../components/AiConsentModal';
 import { getAiConsent, setAiConsent, useAiConsent } from '../legal/aiConsent';
@@ -158,11 +158,19 @@ export default function ScannerScreen() {
   const camRef = useRef<CameraView>(null);
   const [, requestPermission] = useCameraPermissions();
   const camBusy = useRef(false); // startCam 중복 실행 가드
-  const capBusy = useRef(false); // 촬영·사진 선택·리사이즈 중복 실행 가드
+  const opSeqRef = useRef(0); // 촬영·사진 선택·리사이즈 작업 시퀀스
+  const activeOpRef = useRef<number | null>(null); // 현재 활성 작업 ID (중복 촬영 방지)
   const photoB64 = useRef<string | null>(null); // 리사이즈된 업로드 사진 JPEG base64 (인식 전송용)
   const mountedRef = useRef(true);
   const profileRef = useRef(st.profile);
   profileRef.current = st.profile;
+  const photoRef = useRef(st.photo);
+  photoRef.current = st.photo;
+  const captureRef = useRef(st.capture);
+  captureRef.current = st.capture;
+  const activeTabRef = useRef(st.tab);
+  activeTabRef.current = st.tab;
+  const scanVisitGenRef = useRef(0); // 스캔 탭을 떠날 때마다 증가해 진행 중 작업을 무효화
   const [availableLenses, setAvailableLenses] = useState<LensInfo[]>([]);
   const [selectedLens, setSelectedLens] = useState<string | undefined>(Platform.OS === 'ios' ? MAIN_LENS : undefined);
   const aiConsent = useAiConsent();
@@ -171,7 +179,21 @@ export default function ScannerScreen() {
   const [preparing, setPreparing] = useState(false);
   const [prepError, setPrepError] = useState<string | null>(null);
 
-  useEffect(() => () => { mountedRef.current = false; }, []);
+  useEffect(() => () => {
+    mountedRef.current = false;
+    scanVisitGenRef.current += 1;
+    activeOpRef.current = null;
+  }, []);
+
+  // 탭 전환 애니메이션 동안 마운트가 유지되므로, 스캔 탭을 떠나는 즉시 진행 중 작업을 무효화한다.
+  useEffect(() => {
+    if (st.tab !== 'scan') {
+      scanVisitGenRef.current += 1;
+      activeOpRef.current = null;
+      setPreparing(false);
+      setPendingConsent(null);
+    }
+  }, [st.tab]);
 
   const goNameSearch = () => set({ tab: 'universe', uniMode: 'space', searchOn: true, q: '', filterOn: false, sel: null });
 
@@ -230,50 +252,81 @@ export default function ScannerScreen() {
   }, [st.profile]);
 
   // 사진 선택 — SDK 58: mediaTypes 배열형. 전송 규격(긴 변 최대 1568px, JPEG 0.8)으로 리사이즈한 뒤 보관한다.
+  // 폐기되는 결과물은 계정 목록에 등록하지 않고 즉시 캐시에서 지우며, 성공 시 불필요한 원본 캐시·교체 출력도 정리한다.
   // 리사이즈에 실패하면 원본을 조용히 보내지 않고 다시 시도 안내를 표시한다.
   const runPickPhoto = async () => {
-    if (st.scanning || capBusy.current) return;
-    capBusy.current = true;
+    if (activeTabRef.current !== 'scan' || st.scanning || activeOpRef.current !== null) return;
+    const opId = ++opSeqRef.current;
+    activeOpRef.current = opId;
     setPrepError(null);
     const acct = accountId(profileRef.current);
     const startEpoch = getSessionEpoch();
-    const isStale = () =>
+    const startVisitGen = scanVisitGenRef.current;
+    const isInvalidContext = () =>
       !mountedRef.current ||
+      activeTabRef.current !== 'scan' ||
+      scanVisitGenRef.current !== startVisitGen ||
+      activeOpRef.current !== opId ||
       getSessionEpoch() !== startEpoch ||
-      accountId(profileRef.current) !== acct ||
-      getAiConsent() !== 'granted';
+      accountId(profileRef.current) !== acct;
+    const isStale = () => isInvalidContext() || getAiConsent() !== 'granted';
     try {
       const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1, base64: false });
       const a = !res.canceled && res.assets ? res.assets[0] : null;
       if (!a) return;
-      void trackTempFileUri(acct, a.uri);
-      if (isStale()) return;
+      if (isStale()) {
+        void deleteAppCacheFileUri(a.uri);
+        return;
+      }
 
       setPreparing(true);
       try {
         const prepared = await prepareScanImage(a.uri, { width: a.width, height: a.height });
-        void trackTempFileUri(acct, prepared.uri);
-        if (isStale()) return;
+        if (a.uri !== prepared.uri) void deleteAppCacheFileUri(a.uri);
+        if (isStale()) {
+          void deleteAppCacheFileUri(prepared.uri);
+          return;
+        }
+        const prevPhoto = photoRef.current;
+        if (prevPhoto && prevPhoto !== prepared.uri) {
+          void deleteAppCacheFileUri(prevPhoto);
+          void untrackTempFileUri(acct, prevPhoto);
+        }
+        if (await isAppCacheFileUri(prepared.uri)) {
+          if (isStale()) {
+            void deleteAppCacheFileUri(prepared.uri);
+            return;
+          }
+          void trackTempFileUri(acct, prepared.uri);
+        }
         photoB64.current = prepared.base64;
         set({ photo: prepared.uri });
       } catch {
-        if (!mountedRef.current || getSessionEpoch() !== startEpoch || accountId(profileRef.current) !== acct) return;
+        void deleteAppCacheFileUri(a.uri);
+        if (isInvalidContext()) return;
+        const prevPhoto = photoRef.current;
+        if (prevPhoto) {
+          void deleteAppCacheFileUri(prevPhoto);
+          void untrackTempFileUri(acct, prevPhoto);
+        }
         photoB64.current = null;
         set({ photo: null });
         setPrepError(tr('Could not prepare the photo for scanning. Please try again.', '스캔할 사진을 준비하지 못했어요. 다시 시도해 주세요.'));
       }
     } catch {
-      if (mountedRef.current && getSessionEpoch() === startEpoch && accountId(profileRef.current) === acct) {
+      if (!isInvalidContext()) {
         setPrepError(tr('Could not open the photo. Please try again.', '사진을 불러오지 못했어요. 다시 시도해 주세요.'));
       }
     } finally {
-      if (mountedRef.current) setPreparing(false);
-      capBusy.current = false;
+      if (activeOpRef.current === opId) {
+        activeOpRef.current = null;
+        if (mountedRef.current) setPreparing(false);
+      }
     }
   };
 
   const pickPhoto = () => {
-    if (st.scanning || capBusy.current) return;
+    if (activeTabRef.current !== 'scan' || st.scanning || activeOpRef.current !== null) return;
     if (aiConsent !== 'granted') {
       setPendingConsent('photo');
       return;
@@ -284,16 +337,21 @@ export default function ScannerScreen() {
   // 셔터 — 촬영(또는 선택한 사진)을 긴 변 최대 1568px JPEG 0.8 로 준비한 뒤 스캔 시작.
   // 리사이즈 실패 시 원본을 조용히 전송하지 않고 다시 시도 안내를 띄운다.
   const runShutter = async () => {
-    if (st.scanning || capBusy.current) return;
-    capBusy.current = true;
+    if (activeTabRef.current !== 'scan' || st.scanning || activeOpRef.current !== null) return;
+    const opId = ++opSeqRef.current;
+    activeOpRef.current = opId;
     setPrepError(null);
     const acct = accountId(profileRef.current);
     const startEpoch = getSessionEpoch();
-    const isStale = () =>
+    const startVisitGen = scanVisitGenRef.current;
+    const isSessionOrTabInvalid = () =>
       !mountedRef.current ||
+      activeTabRef.current !== 'scan' ||
+      scanVisitGenRef.current !== startVisitGen ||
       getSessionEpoch() !== startEpoch ||
-      accountId(profileRef.current) !== acct ||
-      getAiConsent() !== 'granted';
+      accountId(profileRef.current) !== acct;
+    const isInvalidContext = () => isSessionOrTabInvalid() || activeOpRef.current !== opId;
+    const isStale = () => isInvalidContext() || getAiConsent() !== 'granted';
     let cap: string | null = null;
     let b64: string | null = null;
     let shouldStart = false;
@@ -306,24 +364,42 @@ export default function ScannerScreen() {
           p = undefined;
         }
         if (!p?.uri) {
-          if (mountedRef.current && getSessionEpoch() === startEpoch && accountId(profileRef.current) === acct) {
+          if (!isInvalidContext()) {
             setPrepError(tr('Could not capture the photo. Please try again.', '사진을 촬영하지 못했어요. 다시 시도해 주세요.'));
           }
           return;
         }
-        void trackTempFileUri(acct, p.uri);
-        if (isStale()) return;
+        if (isStale()) {
+          void deleteAppCacheFileUri(p.uri);
+          return;
+        }
 
         setPreparing(true);
         try {
           const prepared = await prepareScanImage(p.uri, { width: p.width, height: p.height });
-          void trackTempFileUri(acct, prepared.uri);
-          if (isStale()) return;
+          if (p.uri !== prepared.uri) void deleteAppCacheFileUri(p.uri);
+          if (isStale()) {
+            void deleteAppCacheFileUri(prepared.uri);
+            return;
+          }
+          const prevCapture = captureRef.current;
+          if (prevCapture && prevCapture !== prepared.uri && prevCapture !== photoRef.current) {
+            void deleteAppCacheFileUri(prevCapture);
+            void untrackTempFileUri(acct, prevCapture);
+          }
+          if (await isAppCacheFileUri(prepared.uri)) {
+            if (isStale()) {
+              void deleteAppCacheFileUri(prepared.uri);
+              return;
+            }
+            void trackTempFileUri(acct, prepared.uri);
+          }
           cap = prepared.uri;
           b64 = prepared.base64;
           shouldStart = true;
         } catch {
-          if (mountedRef.current && getSessionEpoch() === startEpoch && accountId(profileRef.current) === acct) {
+          void deleteAppCacheFileUri(p.uri);
+          if (!isInvalidContext()) {
             setPrepError(tr('Could not prepare the photo for scanning. Please try again.', '스캔할 사진을 준비하지 못했어요. 다시 시도해 주세요.'));
           }
           return;
@@ -335,18 +411,32 @@ export default function ScannerScreen() {
           shouldStart = true;
         } else {
           // 탭 전환 등으로 화면이 다시 마운트되어 메모리 base64 가 비었으면 다시 준비한다.
+          const oldPhoto = st.photo;
           setPreparing(true);
           try {
-            const prepared = await prepareScanImage(st.photo);
-            void trackTempFileUri(acct, prepared.uri);
-            if (isStale()) return;
+            const prepared = await prepareScanImage(oldPhoto);
+            if (isStale()) {
+              if (prepared.uri !== oldPhoto) void deleteAppCacheFileUri(prepared.uri);
+              return;
+            }
+            if (oldPhoto !== prepared.uri) {
+              void deleteAppCacheFileUri(oldPhoto);
+              void untrackTempFileUri(acct, oldPhoto);
+            }
+            if (await isAppCacheFileUri(prepared.uri)) {
+              if (isStale()) {
+                void deleteAppCacheFileUri(prepared.uri);
+                return;
+              }
+              void trackTempFileUri(acct, prepared.uri);
+            }
             photoB64.current = prepared.base64;
             set({ photo: prepared.uri });
             cap = prepared.uri;
             b64 = prepared.base64;
             shouldStart = true;
           } catch {
-            if (mountedRef.current && getSessionEpoch() === startEpoch && accountId(profileRef.current) === acct) {
+            if (!isInvalidContext()) {
               setPrepError(tr('Could not prepare the photo for scanning. Please try again.', '스캔할 사진을 준비하지 못했어요. 다시 시도해 주세요.'));
             }
             return;
@@ -356,16 +446,18 @@ export default function ScannerScreen() {
         shouldStart = true;
       }
     } finally {
-      if (mountedRef.current) setPreparing(false);
-      capBusy.current = false;
+      if (activeOpRef.current === opId) {
+        activeOpRef.current = null;
+        if (mountedRef.current) setPreparing(false);
+      }
     }
-    if (shouldStart && !isStale()) {
+    if (shouldStart && !isSessionOrTabInvalid() && getAiConsent() === 'granted') {
       startScan(b64, cap);
     }
   };
 
   const onShutter = () => {
-    if (st.scanning || capBusy.current) return;
+    if (activeTabRef.current !== 'scan' || st.scanning || activeOpRef.current !== null) return;
     if (aiConsent !== 'granted') {
       setPendingConsent('shutter');
       return;

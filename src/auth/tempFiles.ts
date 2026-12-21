@@ -8,6 +8,74 @@ const memory = new Map<string, Set<string>>();
 
 const isTrackableUri = (u: string): boolean => u.startsWith('file://') || u.startsWith('blob:');
 
+function normalizeFilePath(uri: string): string | null {
+  if (!uri.startsWith('file://')) return null;
+  try {
+    const parsed = new URL(uri);
+    if (parsed.protocol !== 'file:') return null;
+    const decoded = decodeURIComponent(parsed.pathname);
+    const parts: string[] = [];
+    for (const seg of decoded.split('/')) {
+      if (!seg || seg === '.') continue;
+      if (seg === '..') return null;
+      parts.push(seg);
+    }
+    return '/' + parts.join('/');
+  } catch {
+    return null;
+  }
+}
+
+// 파일 URI 가 앱 캐시 디렉터리(Paths.cache.uri) 내부(또는 웹 blob:)인지 확인한다.
+// 사용자 사진첩 원본 등 앱 캐시 밖 경로는 절대 삭제하지 않기 위한 안전 가드다.
+export async function isAppCacheFileUri(uri: string | null | undefined): Promise<boolean> {
+  if (!uri || typeof uri !== 'string') return false;
+  const trimmed = uri.trim();
+  if (!trimmed) return false;
+  if (Platform.OS === 'web') return trimmed.startsWith('blob:');
+  const filePath = normalizeFilePath(trimmed);
+  if (!filePath) return false;
+  try {
+    const fs = await import('expo-file-system');
+    const cacheUri = (fs as { Paths?: { cache?: { uri?: string } } }).Paths?.cache?.uri;
+    const cacheRoot = typeof cacheUri === 'string' ? normalizeFilePath(cacheUri) : null;
+    if (!cacheRoot) return false;
+    return filePath.startsWith(cacheRoot + '/');
+  } catch {
+    return false;
+  }
+}
+
+// 앱 캐시 디렉터리 내부의 임시 파일(또는 웹 blob:)만 즉시 삭제한다.
+// 사진첩 원본 등 캐시 밖 파일은 건드리지 않고 false 를 반환한다.
+export async function deleteAppCacheFileUri(uri: string | null | undefined): Promise<boolean> {
+  if (!uri || typeof uri !== 'string') return false;
+  const trimmed = uri.trim();
+  if (!trimmed) return false;
+  if (Platform.OS === 'web') {
+    if (!trimmed.startsWith('blob:')) return false;
+    try {
+      if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+        URL.revokeObjectURL(trimmed);
+        return true;
+      }
+    } catch {
+      /* noop */
+    }
+    return false;
+  }
+  if (!(await isAppCacheFileUri(trimmed))) return false;
+  try {
+    const fs = await import('expo-file-system');
+    const FileCtor = fs.File as unknown as { new (u: string): { exists: boolean; delete: () => void } };
+    const f = new FileCtor(trimmed);
+    if (f.exists) f.delete();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function readStoredStrict(accountId: string): Promise<string[]> {
   const raw = await storage.getItem(keyFor(accountId));
   if (!raw) return [];
@@ -41,6 +109,26 @@ export async function trackTempFileUri(accountId: string, uri: string | null | u
     await storage.setItem(keyFor(acct), JSON.stringify(merged));
   } catch {
     /* 저장소 장애 시 메모리 목록은 유지 */
+  }
+}
+
+export async function untrackTempFileUri(accountId: string, uri: string | null | undefined): Promise<void> {
+  if (!uri || typeof uri !== 'string') return;
+  const trimmed = uri.trim();
+  if (!trimmed) return;
+  const acct = accountId || 'anon';
+  const set = memory.get(acct);
+  if (set) {
+    set.delete(trimmed);
+    if (set.size === 0) memory.delete(acct);
+  }
+  try {
+    const existing = await readStored(acct);
+    const next = existing.filter((u) => u !== trimmed);
+    if (next.length === 0) await storage.removeItem(keyFor(acct));
+    else if (next.length !== existing.length) await storage.setItem(keyFor(acct), JSON.stringify(next));
+  } catch {
+    /* 저장소 장애 시 메모리 목록 갱신만 유지 */
   }
 }
 

@@ -11,10 +11,16 @@ import { countryToIso } from './match';
 import type { Candidate } from './match';
 import { catKey, cleanField } from './label';
 import { clusterFor } from '../data/adapter';
-import { AuthError, authorizedFetch, getSession } from '../auth';
+import { AuthError, authorizedFetch, getSession, getSessionEpoch } from '../auth';
 import { getAiConsentScope, hasAiConsent, hasAiConsentForSession } from '../legal/aiConsent';
 
 class AiConsentRequiredError extends Error {}
+class ScanSessionChangedError extends Error {
+  constructor() {
+    super('SESSION_CHANGED');
+    this.name = 'ScanSessionChangedError';
+  }
+}
 class ScanTimeoutError extends Error {
   constructor() {
     super('TIMEOUT');
@@ -183,16 +189,23 @@ function toRecognition(extraction: BackExtraction, result: BackResult, source: '
 }
 
 // 이미지(base64) → 인식 결과. 실패해도 throw 하지 않고 error 필드로 반환.
-// 초기 전송 전, 토큰 갱신 후 재전송 전, 익명 폴백 직전마다 현재 사용자 스코프의 AI 동의를 다시 확인한다.
+// 초기 전송 전, 토큰 갱신 후 재전송 전, 익명 폴백 직전마다 현재 사용자 스코프의 AI 동의와
+// 최초 세션 epoch 를 다시 확인한다(정상 토큰 갱신은 epoch 를 유지하고, 로그아웃·재로그인은 epoch 가 바뀐다).
 export async function recognizeImage(imageBase64: string | null): Promise<RecognitionResult> {
   const scope = getAiConsentScope();
+  const startEpoch = getSessionEpoch();
   const initialUid = getSession()?.user.id ?? null;
   if (!hasAiConsent(scope) || !hasAiConsentForSession(initialUid)) {
     return { candidates: [], source: 'vlm', error: 'AI_CONSENT_REQUIRED' };
   }
   if (!imageBase64) return { candidates: [], source: 'vlm', error: 'NO_IMAGE' };
   if (!hasApiBase()) return { candidates: [], source: 'vlm', error: 'NO_KEY' };
-  const guard = () => assertAiConsent(scope);
+  const guard = () => {
+    assertAiConsent(scope);
+    if (getSessionEpoch() !== startEpoch) {
+      throw new ScanSessionChangedError();
+    }
+  };
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), scanTimeoutMs);
   try {
@@ -209,7 +222,9 @@ export async function recognizeImage(imageBase64: string | null): Promise<Recogn
         res = await raceWithAbort(authorizedFetch(`${API_BASE}/scan_base64`, init, { beforeSend: guard }), ctrl.signal);
       } catch (e) {
         if (e instanceof AiConsentRequiredError) return { candidates: [], source: 'vlm', error: 'AI_CONSENT_REQUIRED' };
+        if (e instanceof ScanSessionChangedError) return { candidates: [], source: 'vlm', error: 'SESSION_CHANGED' };
         if (e instanceof ScanTimeoutError || ctrl.signal.aborted) return { candidates: [], source: 'vlm', error: 'TIMEOUT' };
+        if (e instanceof AuthError && e.code === 'session_changed') return { candidates: [], source: 'vlm', error: 'SESSION_CHANGED' };
         if (!(e instanceof AuthError) || e.code === 'network_error') throw e;
         guard();
         res = await raceWithAbort(fetch(`${API_BASE}/scan_base64`, init), ctrl.signal);
@@ -223,6 +238,7 @@ export async function recognizeImage(imageBase64: string | null): Promise<Recogn
     return toRecognition(payload.extraction ?? {}, payload.result ?? {}, 'vlm');
   } catch (e) {
     if (e instanceof AiConsentRequiredError) return { candidates: [], source: 'vlm', error: 'AI_CONSENT_REQUIRED' };
+    if (e instanceof ScanSessionChangedError) return { candidates: [], source: 'vlm', error: 'SESSION_CHANGED' };
     if (e instanceof ScanTimeoutError || ctrl.signal.aborted) return { candidates: [], source: 'vlm', error: 'TIMEOUT' };
     return { candidates: [], source: 'vlm', error: (e as Error).message || 'NET_FAIL' };
   } finally {

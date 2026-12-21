@@ -132,7 +132,9 @@ export default function ScanResult() {
     if (r.error === 'AI_CONSENT_REQUIRED') {
       hint = tr('External AI data sharing is off, so the photo was not sent. Search by name to find and register your bottle.', '외부 AI 데이터 전송이 꺼져 있어 사진을 전송하지 않았어요. 이름으로 검색해 바틀을 찾아 등록해 보세요.');
     } else if (r.error === 'LOOKUP_TIMEOUT' || (r.error === 'TIMEOUT' && r.source === 'manual')) {
-      hint = tr('Search timed out. Please try again in a moment or add the bottle manually.', '검색 시간이 초과되었어요. 잠시 후 다시 시도하거나 직접 등록해 보세요.');
+      hint = readLabel
+        ? tr('Search timed out. Please try again in a moment or add the bottle manually.', '검색 시간이 초과되었어요. 잠시 후 다시 시도하거나 직접 등록해 보세요.')
+        : tr('Search timed out. Please try searching again in a moment.', '검색 시간이 초과되었어요. 잠시 후 다시 검색해 보세요.');
     } else if (r.error === 'TIMEOUT') {
       hint = tr('Label recognition timed out. Please try scanning again or search by name.', '라벨 인식 시간이 초과되었어요. 다시 스캔하거나 이름으로 검색해 보세요.');
     } else if (r.error === 'NO_KEY' || (r.error && r.error.startsWith('HTTP')) || r.error === 'NO_IMAGE') {

@@ -2,6 +2,7 @@
 // 원본 고해상도(12MP 등) 사진을 그대로 보내면 서버 비전 처리 시간 제한을 넘겨 MISS 가 발생할 수 있다.
 // 작은 사진은 확대하지 않으며, HEIC/PNG 등 비-JPEG 입력도 항상 JPEG base64 로 변환해 반환한다.
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+import { deleteAppCacheFileUri } from '../auth/tempFiles';
 
 export const SCAN_MAX_LONG_EDGE = 1568;
 export const SCAN_JPEG_QUALITY = 0.8;
@@ -31,16 +32,15 @@ export interface PrepareScanImageOptions {
 }
 
 /**
- * 긴 변이 maxLongEdge 를 넘을 때만 축소 목표를 계산한다.
- * - 가로/정사각형(width >= height): { width: maxLongEdge }
- * - 세로(height > width): { height: maxLongEdge }
+ * 긴 변이 maxLongEdge 를 넘을 때만 정수 축소 목표({ width, height })를 계산한다.
+ * - 양쪽 치수를 정수 픽셀로 함께 지정해 플랫폼별 비율 나눗셈·ceil 반올림으로 긴 변이 maxLongEdge 를 넘지 않게 한다.
  * - 이미 maxLongEdge 이하인 작은 사진은 확대하지 않고 null 을 반환한다.
  */
 export function computeScanResize(
   width: number | null | undefined,
   height: number | null | undefined,
   maxLongEdge: number = SCAN_MAX_LONG_EDGE,
-): { width: number } | { height: number } | null {
+): { width: number; height: number } | null {
   if (
     typeof width !== 'number' ||
     typeof height !== 'number' ||
@@ -52,7 +52,16 @@ export function computeScanResize(
     return null;
   }
   if (Math.max(width, height) <= maxLongEdge) return null;
-  return width >= height ? { width: maxLongEdge } : { height: maxLongEdge };
+  if (width >= height) {
+    return {
+      width: maxLongEdge,
+      height: Math.max(1, Math.min(maxLongEdge, Math.round((height * maxLongEdge) / width))),
+    };
+  }
+  return {
+    width: Math.max(1, Math.min(maxLongEdge, Math.round((width * maxLongEdge) / height))),
+    height: maxLongEdge,
+  };
 }
 
 function safeRelease(obj: { release?: () => void } | null | undefined): void {
@@ -108,15 +117,31 @@ export async function prepareScanImage(
 
     const outUri = typeof saved?.uri === 'string' ? saved.uri.trim() : '';
     const outBase64 = typeof saved?.base64 === 'string' ? saved.base64.trim() : '';
-    if (!outUri || !outBase64) {
-      throw new ScanImagePrepareError('resized image is missing uri or base64');
+    const outW = saved?.width;
+    const outH = saved?.height;
+    const hasValidDims =
+      typeof outW === 'number' &&
+      typeof outH === 'number' &&
+      Number.isFinite(outW) &&
+      Number.isFinite(outH) &&
+      outW > 0 &&
+      outH > 0 &&
+      Math.max(outW, outH) <= maxLongEdge;
+
+    if (!outUri || !outBase64 || !hasValidDims) {
+      if (outUri) await deleteAppCacheFileUri(outUri);
+      throw new ScanImagePrepareError(
+        !outUri || !outBase64
+          ? 'resized image is missing uri or base64'
+          : `invalid resized dimensions: ${String(outW)}x${String(outH)}`,
+      );
     }
 
     return {
       uri: outUri,
       base64: outBase64,
-      width: saved.width,
-      height: saved.height,
+      width: outW,
+      height: outH,
     };
   } catch (e) {
     if (e instanceof ScanImagePrepareError) throw e;

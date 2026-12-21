@@ -186,9 +186,12 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
 
   // 계정 세대(epoch) — 계정 전환·로그아웃·탈퇴 때마다 증가해 늦게 도착한 스캔·동기화 콜백을 폐기한다.
   const accountGenRef = useRef(0);
+  // 결과 팝업 내 수동·웹 검색 공통 요청 번호 — 늦게 끝난 이전 검색이 최신 결과를 덮지 않게 막는다.
+  const lookupSeqRef = useRef(0);
 
   // 진행 중 스캔 잠금 해제 — 계정 세대가 바뀌면 스캔 타이머와 scanning 상태를 즉시 초기화한다.
   const resetScanInFlight = useCallback(() => {
+    lookupSeqRef.current += 1;
     timers.current.forEach(clearTimeout);
     timers.current = [];
     set(resetScanPatch);
@@ -197,6 +200,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   // 탈퇴 완료 시 메모리·화면·스캔 상태를 초기 상태로 되돌린다.
   const resetSignedOutAfterDelete = useCallback(() => {
     accountGenRef.current += 1;
+    lookupSeqRef.current += 1;
     timers.current.forEach(clearTimeout);
     timers.current = [];
     clearFavorites();
@@ -416,6 +420,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   // 탈퇴·계정 전환 뒤에 늦게 도착한 응답은 계정 세대(accountGenRef + auth epoch)로 판별해 폐기한다.
   const startScan = useCallback((imageBase64: string | null, captureUri: string | null) => {
     if (stRef.current.scanning) return;
+    lookupSeqRef.current += 1;
     const startGen = accountGenRef.current;
     const startAcct = accountId(stRef.current.profile);
     const startAuthEpoch = auth.getSessionEpoch();
@@ -453,6 +458,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
 
   // Interactive registration only. Batch imports and server sync never trigger a reveal.
   const registerTasting = useCallback((rec: TastedRecord) => {
+    lookupSeqRef.current += 1;
     const fresh = !BU.drunk.has(rec.id);
     const first = BU.drunk.size === 0;
     if (fresh) markTasted(rec);
@@ -475,15 +481,19 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     set({ hasScan: true });
   }, [registerTasting, set]);
 
-  const closeScanResult = useCallback(() => set({ scanResultOn: false }), [set]);
+  const closeScanResult = useCallback(() => {
+    lookupSeqRef.current += 1;
+    set({ scanResultOn: false });
+  }, [set]);
 
   // 결과 팝업 내 이름 재검색 (국가 무관 — 백엔드 /lookup 전역 조회)
   const scanManualSearch = useCallback((text: string) => {
+    const reqSeq = ++lookupSeqRef.current;
     const iso = stRef.current.scanResult?.iso ?? null;
     const startGen = accountGenRef.current;
     const startAuthEpoch = auth.getSessionEpoch();
     recognizeText(text, iso).then((r) => {
-      if (accountGenRef.current !== startGen || auth.getSessionEpoch() !== startAuthEpoch) return;
+      if (lookupSeqRef.current !== reqSeq || accountGenRef.current !== startGen || auth.getSessionEpoch() !== startAuthEpoch) return;
       set((s) => ({ scanResult: s.scanResult ? { ...s.scanResult, candidates: r.candidates, source: 'manual', error: r.error } : r }));
     });
   }, [set]);
@@ -491,11 +501,12 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   // "웹에서 찾기" — 읽은 라벨 전체를 재조회. 로컬 미스면 백엔드가 웹 폴백을 자동 실행해
   // 데이터셋에 없는 술도 찾아 후보로 채운다(enricher 켜져 있을 때).
   const scanWebSearch = useCallback(() => {
+    const reqSeq = ++lookupSeqRef.current;
     const ex = stRef.current.scanResult?.extract;
     const startGen = accountGenRef.current;
     const startAuthEpoch = auth.getSessionEpoch();
     recognizeExtract(ex).then((res) => {
-      if (accountGenRef.current !== startGen || auth.getSessionEpoch() !== startAuthEpoch) return;
+      if (lookupSeqRef.current !== reqSeq || accountGenRef.current !== startGen || auth.getSessionEpoch() !== startAuthEpoch) return;
       set((s) => ({ scanResult: s.scanResult
         ? { ...s.scanResult, candidates: res.candidates, iso: res.iso ?? s.scanResult.iso, source: 'manual', error: res.error }
         : res }));

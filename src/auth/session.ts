@@ -359,7 +359,15 @@ export async function authorizedFetch(
   let res = await send(s.accessToken);
   let code = await errorCodeOf(res);
   if (res.status === 401 && code === 'invalid_access_token') {
+    if (epoch !== startEpoch) {
+      opts?.beforeSend?.();
+      throw new AuthError('session_changed', 'session changed during request');
+    }
     const r = await runSharedRefresh(false);
+    if (epoch !== startEpoch) {
+      opts?.beforeSend?.();
+      throw new AuthError('session_changed', 'session changed during refresh');
+    }
     res = await send(r.accessToken);
     code = await errorCodeOf(res);
   }

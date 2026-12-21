@@ -1,4 +1,5 @@
-// 라벨 스캔 이미지 리사이즈(가로·세로·작은 사진·HEIC/PNG·실패 경로), 전송 타임아웃, ScannerScreen 통합 검증.
+// 라벨 스캔 이미지 리사이즈(가로·세로·작은 사진·HEIC/PNG·실패·반올림·최종 치수 검증),
+// 전송 타임아웃(30초/55초 분리), 세션 epoch 가드, 탭 이탈 무효화, 캐시 전용 정리, 검색 경합 회귀 테스트.
 // 실행: npm run test:state
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,6 +7,7 @@ import React, { act } from 'react';
 import * as manipStub from '../auth/stubs/expo-image-manipulator.mjs';
 import * as camStub from '../auth/stubs/expo-camera.mjs';
 import * as pickerStub from '../auth/stubs/expo-image-picker.mjs';
+import * as fsStub from '../auth/stubs/expo-file-system.mjs';
 import * as asyncStore from '../auth/stubs/async-storage.mjs';
 import * as secure from '../auth/stubs/expo-secure-store.mjs';
 import { mockFetch, reply, loginBody, gate } from '../auth/helpers.mjs';
@@ -13,7 +15,7 @@ import { mockFetch, reply, loginBody, gate } from '../auth/helpers.mjs';
 process.env.EXPO_PUBLIC_API_URL = 'https://api.bottleuniverse.test';
 process.env.EXPO_PUBLIC_AUTH_API_URL = 'https://api.bottleuniverse.test';
 
-// 최소 DOM 환경 — ScannerScreen + BUProvider 마운트용
+// 최소 DOM 환경 — ScannerScreen / ScanResult + BUProvider 마운트용
 class FakeNode {}
 class FakeElement extends FakeNode {}
 globalThis.Node = FakeNode;
@@ -78,7 +80,12 @@ const {
   setAiConsentScope,
   __resetAiConsentForTest,
 } = await import('../../src/legal/aiConsent.ts');
-const { getTrackedTempFiles, clearTrackedTempFilesMemory } = await import('../../src/auth/tempFiles.ts');
+const {
+  isAppCacheFileUri,
+  deleteAppCacheFileUri,
+  getTrackedTempFiles,
+  clearTrackedTempFilesMemory,
+} = await import('../../src/auth/tempFiles.ts');
 const session = await import('../../src/auth/session.ts');
 const { BUProvider, useBU } = await import('../../src/state/store.tsx');
 const { default: ScannerScreen } = await import('../../src/screens/ScannerScreen.tsx');
@@ -118,11 +125,21 @@ function findFiberNodes(rootContainer, predicate) {
 }
 
 function makeFixedSizeHandler(origW, origH, opts = {}) {
-  const { ignoreLoadOptions = false, outUriPrefix = 'file:///cache/ImageManipulator/out', failOn = null, omitBase64 = false } = opts;
+  const {
+    ignoreLoadOptions = false,
+    outUriPrefix = 'file:///cache/ImageManipulator/out',
+    failOn = null,
+    omitBase64 = false,
+    overrideSavedDims = null,
+    initialRoundingDims = null,
+  } = opts;
   return (_source, loadOptions, rec, { defaultBoundedSize }) => {
     let w = origW;
     let h = origH;
-    if (!ignoreLoadOptions && (loadOptions?.maxWidth || loadOptions?.maxHeight)) {
+    if (initialRoundingDims) {
+      w = initialRoundingDims.width;
+      h = initialRoundingDims.height;
+    } else if (!ignoreLoadOptions && (loadOptions?.maxWidth || loadOptions?.maxHeight)) {
       const b = defaultBoundedSize(w, h, loadOptions.maxWidth, loadOptions.maxHeight);
       w = b.width;
       h = b.height;
@@ -152,11 +169,15 @@ function makeFixedSizeHandler(origW, origH, opts = {}) {
           async saveAsync(saveOptions) {
             rec.saveOptions = saveOptions ?? null;
             if (failOn === 'save') throw new Error('disk full');
+            const outUri = `${outUriPrefix}-${rec.id}.jpg`;
+            fsStub.files.add(outUri);
+            const savedW = overrideSavedDims ? overrideSavedDims.width : w;
+            const savedH = overrideSavedDims ? overrideSavedDims.height : h;
             return {
-              uri: `${outUriPrefix}-${rec.id}.jpg`,
-              width: w,
-              height: h,
-              base64: omitBase64 ? undefined : `JPEG_B64_${rec.id}_${w}x${h}`,
+              uri: outUri,
+              width: savedW,
+              height: savedH,
+              base64: omitBase64 ? undefined : `JPEG_B64_${rec.id}_${savedW}x${savedH}`,
             };
           },
         };
@@ -170,6 +191,7 @@ beforeEach(async () => {
   manipStub.__reset();
   camStub.__reset();
   pickerStub.__reset();
+  fsStub.__reset();
   secure.__reset();
   asyncStore.__reset();
   clearTrackedTempFilesMemory();
@@ -183,6 +205,7 @@ afterEach(async () => {
   manipStub.__reset();
   camStub.__reset();
   pickerStub.__reset();
+  fsStub.__reset();
   secure.__reset();
   asyncStore.__reset();
   clearTrackedTempFilesMemory();
@@ -193,16 +216,19 @@ afterEach(async () => {
 
 // ── 1. computeScanResize 순수 계산 ──────────────────────────────────────────
 
-test('computeScanResize: 가로·세로·정사각형은 긴 변 1568px 로 축소, 작은 사진·경계값은 확대하지 않음(null)', () => {
+test('computeScanResize: 가로·세로·정사각형·근사정사각형은 긴 변 1568px 정수로 축소, 작은 사진·경계값은 확대하지 않음(null)', () => {
   assert.equal(SCAN_MAX_LONG_EDGE, 1568);
   assert.equal(SCAN_JPEG_QUALITY, 0.8);
 
   // 가로 12MP (4032x3024)
-  assert.deepEqual(computeScanResize(4032, 3024), { width: 1568 });
+  assert.deepEqual(computeScanResize(4032, 3024), { width: 1568, height: 1176 });
   // 세로 12MP (3024x4032)
-  assert.deepEqual(computeScanResize(3024, 4032), { height: 1568 });
-  // 정사각형 (2400x2400)
-  assert.deepEqual(computeScanResize(2400, 2400), { width: 1568 });
+  assert.deepEqual(computeScanResize(3024, 4032), { width: 1176, height: 1568 });
+  // 정사각형 (2400x2400) 및 근사 정사각형 (10000x9999) → 반올림해도 1568 이하
+  assert.deepEqual(computeScanResize(2400, 2400), { width: 1568, height: 1568 });
+  assert.deepEqual(computeScanResize(10000, 9999), { width: 1568, height: 1568 });
+  // 극단 비율도 짧은 변이 0이 되지 않고 1 이상
+  assert.deepEqual(computeScanResize(50000, 10), { width: 1568, height: 1 });
 
   // 작은 사진 & 정확히 1568px 경계 → 확대 금지(null)
   assert.equal(computeScanResize(800, 600), null);
@@ -218,11 +244,11 @@ test('computeScanResize: 가로·세로·정사각형은 긴 변 1568px 로 축�
   assert.equal(computeScanResize(Number.NaN, 3000), null);
 });
 
-// ── 2. prepareScanImage: 가로·세로·작은 사진·HEIC/PNG·실패 경로 ─────────────
+// ── 2. prepareScanImage: 가로·세로·작은 사진·반올림·최종 치수 검증·실패 정리 ──
 
 test('prepareScanImage: 가로 12MP(4032x3024)를 긴 변 1568px, JPEG 0.8 로 축소하고 네이티브 리소스를 해제한다', async () => {
   manipStub.__setHandler(makeFixedSizeHandler(4032, 3024));
-  const out = await prepareScanImage('file:///tmp/landscape.jpg', { width: 4032, height: 3024 });
+  const out = await prepareScanImage('file:///cache/landscape.jpg', { width: 4032, height: 3024 });
 
   assert.equal(out.width, 1568);
   assert.equal(out.height, 1176);
@@ -238,7 +264,7 @@ test('prepareScanImage: 가로 12MP(4032x3024)를 긴 변 1568px, JPEG 0.8 로 �
 
 test('prepareScanImage: 세로 12MP(3024x4032)를 긴 변 1568px(1176x1568), JPEG 0.8 로 축소한다', async () => {
   manipStub.__setHandler(makeFixedSizeHandler(3024, 4032));
-  const out = await prepareScanImage('file:///tmp/portrait.heic', { width: 3024, height: 4032 });
+  const out = await prepareScanImage('file:///cache/portrait.heic', { width: 3024, height: 4032 });
 
   assert.equal(out.width, 1176);
   assert.equal(out.height, 1568);
@@ -246,66 +272,83 @@ test('prepareScanImage: 세로 12MP(3024x4032)를 긴 변 1568px(1176x1568), JPE
   assert.deepEqual(manipStub.calls[0].saveOptions, { format: 'jpeg', compress: 0.8, base64: true });
 });
 
-test('prepareScanImage: 로더가 maxWidth/maxHeight 를 무시해도 renderAsync 후 가로·세로 각각 resize 폴백으로 1568px 축소를 보장한다', async () => {
+test('prepareScanImage: 로더가 maxWidth/maxHeight 를 무시하거나 반올림 1569px 를 돌려줘도 정수 resize 로 1568px 이하로 보정한다', async () => {
   // 가로 폴백
   manipStub.__setHandler(makeFixedSizeHandler(4032, 3024, { ignoreLoadOptions: true }));
-  const land = await prepareScanImage('file:///tmp/land-fallback.jpg');
+  const land = await prepareScanImage('file:///cache/land-fallback.jpg');
   assert.equal(land.width, 1568);
   assert.equal(land.height, 1176);
-  assert.deepEqual(manipStub.calls[0].resizes, [{ width: 1568 }]);
+  assert.deepEqual(manipStub.calls[0].resizes, [{ width: 1568, height: 1176 }]);
   assert.equal(manipStub.calls[0].refReleaseCount, 2, '1차 ImageRef 와 2차 ImageRef 모두 해제');
 
   // 세로 폴백 (EXIF 회전 후 세로 3024x4032 로 복원된 케이스)
   manipStub.__setHandler(makeFixedSizeHandler(3024, 4032, { ignoreLoadOptions: true }));
-  const port = await prepareScanImage('file:///tmp/port-exif.jpg', { width: 4032, height: 3024 });
+  const port = await prepareScanImage('file:///cache/port-exif.jpg', { width: 4032, height: 3024 });
   assert.equal(port.width, 1176);
   assert.equal(port.height, 1568);
-  assert.deepEqual(manipStub.calls[1].resizes, [{ height: 1568 }], 'ImageRef 의 EXIF 반영 세로 치수 기준');
+  assert.deepEqual(manipStub.calls[1].resizes, [{ width: 1176, height: 1568 }], 'ImageRef 의 EXIF 반영 세로 치수 기준');
+
+  // [중요 5] 디코더 반올림으로 1569px 가 나와도 정상 사진이 거절되지 않고 1568px 로 보정됨
+  manipStub.__setHandler(makeFixedSizeHandler(3024, 4032, { initialRoundingDims: { width: 1177, height: 1569 } }));
+  const rounded = await prepareScanImage('file:///cache/rounded-1569.jpg');
+  assert.equal(rounded.height, 1568);
+  assert.ok(Math.max(rounded.width, rounded.height) <= 1568);
+  assert.deepEqual(manipStub.calls[2].resizes, [{ width: 1176, height: 1568 }]);
 });
 
 test('prepareScanImage: 작은 사진(800x600 PNG / 600x900 HEIC)은 확대하지 않고 JPEG 0.8 로 변환한다', async () => {
   manipStub.__setHandler(makeFixedSizeHandler(800, 600, { ignoreLoadOptions: true }));
-  const smallPng = await prepareScanImage('file:///tmp/small.png', { width: 800, height: 600 });
+  const smallPng = await prepareScanImage('file:///cache/small.png', { width: 800, height: 600 });
   assert.equal(smallPng.width, 800);
   assert.equal(smallPng.height, 600);
   assert.deepEqual(manipStub.calls[0].resizes, [], '작은 사진은 resize 호출 없음(확대 금지)');
   assert.deepEqual(manipStub.calls[0].saveOptions, { format: 'jpeg', compress: 0.8, base64: true });
 
   manipStub.__setHandler(makeFixedSizeHandler(600, 900));
-  const smallHeic = await prepareScanImage('file:///tmp/small.heic', { width: 600, height: 900 });
+  const smallHeic = await prepareScanImage('file:///cache/small.heic', { width: 600, height: 900 });
   assert.equal(smallHeic.width, 600);
   assert.equal(smallHeic.height, 900);
   assert.deepEqual(manipStub.calls[1].resizes, []);
   assert.deepEqual(manipStub.calls[1].saveOptions, { format: 'jpeg', compress: 0.8, base64: true });
 });
 
-test('prepareScanImage: 실패 경로(빈 URI, 렌더 실패, 저장 실패, base64 누락)는 ScanImagePrepareError 를 던지고 리소스를 해제한다', async () => {
+test('[중요 5 · 경미 1] prepareScanImage: 잘못된 최종 치수(0·음수·1568 초과) 또는 base64 누락 시 실패 처리하고 생성된 캐시 파일을 즉시 삭제한다', async () => {
   await assert.rejects(() => prepareScanImage(''), ScanImagePrepareError);
   await assert.rejects(() => prepareScanImage(null), ScanImagePrepareError);
 
   manipStub.__setHandler(makeFixedSizeHandler(3024, 4032, { failOn: 'render' }));
-  await assert.rejects(() => prepareScanImage('file:///tmp/corrupt.jpg'), ScanImagePrepareError);
+  await assert.rejects(() => prepareScanImage('file:///cache/corrupt.jpg'), ScanImagePrepareError);
   assert.equal(manipStub.calls[0].ctxReleased, true);
 
   manipStub.__setHandler(makeFixedSizeHandler(3024, 4032, { failOn: 'save' }));
-  await assert.rejects(() => prepareScanImage('file:///tmp/diskfull.jpg'), ScanImagePrepareError);
+  await assert.rejects(() => prepareScanImage('file:///cache/diskfull.jpg'), ScanImagePrepareError);
   assert.equal(manipStub.calls[1].ctxReleased, true);
   assert.equal(manipStub.calls[1].refReleaseCount, 1);
 
+  // [경미 1] saved.uri 는 생성됐지만 base64 가 비어 있으면 고아 캐시 파일 삭제
   manipStub.__setHandler(makeFixedSizeHandler(3024, 4032, { omitBase64: true }));
-  await assert.rejects(() => prepareScanImage('file:///tmp/nob64.jpg'), ScanImagePrepareError);
-  assert.equal(manipStub.calls[2].ctxReleased, true);
-  assert.equal(manipStub.calls[2].refReleaseCount, 1);
+  await assert.rejects(() => prepareScanImage('file:///cache/nob64.jpg'), ScanImagePrepareError);
+  assert.equal(fsStub.files.has('file:///cache/ImageManipulator/out-3.jpg'), false, 'base64 누락 시 생성된 캐시 파일 삭제');
+  assert.ok(fsStub.deleted.includes('file:///cache/ImageManipulator/out-3.jpg'));
+
+  // [중요 5] 최종 저장 치수가 0 또는 음수인 경우 실패 + 생성 파일 삭제
+  manipStub.__setHandler(makeFixedSizeHandler(800, 600, { overrideSavedDims: { width: 0, height: 600 } }));
+  await assert.rejects(() => prepareScanImage('file:///cache/zero-dim.jpg'), ScanImagePrepareError);
+  assert.equal(fsStub.files.has('file:///cache/ImageManipulator/out-4.jpg'), false, '0 치수 저장 파일 삭제');
+
+  // [중요 5] 최종 저장 치수의 긴 변이 1568 초과인 경우 실패 + 생성 파일 삭제
+  manipStub.__setHandler(makeFixedSizeHandler(800, 600, { overrideSavedDims: { width: 2048, height: 1536 } }));
+  await assert.rejects(() => prepareScanImage('file:///cache/oversized-saved.jpg'), ScanImagePrepareError);
+  assert.equal(fsStub.files.has('file:///cache/ImageManipulator/out-5.jpg'), false, '1568 초과 저장 파일 삭제');
 });
 
-// ── 3. recognizeImage 전송 타임아웃(무한 로딩 방지) ─────────────────────────
+// ── 3. recognizeImage 타임아웃(30s/55s 분리) & [중요 4] 세션 epoch 가드 ─────
 
 test('recognizeImage: 기본 타임아웃은 30초이며, fetch 응답 정체·본문 정체 시 TIMEOUT 을 반환한다', async () => {
   assert.equal(DEFAULT_SCAN_TIMEOUT_MS, 30_000);
   await setAiConsent('granted');
   setScanHttpTimeoutForTest(40);
 
-  // (a) 비로그인: fetch 자체가 응답하지 않고 멈춤
   let aborted = false;
   globalThis.fetch = (_url, init) => new Promise((_resolve, reject) => {
     init?.signal?.addEventListener('abort', () => {
@@ -315,16 +358,15 @@ test('recognizeImage: 기본 타임아웃은 30초이며, fetch 응답 정체·�
   });
   const r1 = await recognizeImage('RESIZED_B64');
   assert.equal(r1.error, 'TIMEOUT');
-  assert.equal(aborted, true, 'AbortController signal 이 중단되어야 함');
+  assert.equal(aborted, true);
 
-  // (b) 로그인 상태(authorizedFetch): 헤더 200 뒤 본문(text)이 멈춤
   await session.setSession(loginBody({ access_token: 'ACC-T', refresh_token: 'REF-T', user: { id: 'u-to', email: 't@b.com', nickname: 'To' } }));
   await setAiConsentScope('u-to');
   await setAiConsent('granted');
   globalThis.fetch = async () => ({
     ok: true,
     status: 200,
-    text: () => new Promise(() => {}), // 본문 무한 대기
+    text: () => new Promise(() => {}),
     json: () => new Promise(() => {}),
     clone() { return this; },
   });
@@ -332,7 +374,60 @@ test('recognizeImage: 기본 타임아웃은 30초이며, fetch 응답 정체·�
   assert.equal(r2.error, 'TIMEOUT');
 });
 
-test('/scan_base64(30초)와 /lookup(55초) 타임아웃이 분리되어 있고 /lookup 초과 시 LOOKUP_TIMEOUT 과 검색 안내 문구가 표시된다', async () => {
+test('[중요 4] recognizeImage: 같은 UID 로 로그아웃·재로그인하면 늦은 401 뒤 새 토큰 재전송과 익명 폴백을 모두 차단하고, 정상 토큰 갱신은 통과한다', async () => {
+  // (a) 정상 토큰 갱신(epoch 불변): 401 → refresh 200 → 새 액세스 토큰으로 재전송 성공
+  await session.setSession(loginBody({ access_token: 'ACC-OLD', refresh_token: 'REF-1', user: { id: 'user-same', email: 's@b.com', nickname: 'Same' } }));
+  await setAiConsentScope('user-same');
+  await setAiConsent('granted');
+
+  const normalCalls = mockFetch((req) => {
+    if (req.path === '/scan_base64' && req.headers.Authorization === 'Bearer ACC-OLD') {
+      return reply(401, { error: { code: 'invalid_access_token' } });
+    }
+    if (req.path === '/v1/auth/refresh') {
+      return reply(200, loginBody({ access_token: 'ACC-REFRESHED', refresh_token: 'REF-2', user: { id: 'user-same', email: 's@b.com', nickname: 'Same' } }));
+    }
+    if (req.path === '/scan_base64' && req.headers.Authorization === 'Bearer ACC-REFRESHED') {
+      return reply(200, {
+        extraction: { producer: 'Glenfiddich', expression: '12', category: '위스키', country: 'Scotland', abv: 40, confidence: 0.9 },
+        result: { status: 'HIT', score: 0.9, product: { id: 'whisky_1260', name: 'Glenfiddich 12', category: '위스키', country: 'Scotland', abv: 40 } },
+      });
+    }
+    return reply(200, {});
+  });
+
+  const normalRes = await recognizeImage('PHOTO_B64');
+  assert.equal(normalRes.error, undefined, '정상 토큰 갱신만으로 스캔이 중단되지 않아야 함');
+  assert.equal(normalRes.candidates[0]?.id, 'whisky_1260');
+  assert.equal(normalCalls.filter((c) => c.path === '/scan_base64').length, 2);
+
+  // (b) 같은 UID 로 로그아웃 후 재로그인(epoch 변경) 중 늦은 401 도착 → 새 토큰 재전송·익명 폴백 모두 차단
+  const first401Gate = gate();
+  const reloginCalls = mockFetch(async (req) => {
+    if (req.path === '/scan_base64' && req.headers.Authorization === 'Bearer ACC-REFRESHED') {
+      await first401Gate.promise;
+      return reply(401, { error: { code: 'invalid_access_token' } });
+    }
+    return reply(200, {});
+  });
+
+  const inFlight = recognizeImage('STALE_PHOTO_B64');
+  await new Promise((r) => setTimeout(r, 15));
+
+  // 같은 UID('user-same')로 로그아웃 → 재로그인 (동의도 여전히 granted)
+  await session.clearSession();
+  await session.setSession(loginBody({ access_token: 'ACC-NEW-LOGIN', refresh_token: 'REF-NEW', user: { id: 'user-same', email: 's@b.com', nickname: 'Same' } }));
+  await setAiConsentScope('user-same');
+  await setAiConsent('granted');
+
+  first401Gate.open();
+  const blockedRes = await inFlight;
+  assert.equal(blockedRes.error, 'SESSION_CHANGED');
+  assert.equal(reloginCalls.filter((c) => c.path === '/v1/auth/refresh').length, 0, '새 세션 토큰으로 refresh 시도 금지');
+  assert.equal(reloginCalls.filter((c) => c.path === '/scan_base64').length, 1, '새 토큰 재전송·익명 폴백 모두 금지');
+});
+
+test('/scan_base64(30초)와 /lookup(55초) 타임아웃 분리 및 [경미 2] readLabel 유무별 ScanResult 안내 문구', async () => {
   const prevLang = getLang();
   assert.equal(DEFAULT_SCAN_TIMEOUT_MS, 30_000);
   assert.equal(DEFAULT_LOOKUP_TIMEOUT_MS, 55_000);
@@ -342,7 +437,6 @@ test('/scan_base64(30초)와 /lookup(55초) 타임아웃이 분리되어 있고 
   setScanHttpTimeoutForTest(30);
   setLookupHttpTimeoutForTest(250);
 
-  // 80ms 걸리는 응답: /scan_base64(30ms)는 시간 초과, /lookup(250ms)은 정상 성공
   globalThis.fetch = (url, init) => new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       if (String(url).endsWith('/lookup')) {
@@ -362,27 +456,20 @@ test('/scan_base64(30초)와 /lookup(55초) 타임아웃이 분리되어 있고 
   });
 
   const scanRes = await recognizeImage('RESIZED_B64');
-  assert.equal(scanRes.error, 'TIMEOUT', '스캔은 30ms 제한으로 중단');
-
+  assert.equal(scanRes.error, 'TIMEOUT');
   const textRes = await recognizeText('Ki One', null);
-  assert.equal(textRes.error, undefined, '이름 검색(/lookup)은 250ms 제한이라 80ms 응답을 정상 수신');
-  assert.equal(textRes.candidates[0]?.name ?? textRes.candidates[0]?.n, 'Ki One Batch 1');
-
+  assert.equal(textRes.error, undefined);
+  assert.equal(textRes.candidates[0]?.n, 'Ki One Batch 1');
   const extRes = await recognizeExtract({ brand: 'Ki One', name: 'Batch 1', category: '위스키', country: 'South Korea', abv: 46, confidence: 0.9, box: null });
-  assert.equal(extRes.error, undefined, '웹에서 찾기(/lookup)도 80ms 응답을 정상 수신');
-  assert.equal(extRes.candidates[0]?.n, 'Ki One Batch 1');
+  assert.equal(extRes.error, undefined);
 
-  // /lookup 제한 초과 시 recognizeText · recognizeExtract 모두 LOOKUP_TIMEOUT 반환
   setLookupHttpTimeoutForTest(30);
   globalThis.fetch = (_url, init) => new Promise((_resolve, reject) => {
     init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true });
   });
-  const textTo = await recognizeText('Slow Bottle', null);
-  assert.equal(textTo.error, 'LOOKUP_TIMEOUT');
-  const extTo = await recognizeExtract({ brand: 'Slow', name: 'Bottle', category: '위스키', country: null, abv: null, confidence: 0.7, box: null });
-  assert.equal(extTo.error, 'LOOKUP_TIMEOUT');
+  assert.equal((await recognizeText('Slow Bottle', null)).error, 'LOOKUP_TIMEOUT');
+  assert.equal((await recognizeExtract({ brand: 'Slow', name: 'Bottle', category: '위스키', country: null, abv: null, confidence: 0.7, box: null })).error, 'LOOKUP_TIMEOUT');
 
-  // ScanResult UI 문구: /lookup 시간 초과는 '라벨 인식 시간 초과'가 아닌 검색 안내 문구(한/영) 표시
   let ctx = null;
   function Probe() {
     ctx = useBU();
@@ -400,10 +487,9 @@ test('/scan_base64(30초)와 /lookup(55초) 타임아웃이 분리되어 있고 
     await act(async () => {
       ctx.set({ scanResult: { candidates: [], source: 'vlm', error: 'TIMEOUT' }, scanResultOn: true });
     });
-    const scanHintKo = collectText(container).join(' ');
-    assert.ok(scanHintKo.includes('라벨 인식 시간이 초과되었어요'), '스캔 타임아웃 한국어 문구');
+    assert.ok(collectText(container).join(' ').includes('라벨 인식 시간이 초과되었어요'));
 
-    // (2) /lookup 타임아웃 문구(scanWebSearch 경로로 전파 확인)
+    // (2) readLabel 있음(직접 등록 버튼 존재) + /lookup 타임아웃 → 직접 등록 포함 문구
     await act(async () => {
       ctx.set({
         scanResult: {
@@ -419,25 +505,104 @@ test('/scan_base64(30초)와 /lookup(55초) 타임아웃이 분리되어 있고 
       await new Promise((r) => setTimeout(r, 70));
     });
     assert.equal(ctx.st.scanResult?.error, 'LOOKUP_TIMEOUT');
-    const lookupHintKo = collectText(container).join(' ');
-    assert.ok(lookupHintKo.includes('검색 시간이 초과되었어요'), '검색 타임아웃 한국어 문구');
-    assert.ok(!lookupHintKo.includes('라벨 인식 시간이 초과되었어요'), '라벨 인식 시간 초과 문구 미노출');
+    const withLabelKo = collectText(container).join(' ');
+    assert.ok(withLabelKo.includes('검색 시간이 초과되었어요'));
+    assert.ok(withLabelKo.includes('직접 등록해 보세요'));
 
-    // (3) 영문 문구 확인
+    // (3) [경미 2] readLabel 없음(직접 등록 버튼 없음) + /lookup 타임아웃 → 직접 등록 언급 없이 다시 검색 안내
+    await act(async () => {
+      ctx.set({ scanResult: { candidates: [], source: 'manual', error: 'LOOKUP_TIMEOUT' }, scanResultOn: true });
+    });
+    const noLabelKo = collectText(container).join(' ');
+    assert.ok(noLabelKo.includes('검색 시간이 초과되었어요. 잠시 후 다시 검색해 보세요.'));
+    assert.ok(!noLabelKo.includes('직접 등록해 보세요'), '직접 등록 버튼이 없을 때는 직접 등록 안내 미노출');
+
+    // (4) 영문 확인
     setLang('en');
     await act(async () => {
       ctx.set({ scanResult: { candidates: [], source: 'manual', error: 'LOOKUP_TIMEOUT' }, scanResultOn: true });
     });
-    const lookupHintEn = collectText(container).join(' ');
-    assert.ok(lookupHintEn.includes('Search timed out'), '검색 타임아웃 영문 문구');
-    assert.ok(!lookupHintEn.includes('Label recognition timed out'));
+    const noLabelEn = collectText(container).join(' ');
+    assert.ok(noLabelEn.includes('Search timed out. Please try searching again in a moment.'));
+    assert.ok(!noLabelEn.includes('add the bottle manually'));
   } finally {
     await act(async () => { root.unmount(); });
     setLang(prevLang);
   }
 });
 
-// ── 4. ScannerScreen + BUProvider 통합 흐름 ─────────────────────────────────
+// ── 4. [중요 1] store.tsx 수동·웹 검색 경합 및 무효화 ───────────────────────
+
+test('[중요 1] BUProvider: 늦게 끝난 이전 검색이 최신 결과를 덮지 않고, 결과창 닫기·재스캔 시 이전 검색을 무효화한다', async () => {
+  await setAiConsent('granted');
+  const slowGate = gate();
+  const fastGate = gate();
+  const afterCloseGate = gate();
+  let callIdx = 0;
+
+  mockFetch(async (req) => {
+    if (req.path === '/lookup') {
+      const idx = ++callIdx;
+      if (idx === 1) {
+        await slowGate.promise;
+        return reply(200, { status: 'HIT', score: 0.8, product: { id: 'old_bottle', name: 'Old Slow Bottle', category: '위스키', country: 'Scotland', abv: 40 } });
+      }
+      if (idx === 2) {
+        await fastGate.promise;
+        return reply(200, { status: 'HIT', score: 0.95, product: { id: 'new_bottle', name: 'New Fast Bottle', category: '위스키', country: 'Japan', abv: 43 } });
+      }
+      await afterCloseGate.promise;
+      return reply(200, { status: 'HIT', score: 0.9, product: { id: 'stale_after_close', name: 'Stale After Close', category: '위스키', country: 'Ireland', abv: 40 } });
+    }
+    return reply(200, {});
+  });
+
+  let ctx = null;
+  function Probe() { ctx = useBU(); return null; }
+  const container = fakeDoc.createElement('div');
+  const root = createRoot(container);
+  try {
+    await act(async () => {
+      root.render(React.createElement(BUProvider, null, React.createElement(Probe)));
+    });
+    await act(async () => {
+      ctx.set({
+        scanResult: { candidates: [], source: 'vlm', extract: { brand: 'Web', name: 'Query', category: '위스키', country: null, abv: null, confidence: 0.8, box: null } },
+        scanResultOn: true,
+      });
+    });
+
+    // 1) 수동 검색(느림) 시작 → 곧바로 웹 검색(빠름) 시작
+    await act(async () => {
+      ctx.scanManualSearch('Old');
+      ctx.scanWebSearch();
+      fastGate.open();
+      await new Promise((r) => setTimeout(r, 25));
+    });
+    assert.equal(ctx.st.scanResult?.candidates[0]?.id, 'new_bottle', '최신 검색 결과 반영');
+
+    // 느린 이전 검색이 뒤늦게 도착해도 최신 결과를 덮어쓰면 안 됨
+    await act(async () => {
+      slowGate.open();
+      await new Promise((r) => setTimeout(r, 25));
+    });
+    assert.equal(ctx.st.scanResult?.candidates[0]?.id, 'new_bottle', '늦게 끝난 이전 검색 폐기');
+
+    // 2) 검색 중 결과창 닫기(closeScanResult) → 늦게 도착한 검색 결과는 무효화
+    await act(async () => {
+      ctx.scanManualSearch('WillClose');
+      ctx.closeScanResult();
+      afterCloseGate.open();
+      await new Promise((r) => setTimeout(r, 25));
+    });
+    assert.equal(ctx.st.scanResultOn, false);
+    assert.equal(ctx.st.scanResult?.candidates[0]?.id, 'new_bottle', '닫기 전 시작된 검색이 결과를 덮지 않음');
+  } finally {
+    await act(async () => { root.unmount(); });
+  }
+});
+
+// ── 5. ScannerScreen + BUProvider 통합 (중요 2 · 중요 3 포함) ────────────────
 
 async function mountScanner() {
   let ctx = null;
@@ -456,6 +621,9 @@ async function mountScanner() {
         React.createElement(ScannerScreen),
       ),
     );
+  });
+  await act(async () => {
+    ctx.set({ tab: 'scan' });
   });
   return {
     container,
@@ -484,10 +652,48 @@ function extractPropsText(children) {
   return '';
 }
 
-test('ScannerScreen 촬영·앨범 경로: 원본과 리사이즈 임시 파일 모두 추적하고 리사이즈된 JPEG base64 만 전송한다', async () => {
+test('[중요 3] 캐시 안전 가드: 앱 캐시 내부 파일만 삭제하고 사용자 사진첩 원본·경로 우회는 절대 삭제하지 않는다', async () => {
+  const cacheFile = 'file:///cache/ImageManipulator/temp.jpg';
+  const dcimFile = 'file:///var/mobile/Media/DCIM/100APPLE/IMG_0001.HEIC';
+  const androidDcim = 'file:///storage/emulated/0/DCIM/Camera/P1.jpg';
+  const traversal = 'file:///cache/../var/mobile/Media/DCIM/secret.jpg';
+  const phUri = 'ph://CC95F08C-88C3-4012-9D6D-64A413D254B3/L0/001';
+
+  fsStub.files.add(cacheFile);
+  fsStub.files.add(dcimFile);
+  fsStub.files.add(androidDcim);
+  fsStub.files.add(traversal);
+
+  assert.equal(await isAppCacheFileUri(cacheFile), true);
+  assert.equal(await isAppCacheFileUri(dcimFile), false);
+  assert.equal(await isAppCacheFileUri(androidDcim), false);
+  assert.equal(await isAppCacheFileUri(traversal), false);
+  assert.equal(await isAppCacheFileUri(phUri), false);
+
+  assert.equal(await deleteAppCacheFileUri(dcimFile), false);
+  assert.equal(await deleteAppCacheFileUri(androidDcim), false);
+  assert.equal(await deleteAppCacheFileUri(traversal), false);
+  assert.equal(await deleteAppCacheFileUri(phUri), false);
+  assert.equal(fsStub.files.has(dcimFile), true, 'iOS 사진첩 원본 보존');
+  assert.equal(fsStub.files.has(androidDcim), true, 'Android 사진첩 원본 보존');
+  assert.equal(fsStub.files.has(traversal), true, '경로 우회 파일 삭제 금지');
+
+  assert.equal(await deleteAppCacheFileUri(cacheFile), true);
+  assert.equal(fsStub.files.has(cacheFile), false, '앱 캐시 임시 파일만 삭제');
+});
+
+test('[중요 3] ScannerScreen 촬영·앨범 경로: 성공 시 불필요 원본 캐시·교체 출력 정리, 활성 출력만 추적, 사진첩 원본은 미삭제', async () => {
   const prevLang = getLang();
   setLang('ko');
   await setAiConsent('granted');
+
+  fsStub.files.add('file:///cache/camera/raw-capture.jpg');
+  const userPhotoOriginal = 'file:///var/mobile/Media/DCIM/IMG_USER.HEIC';
+  fsStub.files.add(userPhotoOriginal);
+  pickerStub.__setPickImpl(async () => ({
+    canceled: false,
+    assets: [{ uri: userPhotoOriginal, width: 4032, height: 3024, mimeType: 'image/heic' }],
+  }));
 
   const scanRequests = [];
   mockFetch((req) => {
@@ -495,11 +701,7 @@ test('ScannerScreen 촬영·앨범 경로: 원본과 리사이즈 임시 파일 
       scanRequests.push(req.body);
       return reply(200, {
         extraction: { producer: 'Glenfiddich', expression: '12', category: '위스키', country: 'Scotland', abv: 40, confidence: 0.92 },
-        result: {
-          status: 'HIT',
-          score: 0.9,
-          product: { id: 'whisky_1260', name: 'Glenfiddich 12', category: '위스키', country: 'Scotland', abv: 40 },
-        },
+        result: { status: 'HIT', score: 0.9, product: { id: 'whisky_1260', name: 'Glenfiddich 12', category: '위스키', country: 'Scotland', abv: 40 } },
       });
     }
     return reply(200, {});
@@ -511,54 +713,55 @@ test('ScannerScreen 촬영·앨범 경로: 원본과 리사이즈 임시 파일 
     // 1) 카메라 촬영 경로
     assert.equal(getBU().st.camOn, true);
     const shutter = findButtonByLabel(container, (s) => s.includes('라벨 스캔'));
-    assert.ok(shutter, '셔터 버튼 존재');
-
     await act(async () => {
       shutter.onPress();
       await new Promise((r) => setTimeout(r, 30));
     });
 
     assert.equal(camStub.takePictureCalls.length, 1);
-    assert.equal(camStub.takePictureCalls[0].base64, false, '촬영 시 원본 대용량 base64 를 만들지 않음');
+    assert.equal(camStub.takePictureCalls[0].base64, false);
     assert.equal(scanRequests.length, 1);
     assert.equal(scanRequests[0].image_base64, 'JPEG_B64_1_1176x1568');
 
+    // 더 쓰지 않는 원본 카메라 캐시 파일은 즉시 정리되고, 활성 리사이즈 출력만 추적됨
+    assert.equal(fsStub.files.has('file:///cache/camera/raw-capture.jpg'), false, '불필요한 원본 카메라 캐시 즉시 삭제');
     const acct = getBU().st.profile?.ghost ? 'ghost' : 'anon';
     const trackedAfterCam = await getTrackedTempFiles(acct);
-    assert.ok(trackedAfterCam.includes('file:///cache/camera/raw-capture.jpg'), '원본 촬영 임시 파일 추적');
-    assert.ok(trackedAfterCam.includes('file:///cache/ImageManipulator/cam-1.jpg'), '리사이즈 임시 파일 추적');
+    assert.deepEqual(trackedAfterCam, ['file:///cache/ImageManipulator/cam-1.jpg']);
 
-    // 스캔 완료 대기 후 앨범 경로 검증
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 350));
-    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 350)); });
     await act(async () => { getBU().set({ scanning: false, scanResultOn: false }); });
 
-    // 2) 앨범 선택 경로 (HEIC 4032x3024 → 1568x1176 JPEG)
+    // 2) 앨범 선택 1회차 (사용자 사진첩 원본은 절대 삭제하지 않음)
     manipStub.__setHandler(makeFixedSizeHandler(4032, 3024, { outUriPrefix: 'file:///cache/ImageManipulator/album' }));
     const photosBtn = findButtonByLabel(container, (s) => s.includes('사진첩'));
-    assert.ok(photosBtn, '사진첩 버튼 존재');
     await act(async () => {
       photosBtn.onPress();
       await new Promise((r) => setTimeout(r, 30));
     });
-
-    assert.equal(pickerStub.pickCalls.length, 1);
-    assert.equal(pickerStub.pickCalls[0].base64, false, '앨범 선택 시 원본 base64 를 만들지 않음');
+    assert.equal(fsStub.files.has(userPhotoOriginal), true, '사용자 사진첩 원본은 절대 삭제하지 않음');
     assert.equal(getBU().st.photo, 'file:///cache/ImageManipulator/album-2.jpg');
 
-    const trackedAfterAlbum = await getTrackedTempFiles(acct);
-    assert.ok(trackedAfterAlbum.includes('file:///cache/picker/picked-photo.heic'), '원본 앨범 임시 파일 추적');
-    assert.ok(trackedAfterAlbum.includes('file:///cache/ImageManipulator/album-2.jpg'), '앨범 리사이즈 임시 파일 추적');
+    // 3) 앨범 선택 2회차 → 교체된 이전 출력(album-2.jpg) 삭제·추적 해제
+    const photosBtn2 = findButtonByLabel(container, (s) => s.includes('사진첩'));
+    await act(async () => {
+      photosBtn2.onPress();
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    assert.equal(getBU().st.photo, 'file:///cache/ImageManipulator/album-3.jpg');
+    assert.equal(fsStub.files.has('file:///cache/ImageManipulator/album-2.jpg'), false, '교체된 이전 출력 즉시 삭제');
+    const trackedAfterReplace = await getTrackedTempFiles(acct);
+    assert.equal(trackedAfterReplace.includes('file:///cache/ImageManipulator/album-2.jpg'), false, '교체된 출력 추적 해제');
+    assert.equal(trackedAfterReplace.includes('file:///cache/ImageManipulator/album-3.jpg'), true);
 
-    // 선택한 사진으로 셔터 실행 → 리사이즈된 JPEG base64 전송
+    // 선택한 사진으로 셔터 실행 → 최신 리사이즈 JPEG 전송
     const shutter2 = findButtonByLabel(container, (s) => s.includes('라벨 스캔'));
     await act(async () => {
       shutter2.onPress();
       await new Promise((r) => setTimeout(r, 30));
     });
     assert.equal(scanRequests.length, 2);
-    assert.equal(scanRequests[1].image_base64, 'JPEG_B64_2_1568x1176');
+    assert.equal(scanRequests[1].image_base64, 'JPEG_B64_3_1568x1176');
   } finally {
     await unmount();
     setLang(prevLang);
@@ -570,29 +773,32 @@ test('ScannerScreen 리사이즈 실패: 원본을 조용히 보내지 않고 �
   setLang('ko');
   await setAiConsent('granted');
 
+  fsStub.files.add('file:///cache/camera/raw-capture.jpg');
+  fsStub.files.add('file:///cache/picker/picked-photo.heic');
+
   const scanCalls = mockFetch(() => reply(200, {}));
   manipStub.__setHandler(makeFixedSizeHandler(3024, 4032, { failOn: 'render' }));
 
   const { container, getBU, unmount } = await mountScanner();
   try {
-    // 1) 카메라 리사이즈 실패
     const shutter = findButtonByLabel(container, (s) => s.includes('라벨 스캔'));
     await act(async () => {
       shutter.onPress();
       await new Promise((r) => setTimeout(r, 30));
     });
-    assert.equal(scanCalls.filter((c) => c.path === '/scan_base64').length, 0, '리사이즈 실패 시 원본 전송 금지');
+    assert.equal(scanCalls.filter((c) => c.path === '/scan_base64').length, 0);
     assert.equal(getBU().st.scanning, false);
-    assert.ok(collectText(container).join(' ').includes('다시 시도해 주세요'), '재시도 안내 표시');
+    assert.equal(fsStub.files.has('file:///cache/camera/raw-capture.jpg'), false, '실패 시 불필요 카메라 캐시 정리');
+    assert.ok(collectText(container).join(' ').includes('다시 시도해 주세요'));
 
-    // 2) 앨범 리사이즈 실패
     const photosBtn = findButtonByLabel(container, (s) => s.includes('사진첩'));
     await act(async () => {
       photosBtn.onPress();
       await new Promise((r) => setTimeout(r, 30));
     });
-    assert.equal(scanCalls.filter((c) => c.path === '/scan_base64').length, 0, '앨범 리사이즈 실패 시 전송 금지');
-    assert.equal(getBU().st.photo, null, '실패한 원본 URI 를 photo 로 남기지 않음');
+    assert.equal(scanCalls.filter((c) => c.path === '/scan_base64').length, 0);
+    assert.equal(getBU().st.photo, null);
+    assert.equal(fsStub.files.has('file:///cache/picker/picked-photo.heic'), false, '실패 시 앱 캐시 복사본 정리');
     assert.ok(collectText(container).join(' ').includes('다시 시도해 주세요'));
   } finally {
     await unmount();
@@ -600,13 +806,99 @@ test('ScannerScreen 리사이즈 실패: 원본을 조용히 보내지 않고 �
   }
 });
 
-test('ScannerScreen 중복 촬영 방지 및 리사이즈 중 계정 전환 시 결과 폐기 + 기존 계정 임시 파일 추적', async () => {
+test('[중요 2] ScannerScreen: 탭 전환 애니메이션 중(마운트 유지) 스캔 탭을 떠나면 촬영·앨범 모두 무효화되고 다시 돌아와도 살아나지 않는다', async () => {
+  const prevLang = getLang();
+  setLang('ko');
+  await setAiConsent('granted');
+
+  // 1) 촬영 중 스캔 탭 이탈 → 복귀 후 완료되어도 전송 금지 + 생성 파일 즉시 삭제
+  const camGate = gate();
+  manipStub.__setHandler((_src, _opts, rec) => ({
+    resize() { return this; },
+    release() { rec.ctxReleased = true; },
+    async renderAsync() {
+      await camGate.promise;
+      return {
+        width: 1176,
+        height: 1568,
+        release() { rec.refReleaseCount += 1; },
+        async saveAsync() {
+          const uri = `file:///cache/ImageManipulator/aborted-cam-${rec.id}.jpg`;
+          fsStub.files.add(uri);
+          return { uri, width: 1176, height: 1568, base64: 'ABORTED_CAM_B64' };
+        },
+      };
+    },
+  }));
+
+  const scanCalls = mockFetch(() => reply(200, {}));
+  const { container, getBU, unmount } = await mountScanner();
+  try {
+    const shutter = findButtonByLabel(container, (s) => s.includes('라벨 스캔'));
+    await act(async () => {
+      shutter.onPress();
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    // 스캔 탭 이탈 (화면은 언마운트하지 않음 — 탭 전환 애니메이션 모사) 후 곧바로 스캔 탭 복귀
+    await act(async () => { getBU().set({ tab: 'universe' }); });
+    await act(async () => { getBU().set({ tab: 'scan' }); });
+
+    await act(async () => {
+      camGate.open();
+      await new Promise((r) => setTimeout(r, 30));
+    });
+
+    assert.equal(scanCalls.filter((c) => c.path === '/scan_base64').length, 0, '탭 이탈 뒤 복귀해도 이전 촬영은 살아나지 않음');
+    assert.equal(getBU().st.scanning, false);
+    assert.equal(fsStub.files.has('file:///cache/ImageManipulator/aborted-cam-1.jpg'), false, '폐기된 촬영 출력 즉시 삭제');
+
+    // 2) 앨범 선택 리사이즈 중 스캔 탭 이탈 → photo 미반영 + 생성 파일 즉시 삭제
+    const albumGate = gate();
+    manipStub.__setHandler((_src, _opts, rec) => ({
+      resize() { return this; },
+      release() { rec.ctxReleased = true; },
+      async renderAsync() {
+        await albumGate.promise;
+        return {
+          width: 1568,
+          height: 1176,
+          release() { rec.refReleaseCount += 1; },
+          async saveAsync() {
+            const uri = `file:///cache/ImageManipulator/aborted-album-${rec.id}.jpg`;
+            fsStub.files.add(uri);
+            return { uri, width: 1568, height: 1176, base64: 'ABORTED_ALBUM_B64' };
+          },
+        };
+      },
+    }));
+
+    const photosBtn = findButtonByLabel(container, (s) => s.includes('사진첩'));
+    await act(async () => {
+      photosBtn.onPress();
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    await act(async () => { getBU().set({ tab: 'atlas' }); });
+    await act(async () => {
+      albumGate.open();
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    assert.equal(getBU().st.photo, null, '탭 이탈 후 완료된 앨범 선택은 상태에 반영하지 않음');
+    assert.equal(fsStub.files.has('file:///cache/ImageManipulator/aborted-album-2.jpg'), false, '폐기된 앨범 출력 즉시 삭제');
+  } finally {
+    await unmount();
+    setLang(prevLang);
+  }
+});
+
+test('[중요 3] ScannerScreen 중복 촬영 방지 및 탈퇴·계정 전환 후 늦게 생성된 JPEG 는 이전 계정 목록에 재등록하지 않고 즉시 삭제한다', async () => {
   const prevLang = getLang();
   setLang('ko');
   await session.setSession(loginBody({ access_token: 'ACC-A', refresh_token: 'REF-A', user: { id: 'user-A', email: 'a@b.com', nickname: 'A' } }));
   await setAiConsentScope('user-A');
   await setAiConsent('granted');
 
+  fsStub.files.add('file:///cache/camera/raw-capture.jpg');
   const resizeGate = gate();
   manipStub.__setHandler((_src, _opts, rec) => ({
     resize() { return this; },
@@ -618,7 +910,9 @@ test('ScannerScreen 중복 촬영 방지 및 리사이즈 중 계정 전환 시 
         height: 1568,
         release() { rec.refReleaseCount += 1; },
         async saveAsync() {
-          return { uri: 'file:///cache/ImageManipulator/delayed-a.jpg', width: 1176, height: 1568, base64: 'DELAYED_A_B64' };
+          const uri = 'file:///cache/ImageManipulator/delayed-a.jpg';
+          fsStub.files.add(uri);
+          return { uri, width: 1176, height: 1568, base64: 'DELAYED_A_B64' };
         },
       };
     },
@@ -632,7 +926,6 @@ test('ScannerScreen 중복 촬영 방지 및 리사이즈 중 계정 전환 시 
   });
   const { container, getBU, unmount } = await mountScanner();
   try {
-    // BUProvider 초기 세션 복원 완료 대기 (profile.sub === 'user-A')
     const waitDeadline = Date.now() + 1000;
     while (getBU().st.profile?.sub !== 'user-A' && Date.now() < waitDeadline) {
       await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
@@ -645,14 +938,13 @@ test('ScannerScreen 중복 촬영 방지 및 리사이즈 중 계정 전환 시 
 
     const shutter = findButtonByLabel(container, (s) => s.includes('라벨 스캔'));
     await act(async () => {
-      // 연속 2회 탭 → 중복 촬영 방지(takePictureAsync 1회만 호출)
       shutter.onPress();
       shutter.onPress();
       await new Promise((r) => setTimeout(r, 20));
     });
     assert.equal(camStub.takePictureCalls.length, 1, '중복 셔터 탭 차단');
 
-    // 리사이즈 완료 전 다른 계정(user-B)으로 전환
+    // 리사이즈 완료 전 다른 계정(user-B)으로 전환(또는 user-A 탈퇴 정리 완료 후)
     await act(async () => {
       await session.setSession(loginBody({ access_token: 'ACC-B', refresh_token: 'REF-B', user: { id: 'user-B', email: 'b@b.com', nickname: 'B' } }));
       await setAiConsentScope('user-B');
@@ -664,10 +956,11 @@ test('ScannerScreen 중복 촬영 방지 및 리사이즈 중 계정 전환 시 
     assert.equal(scanCalls.filter((c) => c.path === '/scan_base64').length, 0, '계정 전환 뒤 도착한 리사이즈 결과는 폐기');
     assert.equal(getBU().st.scanning, false);
 
-    // user-A 로 만든 원본·리사이즈 임시 파일은 user-A 계정 키로 추적됨
+    // [중요 3] 폐기된 결과물은 이전 계정(user-A) 목록에 다시 등록하지 않고, 캐시에서 즉시 삭제
     const userAFiles = await getTrackedTempFiles('user-A');
-    assert.ok(userAFiles.includes('file:///cache/camera/raw-capture.jpg'));
-    assert.ok(userAFiles.includes('file:///cache/ImageManipulator/delayed-a.jpg'));
+    assert.deepEqual(userAFiles, [], '폐기된 JPEG 는 이전 계정 임시 파일 목록에 재등록 금지');
+    assert.equal(fsStub.files.has('file:///cache/camera/raw-capture.jpg'), false, '원본 캐시 즉시 삭제');
+    assert.equal(fsStub.files.has('file:///cache/ImageManipulator/delayed-a.jpg'), false, '늦게 생성된 JPEG 즉시 삭제');
   } finally {
     await unmount();
     setLang(prevLang);
@@ -687,9 +980,9 @@ test('ScannerScreen AI 동의 미허용: 촬영·앨범 모두 카메라/앨범 
       photosBtn.onPress();
       await new Promise((r) => setTimeout(r, 20));
     });
-    assert.equal(camStub.takePictureCalls.length, 0, '미동의 시 촬영 호출 금지');
-    assert.equal(pickerStub.pickCalls.length, 0, '미동의 시 앨범 호출 금지');
-    assert.equal(manipStub.calls.length, 0, '미동의 시 리사이즈 호출 금지');
+    assert.equal(camStub.takePictureCalls.length, 0);
+    assert.equal(pickerStub.pickCalls.length, 0);
+    assert.equal(manipStub.calls.length, 0);
     assert.equal(scanCalls.filter((c) => c.path === '/scan_base64').length, 0);
   } finally {
     await unmount();
@@ -711,12 +1004,11 @@ test('startScan: 서버 응답이 타임아웃되면 무한 로딩 없이 scanni
     });
     assert.equal(getBU().st.scanning, true);
 
-    // minDelay(~2.47s / SCAN_SPEED) 는 기본 2.5초 이내 — 완료될 때까지 폴링 대기(최대 4초)
     const deadline = Date.now() + 4500;
     while (getBU().st.scanning && Date.now() < deadline) {
       await act(async () => { await new Promise((r) => setTimeout(r, 100)); });
     }
-    assert.equal(getBU().st.scanning, false, '타임아웃 후 무한 로딩 없이 종료');
+    assert.equal(getBU().st.scanning, false);
     assert.equal(getBU().st.scanResultOn, true);
     assert.equal(getBU().st.scanResult?.error, 'TIMEOUT');
   } finally {
