@@ -1,20 +1,19 @@
 import { Cosmos } from '../components/Cosmos';
 // 바틀 상세 — 풀스크린 push (z 최상) · dc.html data-screen-label="바틀 상세" 439–521행 사양
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Pressable, ScrollView, View } from 'react-native';
+import { Animated, Easing, ScrollView, View } from 'react-native';
 import type { ScrollViewInstance } from 'react-native';
-import Svg, { Polygon, Text as SvgText } from 'react-native-svg';
-import { BU, Bottle } from '../data/bottles';
+import { BU } from '../data/bottles';
 import { countryName, regionName } from '../data/dogam';
 import { getLang, locale, tr } from '../i18n';
 import { useBU, isDrunk } from '../state/store';
 import { openAuthPatch } from '../state/authNav';
-import { C, font, ink } from '../theme/tokens';
-import { T, Tag, Btn, CloseBar, FormNotice } from '../components/ui';
+import { C, ink } from '../theme/tokens';
+import { T, Tag, Btn, CloseBar, FormNotice, SectionHeader } from '../components/ui';
 import BottleDisplay from '../components/BottleDisplay';
 import ReviewSheet from './ReviewSheet';
 import ProductReviews from './ProductReviews';
-import { CommunityFlavor, ProductInfo, SimilarBottles } from './DetailServerSections';
+import { FlavorSection, ProductInfo, SimilarBottles } from './DetailServerSections';
 import { useRemote } from '../lib/useRemote';
 import { getFlavor, getProduct, getRecommendations } from '../catalog/api';
 import type { ProductRef } from '../catalog/api';
@@ -26,31 +25,6 @@ import { collectionErrorMessage, isSyncableId } from '../collection/api';
 import { AiConsentModal } from '../components/AiConsentModal';
 import { PRODUCT_DESCRIPTION_ENABLED, PUBLIC_REVIEWS_ENABLED } from '../auth/features';
 import { setAiConsent, useAiConsent } from '../legal/aiConsent';
-
-// 섹션 오버라인 — 10px · letter-spacing .11em · uppercase · 55% 잉크 (상세 화면 로컬 규격)
-function SectionLabel({ children, top }: { children: string; top: number }) {
-  return (
-    <T style={{ marginTop: top, fontSize: 13, letterSpacing: 1.1, textTransform: 'uppercase', color: C.accent700 }}>
-      {children}
-    </T>
-  );
-}
-
-// 육각 레이더 데이터 폴리곤 points — 각도 -90+60i°, r = val/5*80, 중심 (110, 95)
-function radarPts(v: number[]): string {
-  return v
-    .map((val, i) => {
-      const a = ((-90 + 60 * i) * Math.PI) / 180;
-      const r = (val / 5) * 80;
-      return (110 + r * Math.cos(a)).toFixed(1) + ',' + (95 + r * Math.sin(a)).toFixed(1);
-    })
-    .join(' ');
-}
-
-// 10px 원형 스와치
-function Swatch({ color }: { color: string }) {
-  return <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: color, flexShrink: 0 }} />;
-}
 
 export default function DetailScreen() {
   const { st, set, registerTasting, unmarkTasted, openProduct } = useBU();
@@ -132,7 +106,13 @@ export default function DetailScreen() {
   const hero = d.hero;
   // 육각 레이더 값 — 데이터셋 바틀은 d.radar(정량 데이터셋), 시드는 hero.radar. 미시음은 숨김.
   const radar = masked ? null : (d.radar && d.radar.length === 6 ? d.radar : hero?.radar || null);
-  const neighbors = BU.near(d.id, 3).map((n) => ({ ...n, b: BU.get(n.id) as Bottle }));
+  // 향미 이웃 — 시드 바틀만 관계 계산(데이터셋 바틀은 이웃 없음)
+  const neighbors = BU.near(d.id, 3).flatMap(({ id, cross }) => {
+    const b = BU.get(id);
+    return b ? [{ id, cross, name: b.ko, sub: b.subKo, cat: b.cat }] : [];
+  });
+  // 소개 — 시드 본문 또는 데이터셋 설명(PRODUCT_DESCRIPTION_ENABLED 가 켜진 빌드에서만). 영어 화면에서는 한국어 원문을 숨긴다
+  const desc = PRODUCT_DESCRIPTION_ENABLED && !masked && d.desc && (getLang() === 'ko' || !/[가-힣]/.test(d.desc)) ? d.desc : '';
   const drunk = isDrunk(d.id);
   const tastedAt = drunk ? BU.getTasted(d.id)?.at : undefined;
   // 시음 취소 → 로컬·서버에서 빼고 상세를 닫는다(미시음 데이터셋 바틀은 상세가 다시 잠기므로)
@@ -164,7 +144,7 @@ export default function DetailScreen() {
 
         {/* 내 보관함 — 관심(서버 상품 + 로그인) · 마신 날짜 */}
         {(col.available || !!tastedAt) && (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 12 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12, marginTop: 12 }}>
             {col.available && col.state && (
               <Btn
                 kind="secondary"
@@ -186,126 +166,11 @@ export default function DetailScreen() {
           <View style={{ marginTop: 6 }}><FormNotice tone="error">{collectionErrorMessage(col.error)}</FormNotice></View>
         )}
 
-        {/* 서버 상품 정보 — 사진·스타일, 앱 데이터에 없는 원산지·소개만 */}
-        <ProductInfo
-          remote={prod}
-          hasOrigin={!!d.country && (!!d.region || !prod.data?.origin.region)}
-          hasAbout={!PRODUCT_DESCRIPTION_ENABLED || !!hero || (d.src === 'dataset' && !!d.desc && (getLang() === 'ko' || !/[가-힣]/.test(d.desc)))}
-        />
-
-        {/* 원산지 (데이터셋 바틀 — CSV 원산지_국가·지역, 영어 표준 표기) */}
-        {d.src === 'dataset' && d.country && !!d.region && (
-          <View style={{ marginTop: 14 }}>
-            <SectionLabel top={0}>{tr('Origin', '원산지')}</SectionLabel>
-            <T style={{ fontSize: 13, marginTop: 5, color: ink(82) }}>
-              {[countryName(d.country), regionName(d.region)].filter(Boolean).join(' · ')}
-            </T>
-          </View>
-        )}
-
         {/* 미시음 안내 — 스캔 등록으로 잠금 해제 */}
         {masked && (
-          <T style={{ fontSize: 12, color: ink(55), marginTop: 16, lineHeight: 18 }}>
+          <T style={{ fontSize: 13, color: C.muted, marginTop: 14, lineHeight: 19, textAlign: 'center' }}>
             {tr('Untasted — scan the label to register and reveal its name and story.', '미시음 — 라벨을 스캔해 등록하면 이름과 이야기가 공개돼요.')}
           </T>
-        )}
-
-        {/* hero 본문 */}
-        {!!hero && (
-          <T style={{ fontSize: 16, lineHeight: 24, marginTop: 16, color: ink(82) }}>{hero.body}</T>
-        )}
-
-        {/* 소개 · 출처 (데이터셋 바틀 — CSV 설명/출처) · PRODUCT_DESCRIPTION_ENABLED 가 켜진 빌드에서만 표시 */}
-        {PRODUCT_DESCRIPTION_ENABLED && d.src === 'dataset' && !masked && !!d.desc && (getLang() === 'ko' || !/[가-힣]/.test(d.desc)) && (
-          <>
-            <SectionLabel top={22}>{tr('About', '소개')}</SectionLabel>
-            <T style={{ fontSize: 16, lineHeight: 24, marginTop: 8, color: ink(82) }}>{d.desc}</T>
-          </>
-        )}
-        {PRODUCT_DESCRIPTION_ENABLED && d.src === 'dataset' && !masked && !!d.source && (
-          <T style={{ fontSize: 10, letterSpacing: 10 * 0.04, color: ink(45), marginTop: 14 }}>{tr('Source · ', '출처 · ') + d.source}</T>
-        )}
-
-        {/* 향미 프로필 (육각 레이더) — 시드(hero) 또는 데이터셋(정량 데이터) */}
-        {radar && (
-        <>
-        <SectionLabel top={26}>{tr('Flavor profile', '향미 프로필')}</SectionLabel>
-          <View style={{ marginTop: 12, alignItems: 'center', paddingVertical: 16, backgroundColor: C.card, borderRadius: 18 }}>
-            <Svg width={220} height={198} viewBox="0 0 220 198">
-              {/* 3단 육각 그리드 */}
-              <Polygon
-                points="110,15 179.3,55 179.3,135 110,175 40.7,135 40.7,55"
-                fill="none" stroke={C.neutral300} strokeWidth={1}
-              />
-              <Polygon
-                points="110,41.7 156.2,68.3 156.2,121.7 110,148.3 63.8,121.7 63.8,68.3"
-                fill="none" stroke={C.neutral200} strokeWidth={1}
-              />
-              <Polygon
-                points="110,68.3 133.1,81.7 133.1,108.3 110,121.7 86.9,108.3 86.9,81.7"
-                fill="none" stroke={C.neutral200} strokeWidth={1}
-              />
-              {/* 데이터 폴리곤 — 시안 18% 채움 + 1.5 스트로크 */}
-              <Polygon points={radarPts(radar)} fill="rgba(155,174,255,0.22)" stroke={C.accent} strokeWidth={1.5} />
-              {/* 축 라벨 */}
-              <SvgText x={110} y={9} textAnchor="middle" fontSize={10} fill={C.neutral600} fontFamily={font.regular}>{tr('Fruit', '과일')}</SvgText>
-              <SvgText x={186} y={53} textAnchor="start" fontSize={10} fill={C.neutral600} fontFamily={font.regular}>{tr('Floral', '꽃')}</SvgText>
-              <SvgText x={186} y={143} textAnchor="start" fontSize={10} fill={C.neutral600} fontFamily={font.regular}>{tr('Oak', '오크')}</SvgText>
-              <SvgText x={110} y={192} textAnchor="middle" fontSize={10} fill={C.neutral600} fontFamily={font.regular}>{tr('Spice', '스파이스')}</SvgText>
-              <SvgText x={34} y={143} textAnchor="end" fontSize={10} fill={C.neutral600} fontFamily={font.regular}>{tr('Smoke', '스모크')}</SvgText>
-              <SvgText x={34} y={53} textAnchor="end" fontSize={10} fill={C.neutral600} fontFamily={font.regular}>{tr('Sweet', '단맛')}</SvgText>
-            </Svg>
-          </View>
-        </>
-        )}
-
-        {/* 향미 노트 태그 — 노트 보유 시(주로 시드) */}
-        {!masked && d.notes.length > 0 && (
-          <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', marginTop: 10 }}>
-            {d.notes.map((n) => (
-              <Tag key={n} kind="neutral">{n}</Tag>
-            ))}
-          </View>
-        )}
-
-        {/* 향미 평균 — 서버(사용자 리뷰 + AI 평가) 15축 */}
-        <CommunityFlavor remote={flavor} />
-
-        {/* 비슷한 바틀 — 서버 추천이 있으면 그것, 없으면(실패·리뷰 부족) 앱이 계산한 향미 이웃(시드만) */}
-        <SimilarBottles remote={recs} onOpen={openRef} />
-
-        {/* 향미 이웃 — 시드 바틀만 관계 계산(데이터셋 바틀은 이웃 없음) */}
-        {neighbors.length > 0 && !recs.data?.items.length && (
-        <>
-        <SectionLabel top={28}>{tr('Flavor neighbors — nearest in the universe', '향미 이웃 — 우주에서 가장 가까운 바틀')}</SectionLabel>
-        <View style={{ marginTop: 4 }}>
-          {neighbors.map(({ b, dist, cross }) => (
-            <Pressable
-              key={b.id}
-              onPress={() => set({ detailId: b.id })}
-              style={({ pressed }) => [
-                {
-                  flexDirection: 'row', alignItems: 'center', gap: 10,
-                  paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: ink(8),
-                },
-                pressed && { opacity: 0.55 },
-              ]}
-            >
-              <Swatch color={BU.cats[b.cat].color} />
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <T sb style={{ fontSize: 13.5 }}>{b.ko}</T>
-                <T style={{ fontSize: 12, color: C.muted }}>{b.subKo}</T>
-              </View>
-              {cross && (
-                <Tag kind="accent2" style={{ flexShrink: 0 }}>
-                  <T sb style={{ fontSize: 10, letterSpacing: 0.3, color: C.accent2_800 }}>{tr('Cross-category', '주종 경계')}</T>
-                </Tag>
-              )}
-              <T style={{ fontSize: 13, color: C.muted, flexShrink: 0 }}>{'d ' + dist.toFixed(2)}</T>
-            </Pressable>
-          ))}
-        </View>
-        </>
         )}
 
         {/* 내 리뷰 — 향미 강도 평가(짧은 리뷰) 또는 장문(긴 리뷰). 시음한 바틀만(로컬 전용 바틀은 중립 안내) */}
@@ -321,6 +186,19 @@ export default function DetailScreen() {
           </View>
         )}
 
+        {/* 바틀이 바뀌면 펼친 상태를 접는다 */}
+        <FlavorSection key={`f:${d.id}`} remote={flavor} requested={!!serverId} radar={radar} notes={masked ? [] : d.notes} />
+
+        <ProductInfo
+          remote={prod}
+          country={(d.country && countryName(d.country)) || ''}
+          region={(d.region && regionName(d.region)) || ''}
+          about={hero?.body || desc}
+          source={hero ? '' : d.source}
+        />
+
+        <SimilarBottles key={`s:${d.id}`} remote={recs} neighbors={neighbors} onOpen={openRef} onOpenLocal={(id) => set({ detailId: id })} />
+
         {/* 다른 사용자 리뷰 — PUBLIC_REVIEWS_ENABLED 가 켜진 빌드 + 서버 상품에서만 표시(1.0 에서는 가이드라인 1.2 대응으로 비노출) */}
         {PUBLIC_REVIEWS_ENABLED && !masked && syncable && (
           <ProductReviews
@@ -331,7 +209,7 @@ export default function DetailScreen() {
         )}
 
         {/* 하단 액션 — 시음: 지구본에서 원산지 위치 보기 / 미시음: 스캐너로 등록 유도 */}
-        <View style={{ marginTop: 24 }}>
+        <View style={{ marginTop: 32 }}>
           {masked ? (
             <Btn kind="primary" label={tr('Register with scanner', '스캐너로 등록하기')} block onPress={() => set({ page: null, tab: 'scan' })} />
           ) : (
@@ -348,19 +226,19 @@ export default function DetailScreen() {
 
         {/* 시음 취소 — 잘못 등록했을 때. 한 번 더 확인 */}
         {drunk && (
-          <View style={{ marginTop: 18, alignItems: 'flex-start' }}>
+          <View style={{ marginTop: 14, alignItems: 'center' }}>
             {confirmRm ? (
               <>
-                <T style={{ fontSize: 11.5, color: ink(70), lineHeight: 17 }}>
+                <T style={{ fontSize: 11.5, color: ink(70), lineHeight: 17, textAlign: 'center' }}>
                   {signedIn && syncable ? tr('Remove this bottle from your tastings on all your devices?', '모든 기기의 시음 기록에서 이 바틀을 지울까요?') : tr('Remove this bottle from your tastings?', '시음 기록에서 이 바틀을 지울까요?')}
                 </T>
-                <View style={{ flexDirection: 'row', gap: 4, marginTop: 4, marginLeft: -5 }}>
+                <View style={{ flexDirection: 'row', gap: 4, marginTop: 4 }}>
                   <Btn kind="ghost" label={tr('Remove', '지우기')} onPress={removeTasted} textStyle={{ fontSize: 12, color: C.accent2_700 }} />
                   <Btn kind="ghost" label={tr('Cancel', '취소')} onPress={() => setConfirmRm(false)} textStyle={{ fontSize: 12, color: ink(60) }} />
                 </View>
               </>
             ) : (
-              <Btn kind="ghost" label={tr('Remove from my tastings', '시음 기록에서 지우기')} onPress={() => setConfirmRm(true)} style={{ marginLeft: -5 }} textStyle={{ fontSize: 12, color: ink(55) }} />
+              <Btn kind="ghost" label={tr('Remove from my tastings', '시음 기록에서 지우기')} onPress={() => setConfirmRm(true)} textStyle={{ fontSize: 12, color: ink(55) }} />
             )}
           </View>
         )}
@@ -508,8 +386,8 @@ function MyReviewSection({
   }
 
   return (
-    <View style={{ marginTop: 28 }}>
-      <SectionLabel top={0}>{tr('My review', '내 리뷰')}</SectionLabel>
+    <View>
+      <SectionHeader title={tr('My review', '내 리뷰')} style={{ marginBottom: 2 }} />
       {content}
       <AiConsentModal
         visible={consentOpen}
