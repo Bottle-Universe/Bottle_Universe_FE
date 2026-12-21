@@ -370,6 +370,7 @@ export default function DetailScreen() {
         <ReviewSheet
           productId={d.id}
           name={d.ko}
+          cat={d.cat}
           existing={my.review}
           onClose={() => setReviewOn(false)}
           onSaved={(r) => { my.apply(r); setReviewOn(false); }}
