@@ -16,7 +16,7 @@ import { setAiConsent, useAiConsent } from '../legal/aiConsent';
 import { tr } from '../i18n';
 
 export default function ReviewSheet({
-  productId, name, cat, existing, onClose, onSaved,
+  productId, name, cat, existing, onClose, onSaved, initialStep, initialAxis,
 }: {
   productId: string;
   name: string;
@@ -24,8 +24,12 @@ export default function ReviewSheet({
   existing: Review | null;
   onClose: () => void;
   onSaved: (r: Review) => void;
+  /** 처음 열 탭 — 상세의 '글로 쓰기 ›'처럼 바로 글 탭으로 열 때. 없으면 기존 리뷰 방식, 새 리뷰면 점수 탭 */
+  initialStep?: ReviewType;
+  /** 처음부터 펼쳐 둘 향미 — 상세 카드에서 누른 버블. 펼치기만 하고 점수는 넣지 않는다 */
+  initialAxis?: FlavorAxis | null;
 }) {
-  const [step, setStep] = useState<ReviewType>(existing ? existing.type : 'short');
+  const [step, setStep] = useState<ReviewType>(initialStep ?? (existing ? existing.type : 'short'));
   // 짧은 리뷰 초안 — 기존 짧은 리뷰면 그 점수, 아니면 전부 null(슬라이더 기본값 자동 제출 금지)
   const [scores, setScores] = useState<FlavorScores>(() =>
     existing && existing.type === 'short' ? { ...existing.scores } : emptyScores());
@@ -164,7 +168,7 @@ export default function ReviewSheet({
           >
             <TabSwap key={step} from={step === 'long' ? 1 : -1} animate={switched.current}>
               {step === 'short' && (
-                <ShortStep cat={cat} scores={scores} setAxis={setAxis} disabled={busy} onSlidingChange={setSliding} />
+                <ShortStep cat={cat} scores={scores} setAxis={setAxis} disabled={busy} onSlidingChange={setSliding} initialAxis={switched.current ? null : initialAxis ?? null} />
               )}
               {step === 'long' && (
                 <LongStep body={body} setBody={setBody} disabled={busy} />
@@ -275,15 +279,17 @@ function morphNext() {
 }
 
 function ShortStep({
-  cat, scores, setAxis, disabled, onSlidingChange,
+  cat, scores, setAxis, disabled, onSlidingChange, initialAxis,
 }: {
   cat?: Cat | null;
   scores: FlavorScores;
   setAxis: (ax: FlavorAxis, v: number | null) => void;
   disabled?: boolean;
   onSlidingChange: (sliding: boolean) => void;
+  initialAxis: FlavorAxis | null;
 }) {
-  const [active, setActive] = useState<FlavorAxis | null>(null);
+  // 처음 펼칠 향미 — 시트를 연 직후에만 받는다(탭을 오가 다시 마운트될 때는 부모가 null 을 넘긴다)
+  const [active, setActive] = useState<FlavorAxis | null>(initialAxis);
   const open = (ax: FlavorAxis | null) => {
     morphNext();
     setActive(ax);
