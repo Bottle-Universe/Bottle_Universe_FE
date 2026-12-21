@@ -1,5 +1,5 @@
 // scan/prepareImage.ts — 라벨 스캔 전송 전 이미지 규격화(긴 변 최대 1568px, JPEG 품질 0.8, EXIF 방향 반영).
-// 원본 고해상도(12MP 등) 사진을 그대로 보내면 서버 비전 제한 시간(7~8초)을 넘겨 MISS 가 발생한다.
+// 원본 고해상도(12MP 등) 사진을 그대로 보내면 서버 비전 처리 시간 제한을 넘겨 MISS 가 발생할 수 있다.
 // 작은 사진은 확대하지 않으며, HEIC/PNG 등 비-JPEG 입력도 항상 JPEG base64 로 변환해 반환한다.
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 

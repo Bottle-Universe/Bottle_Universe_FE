@@ -22,17 +22,24 @@ class ScanTimeoutError extends Error {
   }
 }
 
-// 스캔 요청 시간 제한 — 서버 비전 제한(python 7초·spring 8초)보다 여유 있게 두어
-// 정상 응답은 기다리고, 네트워크 정체 시 무한 로딩이 되지 않게 막는다.
+// 스캔(/scan_base64)과 검색(/lookup, 웹 보완 조회 포함)은 서버 대기 한도가 다르므로 별도 상수로 관리한다.
+// 각 경로의 서버 처리 대기보다 여유 있게 두어 정상 응답은 기다리고, 네트워크 정체 시 무한 로딩이 되지 않게 막는다.
 export const DEFAULT_SCAN_TIMEOUT_MS = 30_000;
+export const DEFAULT_LOOKUP_TIMEOUT_MS = 55_000;
 let scanTimeoutMs = DEFAULT_SCAN_TIMEOUT_MS;
+let lookupTimeoutMs = DEFAULT_LOOKUP_TIMEOUT_MS;
 
 export function setScanHttpTimeoutForTest(ms: number): void {
   scanTimeoutMs = ms;
 }
 
+export function setLookupHttpTimeoutForTest(ms: number): void {
+  lookupTimeoutMs = ms;
+}
+
 export function resetScanHttpTimeoutForTest(): void {
   scanTimeoutMs = DEFAULT_SCAN_TIMEOUT_MS;
+  lookupTimeoutMs = DEFAULT_LOOKUP_TIMEOUT_MS;
 }
 
 function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
@@ -228,7 +235,7 @@ export async function recognizeText(text: string, iso: string | null): Promise<R
   if (!text.trim()) return { candidates: [], iso, source: 'manual' };
   if (!hasApiBase()) return { candidates: [], iso, source: 'manual', error: 'NO_KEY' };
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), scanTimeoutMs);
+  const timer = setTimeout(() => ctrl.abort(), lookupTimeoutMs);
   try {
     const res = await raceWithAbort(
       fetch(`${API_BASE}/lookup`, {
@@ -244,7 +251,7 @@ export async function recognizeText(text: string, iso: string | null): Promise<R
     const mapped = toRecognition({}, result, 'manual');
     return { ...mapped, iso: mapped.iso ?? iso }; // 백엔드가 국가를 못 주면 기존 iso 유지
   } catch (e) {
-    if (e instanceof ScanTimeoutError || ctrl.signal.aborted) return { candidates: [], iso, source: 'manual', error: 'TIMEOUT' };
+    if (e instanceof ScanTimeoutError || ctrl.signal.aborted) return { candidates: [], iso, source: 'manual', error: 'LOOKUP_TIMEOUT' };
     return { candidates: [], iso, source: 'manual', error: (e as Error).message || 'NET_FAIL' };
   } finally {
     clearTimeout(timer);
@@ -269,7 +276,7 @@ export async function recognizeExtract(extract: VlmExtract | undefined | null): 
     abv: typeof e.abv === 'number' ? e.abv : undefined,
   };
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), scanTimeoutMs);
+  const timer = setTimeout(() => ctrl.abort(), lookupTimeoutMs);
   try {
     assertAiConsent(scope);
     const res = await raceWithAbort(
@@ -286,7 +293,7 @@ export async function recognizeExtract(extract: VlmExtract | undefined | null): 
     return toRecognition(e as BackExtraction, result, 'manual');
   } catch (err) {
     if (err instanceof AiConsentRequiredError) return { candidates: [], source: 'manual', error: 'AI_CONSENT_REQUIRED' };
-    if (err instanceof ScanTimeoutError || ctrl.signal.aborted) return { candidates: [], source: 'manual', error: 'TIMEOUT' };
+    if (err instanceof ScanTimeoutError || ctrl.signal.aborted) return { candidates: [], source: 'manual', error: 'LOOKUP_TIMEOUT' };
     return { candidates: [], source: 'manual', error: (err as Error).message || 'NET_FAIL' };
   } finally {
     clearTimeout(timer);

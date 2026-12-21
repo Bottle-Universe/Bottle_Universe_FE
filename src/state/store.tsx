@@ -484,7 +484,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     const startAuthEpoch = auth.getSessionEpoch();
     recognizeText(text, iso).then((r) => {
       if (accountGenRef.current !== startGen || auth.getSessionEpoch() !== startAuthEpoch) return;
-      set((s) => ({ scanResult: s.scanResult ? { ...s.scanResult, candidates: r.candidates, source: 'manual' } : r }));
+      set((s) => ({ scanResult: s.scanResult ? { ...s.scanResult, candidates: r.candidates, source: 'manual', error: r.error } : r }));
     });
   }, [set]);
 
@@ -497,7 +497,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     recognizeExtract(ex).then((res) => {
       if (accountGenRef.current !== startGen || auth.getSessionEpoch() !== startAuthEpoch) return;
       set((s) => ({ scanResult: s.scanResult
-        ? { ...s.scanResult, candidates: res.candidates, iso: res.iso ?? s.scanResult.iso, source: 'manual' }
+        ? { ...s.scanResult, candidates: res.candidates, iso: res.iso ?? s.scanResult.iso, source: 'manual', error: res.error }
         : res }));
     });
   }, [set]);

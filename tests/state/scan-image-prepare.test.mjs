@@ -65,9 +65,13 @@ const {
 } = await import('../../src/scan/prepareImage.ts');
 const {
   recognizeImage,
+  recognizeText,
+  recognizeExtract,
   setScanHttpTimeoutForTest,
+  setLookupHttpTimeoutForTest,
   resetScanHttpTimeoutForTest,
   DEFAULT_SCAN_TIMEOUT_MS,
+  DEFAULT_LOOKUP_TIMEOUT_MS,
 } = await import('../../src/scan/recognizer.ts');
 const {
   setAiConsent,
@@ -78,6 +82,7 @@ const { getTrackedTempFiles, clearTrackedTempFilesMemory } = await import('../..
 const session = await import('../../src/auth/session.ts');
 const { BUProvider, useBU } = await import('../../src/state/store.tsx');
 const { default: ScannerScreen } = await import('../../src/screens/ScannerScreen.tsx');
+const { default: ScanResult } = await import('../../src/screens/ScanResult.tsx');
 const { setLang, getLang } = await import('../../src/i18n/index.ts');
 
 const origFetch = globalThis.fetch;
@@ -325,6 +330,111 @@ test('recognizeImage: 기본 타임아웃은 30초이며, fetch 응답 정체·�
   });
   const r2 = await recognizeImage('RESIZED_B64');
   assert.equal(r2.error, 'TIMEOUT');
+});
+
+test('/scan_base64(30초)와 /lookup(55초) 타임아웃이 분리되어 있고 /lookup 초과 시 LOOKUP_TIMEOUT 과 검색 안내 문구가 표시된다', async () => {
+  const prevLang = getLang();
+  assert.equal(DEFAULT_SCAN_TIMEOUT_MS, 30_000);
+  assert.equal(DEFAULT_LOOKUP_TIMEOUT_MS, 55_000);
+  assert.ok(DEFAULT_LOOKUP_TIMEOUT_MS > DEFAULT_SCAN_TIMEOUT_MS);
+
+  await setAiConsent('granted');
+  setScanHttpTimeoutForTest(30);
+  setLookupHttpTimeoutForTest(250);
+
+  // 80ms 걸리는 응답: /scan_base64(30ms)는 시간 초과, /lookup(250ms)은 정상 성공
+  globalThis.fetch = (url, init) => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      if (String(url).endsWith('/lookup')) {
+        resolve(reply(200, {
+          status: 'ENRICHED',
+          score: 0.85,
+          product: { id: 'user:web_kione', name: 'Ki One Batch 1', category: '위스키', country: 'South Korea', abv: 46 },
+        }));
+      } else {
+        resolve(reply(200, { extraction: {}, result: { status: 'MISS' } }));
+      }
+    }, 80);
+    init?.signal?.addEventListener('abort', () => {
+      clearTimeout(timer);
+      reject(new DOMException('aborted', 'AbortError'));
+    }, { once: true });
+  });
+
+  const scanRes = await recognizeImage('RESIZED_B64');
+  assert.equal(scanRes.error, 'TIMEOUT', '스캔은 30ms 제한으로 중단');
+
+  const textRes = await recognizeText('Ki One', null);
+  assert.equal(textRes.error, undefined, '이름 검색(/lookup)은 250ms 제한이라 80ms 응답을 정상 수신');
+  assert.equal(textRes.candidates[0]?.name ?? textRes.candidates[0]?.n, 'Ki One Batch 1');
+
+  const extRes = await recognizeExtract({ brand: 'Ki One', name: 'Batch 1', category: '위스키', country: 'South Korea', abv: 46, confidence: 0.9, box: null });
+  assert.equal(extRes.error, undefined, '웹에서 찾기(/lookup)도 80ms 응답을 정상 수신');
+  assert.equal(extRes.candidates[0]?.n, 'Ki One Batch 1');
+
+  // /lookup 제한 초과 시 recognizeText · recognizeExtract 모두 LOOKUP_TIMEOUT 반환
+  setLookupHttpTimeoutForTest(30);
+  globalThis.fetch = (_url, init) => new Promise((_resolve, reject) => {
+    init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true });
+  });
+  const textTo = await recognizeText('Slow Bottle', null);
+  assert.equal(textTo.error, 'LOOKUP_TIMEOUT');
+  const extTo = await recognizeExtract({ brand: 'Slow', name: 'Bottle', category: '위스키', country: null, abv: null, confidence: 0.7, box: null });
+  assert.equal(extTo.error, 'LOOKUP_TIMEOUT');
+
+  // ScanResult UI 문구: /lookup 시간 초과는 '라벨 인식 시간 초과'가 아닌 검색 안내 문구(한/영) 표시
+  let ctx = null;
+  function Probe() {
+    ctx = useBU();
+    return null;
+  }
+  const container = fakeDoc.createElement('div');
+  const root = createRoot(container);
+  try {
+    setLang('ko');
+    await act(async () => {
+      root.render(React.createElement(BUProvider, null, React.createElement(Probe), React.createElement(ScanResult)));
+    });
+
+    // (1) 스캔 타임아웃 문구
+    await act(async () => {
+      ctx.set({ scanResult: { candidates: [], source: 'vlm', error: 'TIMEOUT' }, scanResultOn: true });
+    });
+    const scanHintKo = collectText(container).join(' ');
+    assert.ok(scanHintKo.includes('라벨 인식 시간이 초과되었어요'), '스캔 타임아웃 한국어 문구');
+
+    // (2) /lookup 타임아웃 문구(scanWebSearch 경로로 전파 확인)
+    await act(async () => {
+      ctx.set({
+        scanResult: {
+          candidates: [],
+          source: 'vlm',
+          extract: { brand: 'Ki One', name: 'Batch 1', category: '위스키', country: 'South Korea', abv: 46, confidence: 0.9, box: null },
+        },
+        scanResultOn: true,
+      });
+    });
+    await act(async () => {
+      ctx.scanWebSearch();
+      await new Promise((r) => setTimeout(r, 70));
+    });
+    assert.equal(ctx.st.scanResult?.error, 'LOOKUP_TIMEOUT');
+    const lookupHintKo = collectText(container).join(' ');
+    assert.ok(lookupHintKo.includes('검색 시간이 초과되었어요'), '검색 타임아웃 한국어 문구');
+    assert.ok(!lookupHintKo.includes('라벨 인식 시간이 초과되었어요'), '라벨 인식 시간 초과 문구 미노출');
+
+    // (3) 영문 문구 확인
+    setLang('en');
+    await act(async () => {
+      ctx.set({ scanResult: { candidates: [], source: 'manual', error: 'LOOKUP_TIMEOUT' }, scanResultOn: true });
+    });
+    const lookupHintEn = collectText(container).join(' ');
+    assert.ok(lookupHintEn.includes('Search timed out'), '검색 타임아웃 영문 문구');
+    assert.ok(!lookupHintEn.includes('Label recognition timed out'));
+  } finally {
+    await act(async () => { root.unmount(); });
+    setLang(prevLang);
+  }
 });
 
 // ── 4. ScannerScreen + BUProvider 통합 흐름 ─────────────────────────────────
