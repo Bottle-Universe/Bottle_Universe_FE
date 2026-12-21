@@ -25,10 +25,10 @@ export const NO_PHOTO = { photo: null, photoOwner: null, photoSize: null, photoC
 
 // 계정·세션이 바뀔 때 진행 중 스캔 잠금과 이전 계정의 사진·캡처·결과를 모두 비우는 상태 패치.
 export function resetScanPatch(
-  s: Pick<BUState, 'scanning' | 'step' | 'scanResultOn' | 'photo' | 'photoOwner' | 'capture' | 'scanResult'>,
+  s: Pick<BUState, 'scanning' | 'scanReady' | 'scanResultOn' | 'photo' | 'photoOwner' | 'capture' | 'scanResult'>,
 ): Partial<BUState> {
-  if (!s.scanning && s.step === 0 && !s.scanResultOn && !s.photo && !s.photoOwner && !s.capture && !s.scanResult) {
+  if (!s.scanning && !s.scanReady && !s.scanResultOn && !s.photo && !s.photoOwner && !s.capture && !s.scanResult) {
     return {};
   }
-  return { ...NO_PHOTO, scanning: false, step: 0, scanResultOn: false, capture: null, scanResult: null };
+  return { ...NO_PHOTO, scanning: false, scanReady: false, scanResultOn: false, capture: null, scanResult: null };
 }

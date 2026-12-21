@@ -6,7 +6,7 @@ import { storage } from '../data/storage';
 // 요구명세 이벤트 스키마의 축소판 — MVP에서 실제로 계측 가능한 것들.
 export type EventType =
   | 'scan_start'    // 셔터/스캔 시작
-  | 'scan_result'   // 인식 결과 { outcome, path, candidates, confidence }
+  | 'scan_result'   // 인식 결과 { outcome, path, candidates, confidence } — 사용자가 취소하면 outcome=cancelled 만
   | 'register'      // 시음 등록 { id, cat, iso, cl }
   | 'unregister'    // 시음 취소 { id }
   | 'detail_view'   // 바틀 상세 열람 { id, cat, dataset }

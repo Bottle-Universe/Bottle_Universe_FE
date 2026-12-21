@@ -1459,7 +1459,7 @@ const press = async (container, label) => {
   await settle();
 };
 // 스캐너와 결과창을 앱처럼 함께 띄운다(결과창 → 스캐너 동작 전달까지 확인)
-async function mountScanFlow() {
+async function mountScanFlow({ Toast } = {}) {
   setLang('ko');
   await setAiConsent('granted');
   let ctx = null;
@@ -1468,7 +1468,8 @@ async function mountScanFlow() {
     const { st } = useBU();
     return React.createElement(React.Fragment, null,
       st.tab === 'scan' ? React.createElement(ScannerScreen) : null,
-      st.scanResultOn ? React.createElement(ScanResult) : null);
+      st.scanResultOn ? React.createElement(ScanResult) : null,
+      st.scanReady && Toast ? React.createElement(Toast) : null);
   };
   const container = fakeDoc.createElement('div');
   const root = createRoot(container);
@@ -1615,5 +1616,114 @@ test('[#19] 사진 불러오는 중 표시·버튼 잠금·취소: 취소하면 
     await press(container, '사진첩');
     assert.equal(pickerStub.pickCalls.length, 2);
     assert.equal(collectText(container).join(' ').includes('사진 불러오는 중'), false, '앨범을 그냥 닫으면 표시도 사라진다');
+  } finally { await unmount(); setLang(prevLang); }
+});
+
+// ── 7. 스캔 취소와 대기 표시 (#20) ──────────────────────────────────────────
+
+test('[#20] 스캔 취소: 요청을 끊고 바로 다시 스캔할 수 있으며, 늦은 응답은 새 결과를 덮지 않는다', async () => {
+  const prevLang = getLang();
+  const first = gate();
+  const signals = [];
+  let n = 0;
+  mockFetch(async (req) => {
+    if (req.path !== '/scan_base64') return reply(200, {});
+    n += 1;
+    if (n === 1) { await first.promise; return reply(200, { extraction: {}, result: { status: 'MISS' } }); }
+    return reply(200, HIT);
+  });
+  const inner = globalThis.fetch;
+  globalThis.fetch = (url, init) => { if (String(url).includes('/scan_base64')) signals.push(init.signal); return inner(url, init); };
+  manipStub.__setHandler(makeFixedSizeHandler(4032, 3024));
+  const { container, getBU, unmount } = await mountScanFlow();
+  try {
+    await press(container, '사진첩');
+    const source = getBU().st.photo;
+    await act(async () => { getBU().set({ photoCrop: { x: 0.25, y: 0.25, w: 0.25, h: 0.5 } }); });
+    await press(container, '이 부분 스캔');
+    assert.equal(getBU().st.scanning, true);
+    const piece = getBU().st.capture;
+    await press(container, '취소');
+    assert.equal(getBU().st.scanning, false);
+    assert.equal(signals[0].aborted, true, '진행 중인 요청을 실제로 끊는다');
+    assert.equal(fsStub.files.has(piece), false, '보낸 조각 정리');
+    assert.equal(getBU().st.photo, source, '고른 사진과 영역은 유지');
+    assert.deepEqual(getBU().st.photoCrop, { x: 0.25, y: 0.25, w: 0.25, h: 0.5 });
+    await settle(700);
+    assert.equal(getBU().st.scanResultOn, false, '취소한 스캔은 결과창을 띄우지 않는다');
+
+    await press(container, '이 부분 스캔');
+    await act(async () => { first.open(); });
+    await waitResult(getBU);
+    assert.equal(getBU().st.scanResult.candidates.length, 1);
+    assert.equal(n, 2);
+  } finally { await unmount(); setLang(prevLang); }
+});
+
+test('[#20] recognizeImage: 토큰 갱신을 기다리는 동안 취소하면 재전송도 익명 폴백도 보내지 않는다', async () => {
+  await session.setSession(loginBody({ access_token: 'ACC-1', refresh_token: 'REF-1', user: { id: 'user-cancel', email: 'x@b.com', nickname: 'X' } }));
+  await setAiConsentScope('user-cancel');
+  await setAiConsent('granted');
+  const refresh = gate();
+  let scans = 0;
+  mockFetch(async (req) => {
+    if (req.path === '/scan_base64') { scans += 1; return reply(401, { error: { code: 'invalid_access_token' } }); }
+    if (req.path === '/v1/auth/refresh') {
+      await refresh.promise;
+      return reply(200, loginBody({ access_token: 'ACC-2', refresh_token: 'REF-2', user: { id: 'user-cancel', email: 'x@b.com', nickname: 'X' } }));
+    }
+    return reply(200, {});
+  });
+  const ctrl = new AbortController();
+  const pending = recognizeImage('B64', ctrl.signal);
+  await new Promise((r) => setTimeout(r, 20));
+  ctrl.abort();
+  assert.equal((await pending).error, 'CANCELLED');
+  refresh.open();
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(scans, 1);
+});
+
+test('[#20] 다른 화면에서 스캔이 끝나면 결과창 대신 알림, 스캔 화면으로 돌아오면 결과창', async () => {
+  const prevLang = getLang();
+  const { ScanReadyToast } = await import('../../src/components/ScanReadyToast.tsx');
+  mockFetch((req) => (req.path === '/scan_base64' ? reply(200, HIT) : reply(200, {})));
+  manipStub.__setHandler(makeFixedSizeHandler(3024, 4032));
+  const { container, getBU, unmount } = await mountScanFlow({ Toast: ScanReadyToast });
+  const leaveWhileScanning = async () => {
+    await press(container, '라벨 스캔');
+    assert.equal(getBU().st.scanning, true);
+    await act(async () => { getBU().set({ tab: 'atlas' }); });
+    await settle(700);
+    assert.equal(getBU().st.scanning, false);
+    assert.equal(getBU().st.scanResultOn, false, '보던 화면을 덮지 않는다');
+    assert.equal(getBU().st.scanReady, true);
+  };
+  try {
+    await leaveWhileScanning();
+    assert.ok(collectText(container).join(' ').includes('The Macallan 17'));
+    await press(container, '결과 보기');
+    assert.equal(getBU().st.tab, 'scan');
+    assert.equal(getBU().st.scanReady, false);
+    assert.equal(getBU().st.scanResultOn, true);
+    await act(async () => { getBU().closeScanResult(); });
+
+    await leaveWhileScanning();
+    await act(async () => { getBU().set({ tab: 'scan' }); });
+    await settle();
+    assert.equal(getBU().st.scanResultOn, true, '직접 돌아와도 결과창을 연다');
+    await act(async () => { getBU().closeScanResult(); });
+
+    await leaveWhileScanning();
+    await press(container, '알림 닫기');
+    await act(async () => { getBU().set({ tab: 'scan' }); });
+    await settle();
+    assert.equal(getBU().st.scanResultOn, false, '닫은 알림의 결과는 다시 띄우지 않는다');
+
+    await leaveWhileScanning();
+    await act(async () => { getBU().logout(); });
+    await settle();
+    assert.equal(getBU().st.scanReady, false, '계정이 바뀌면 이전 계정의 알림도 사라진다');
+    assert.equal(getBU().st.scanResult, null);
   } finally { await unmount(); setLang(prevLang); }
 });

@@ -44,7 +44,6 @@ export interface BUState {
   tab: Tab;
   page: null | 'detail' | 'insights' | 'report' | 'scans' | 'myreviews' | 'settings' | 'auth'; // auth=로그인·회원가입 전용 화면, report=U1 취향 리포트, scans=스캔 기록, myreviews=내 리뷰, settings=설정, insights=관리자 콘솔 (풀스크린 push)
   scanning: boolean;
-  step: number; // 0-3 스캔 진행
   sel: string | null; // 우주에서 선택된 바틀
   focus: string | null; // 카메라 포커스 대상
   detailId: string;
@@ -64,6 +63,7 @@ export interface BUState {
   registered: string[]; // 이번 세션 등록 바틀
   scanResultOn: boolean; // 스캔 결과 팝업 (후보 확인)
   scanResult: RecognitionResult | null; // 인식 결과
+  scanReady: boolean; // 다른 화면에 있는 동안 스캔이 끝남 — 결과창 대신 알림(ScanReadyToast)을 띄운다
   uniMode: UniMode | null; // null = 기본 space
   atlasView: AtlasView; // 도감 탭에서 보고 있는 화면 — 탭을 옮겼다 와도 유지
   searchOn: boolean;
@@ -97,7 +97,7 @@ export interface BUState {
 }
 
 const initial: BUState = {
-  tab: 'universe', page: null, scanning: false, step: 0, sel: null, focus: null,
+  tab: 'universe', page: null, scanning: false, scanReady: false, sel: null, focus: null,
   detailId: 'whisky_wp_0281', detailBottle: null, backTo: null,
   cats: { sake: true, wine: true, beer: true, whisky: true },
   photo: null, photoOwner: null, photoSize: null, photoCrop: null, scanIntent: null, camOn: false, camErr: null, capture: null,
@@ -128,6 +128,7 @@ interface StoreValue {
   pickCandidate: (c: Candidate) => void; // 후보 확정 → 시음 등록
   closeScanResult: () => void;
   discardScanPhoto: () => void; // 고른 사진·캡처와 임시 파일을 비운다(카메라로 돌아가기, 등록 완료)
+  cancelScan: () => void; // 진행 중인 스캔 취소
   scanManualSearch: (text: string) => void; // 결과 팝업 내 이름 재검색
   scanWebSearch: () => void; // 읽은 라벨로 웹 검색 재조회(폴백)
   registerTasting: (rec: TastedRecord) => void;
@@ -154,13 +155,12 @@ interface StoreValue {
 
 const Ctx = createContext<StoreValue | null>(null);
 
-export const SCAN_SPEED = 1; // 레퍼런스 scanSpeed 배속
+const SCAN_MIN_MS = 600; // 응답이 바로 와도 진행 표시가 번쩍이고 사라지지 않을 최소 시간
 
 export function BUProvider({ children }: { children: React.ReactNode }) {
   const [st, setSt] = useState<BUState>(initial);
   const stRef = useRef(st);
   stRef.current = st;
-  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   // 서버 보관함 쓰기 추적 — 진행 중인 것이 모두 끝나면 'bu-collection-saved'(데모처럼 여러 건을 한꺼번에 올릴 때
   // 계정 화면의 "Saved to your account" 수가 올리는 도중 값에 머무르지 않게)
   const pendingWrites = useRef(0);
@@ -194,13 +194,18 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   const accountGenRef = useRef(0);
   // 결과 팝업 내 수동·웹 검색 공통 요청 번호 — 늦게 끝난 이전 검색이 최신 결과를 덮지 않게 막는다.
   const lookupSeqRef = useRef(0);
+  // 진행 중인 스캔 — 취소·계정 전환 때 끊는다. 끊긴 스캔의 늦은 응답은 이 값이 달라진 것으로 걸러 낸다.
+  const scanCtrlRef = useRef<AbortController | null>(null);
+  const abortScan = useCallback(() => {
+    scanCtrlRef.current?.abort();
+    scanCtrlRef.current = null;
+  }, []);
   const prevAcctRef = useRef<string>(accountId(initial.profile));
 
   // 진행 중 스캔 잠금 해제 및 이전 계정 사진·캡처·결과 초기화 — 원래 계정 기준으로 임시 파일도 정리한다.
   const resetScanInFlight = useCallback((ownerAcct?: string) => {
     lookupSeqRef.current += 1;
-    timers.current.forEach(clearTimeout);
-    timers.current = [];
+    abortScan();
     const cur = stRef.current;
     const acctForCleanup = cur.photoOwner?.accountId ?? ownerAcct ?? prevAcctRef.current;
     const staleUris = [...new Set([cur.photo, cur.capture].filter((u): u is string => typeof u === 'string' && u.length > 0))];
@@ -210,14 +215,13 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
         void auth.cleanupTempFileUri(acctForCleanup, uri);
       }
     }
-  }, [set]);
+  }, [abortScan, set]);
 
   // 탈퇴 완료 시 메모리·화면·스캔 상태를 초기 상태로 되돌린다.
   const resetSignedOutAfterDelete = useCallback(() => {
     accountGenRef.current += 1;
     lookupSeqRef.current += 1;
-    timers.current.forEach(clearTimeout);
-    timers.current = [];
+    abortScan();
     clearFavorites();
     clearAtlasListCache();
     BU.resetTasted([]);
@@ -234,7 +238,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       country: null,
       registered: [],
       scanning: false,
-      step: 0,
+      scanReady: false,
       ...NO_PHOTO,
       capture: null,
       scanResult: null,
@@ -255,7 +259,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       socialNicknamePrompt: null,
       dataVersion: s.dataVersion + 1,
     }));
-  }, [set]);
+  }, [abortScan, set]);
 
   // 프로필 로드 — ① 미완료 탈퇴 복구 ② 저장된 소셜 세션 복구(+토큰 검증) ③ 없으면 로컬 프로필 ④ 그것도 없으면 고스트 데모.
   useEffect(() => {
@@ -362,7 +366,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     return () => { alive = false; };
   }, [acct, resetScanInFlight, set, trackWrite]);
 
-  useEffect(() => () => { timers.current.forEach(clearTimeout); }, []);
+  useEffect(() => abortScan, [abortScan]);
 
   // 도감 국가 요약 — 서버 기준(앱 시작·계정 전환 때 다시 받음). 받으면 지구본 색·과제·통계를 다시 그린다.
   useEffect(() => bus.on('bu-atlas-updated', () => set((s) => ({ dataVersion: s.dataVersion + 1 }))), [set]);
@@ -433,45 +437,50 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     });
   }, [set]);
 
-  // 촬영 → 인식(VLM) → 후보 확인 팝업. 3단계 진행 애니메이션과 인식을 병렬로 돌려 최소 시간 뒤 결과.
-  // 탈퇴·계정 전환 뒤에 늦게 도착한 응답은 계정 세대(accountGenRef + auth epoch)로 판별해 폐기한다.
+  // 촬영 → 인식(VLM) → 후보 확인 팝업. 스캔 화면을 보고 있으면 결과창을, 다른 화면이면 알림을 띄운다.
+  // 취소·탈퇴·계정 전환 뒤에 늦게 도착한 응답은 scanCtrlRef 와 계정 세대(accountGenRef + auth epoch)로 판별해 폐기한다.
   const startScan = useCallback((imageBase64: string | null, captureUri: string | null) => {
     if (stRef.current.scanning) return;
     lookupSeqRef.current += 1;
+    const ctrl = new AbortController();
+    scanCtrlRef.current = ctrl;
     const startGen = accountGenRef.current;
     const startAcct = accountId(stRef.current.profile);
     const startAuthEpoch = auth.getSessionEpoch();
     track('scan_start', { hasImage: !!imageBase64 });
-    const u = 950 / SCAN_SPEED;
-    set({ scanning: true, step: 0, capture: captureUri, scanResult: null, scanResultOn: false });
-    timers.current = [
-      setTimeout(() => {
-        if (accountGenRef.current === startGen && auth.getSessionEpoch() === startAuthEpoch) set({ step: 1 });
-      }, u * 0.9),
-      setTimeout(() => {
-        if (accountGenRef.current === startGen && auth.getSessionEpoch() === startAuthEpoch) set({ step: 2 });
-      }, u * 1.9),
-    ];
-    const minDelay = new Promise<void>((r) => setTimeout(r, u * 2.6));
-    Promise.all([recognizeImage(imageBase64), minDelay]).then(
-      ([result]) => {
-        timers.current.forEach(clearTimeout);
-        if (accountGenRef.current !== startGen || auth.getSessionEpoch() !== startAuthEpoch || accountId(stRef.current.profile) !== startAcct) {
-          return;
-        }
-        const outcome = result.candidates.length ? 'recognized' : result.error === 'NO_IMAGE' ? 'no_image' : result.error ? 'error' : 'no_match';
-        track('scan_result', { outcome, path: result.source, candidates: result.candidates.length, confidence: result.extract?.confidence ?? null });
-        set({ scanning: false, step: 0, scanResult: result, scanResultOn: true });
-      },
-      () => {
-        timers.current.forEach(clearTimeout);
-        if (accountGenRef.current !== startGen || auth.getSessionEpoch() !== startAuthEpoch || accountId(stRef.current.profile) !== startAcct) {
-          return;
-        }
-        set({ scanning: false, step: 0, scanResult: { candidates: [], source: 'vlm', error: 'NET_FAIL' }, scanResultOn: true });
-      },
+    set({ scanning: true, scanReady: false, capture: captureUri, scanResult: null, scanResultOn: false });
+    const finish = (result: RecognitionResult) => {
+      if (scanCtrlRef.current !== ctrl) return;
+      if (accountGenRef.current !== startGen || auth.getSessionEpoch() !== startAuthEpoch || accountId(stRef.current.profile) !== startAcct) return;
+      scanCtrlRef.current = null;
+      const outcome = result.candidates.length ? 'recognized' : result.error === 'NO_IMAGE' ? 'no_image' : result.error ? 'error' : 'no_match';
+      track('scan_result', { outcome, path: result.source, candidates: result.candidates.length, confidence: result.extract?.confidence ?? null });
+      set((s) => {
+        const watching = s.tab === 'scan' && !s.page;
+        return { scanning: false, scanResult: result, scanResultOn: watching, scanReady: !watching };
+      });
+    };
+    const minDelay = new Promise<void>((r) => setTimeout(r, SCAN_MIN_MS));
+    Promise.all([recognizeImage(imageBase64, ctrl.signal), minDelay]).then(
+      ([result]) => finish(result),
+      () => finish({ candidates: [], source: 'vlm', error: 'NET_FAIL' }),
     );
   }, [set]);
+
+  // 스캔 취소 — 요청을 끊고 보낸 사진 조각을 지운다. 사진첩에서 고른 사진과 영역은 남겨 바로 다시 맞출 수 있다.
+  const cancelScan = useCallback(() => {
+    const cur = stRef.current;
+    if (!cur.scanning) return;
+    abortScan();
+    track('scan_result', { outcome: 'cancelled' });
+    set({ scanning: false, capture: null });
+    if (cur.capture) void auth.cleanupTempFileUri(accountId(cur.profile), cur.capture);
+  }, [abortScan, set]);
+
+  // 알림을 누르거나 직접 스캔 화면으로 돌아오면 기다리던 결과창을 연다.
+  useEffect(() => {
+    if (st.scanReady && st.tab === 'scan' && !st.page) set({ scanReady: false, scanResultOn: true });
+  }, [st.scanReady, st.tab, st.page, set]);
 
   // Interactive registration only. Batch imports and server sync never trigger a reveal.
   const registerTasting = useCallback((rec: TastedRecord) => {
@@ -925,12 +934,12 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
 
   const value = useMemo<StoreValue>(
     () => ({
-      st, set, startScan, pickCandidate, closeScanResult, discardScanPhoto, scanManualSearch, scanWebSearch, registerManual, registerTasting,
+      st, set, startScan, cancelScan, pickCandidate, closeScanResult, discardScanPhoto, scanManualSearch, scanWebSearch, registerManual, registerTasting,
       goBottle, markTasted, unmarkTasted, openProduct, login, emailLogin, emailSignup, resendVerification, verifyEmailToken, dismissEmailVerify,
       socialLogin, submitSocialNickname, cancelSocialNickname, logout, deleteAccount, discardLocalAccountData, mode, dark,
     }),
     [
-      st, set, startScan, pickCandidate, closeScanResult, discardScanPhoto, scanManualSearch, scanWebSearch, registerManual, registerTasting,
+      st, set, startScan, cancelScan, pickCandidate, closeScanResult, discardScanPhoto, scanManualSearch, scanWebSearch, registerManual, registerTasting,
       goBottle, markTasted, unmarkTasted, openProduct, login, emailLogin, emailSignup, resendVerification, verifyEmailToken, dismissEmailVerify,
       socialLogin, submitSocialNickname, cancelSocialNickname, logout, deleteAccount, discardLocalAccountData, mode, dark,
     ],

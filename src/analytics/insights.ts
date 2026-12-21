@@ -29,11 +29,13 @@ function dayLabel(ms: number): string { const d = new Date(ms); return `${d.getM
 
 export function computeInsights(events: AnalyticsEvent[]): Insights {
   const scanStart = events.filter((e) => e.t === 'scan_start');
-  const results = events.filter((e) => e.t === 'scan_result');
+  const results = events.filter((e) => e.t === 'scan_result' && e.outcome !== 'cancelled');
+  const cancelled = events.filter((e) => e.t === 'scan_result' && e.outcome === 'cancelled').length;
   const recognized = results.filter((e) => e.outcome === 'recognized');
   const registers = events.filter((e) => e.t === 'register');
 
-  const scans = scanStart.length || results.length;
+  // 사용자가 취소한 스캔은 인식 실패가 아니므로 인식률·퍼널에서 뺀다
+  const scans = Math.max(0, scanStart.length - cancelled) || results.length;
   const recRate = scans ? recognized.length / scans : 0;
 
   // A4 퍼널 — 스캔 → 인식 → 등록 (각 단계 직전 대비 전환율)

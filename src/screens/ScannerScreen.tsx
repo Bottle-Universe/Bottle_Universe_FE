@@ -21,12 +21,7 @@ import { AiConsentModal } from '../components/AiConsentModal';
 import { getAiConsent, setAiConsent, useAiConsent } from '../legal/aiConsent';
 import { tr } from '../i18n';
 
-// 스캔 진행 3단계 — 실제 파이프라인(촬영 → AI 판독 → 데이터셋 대조)
-const DEFS = (): Array<[string, string]> => [
-  [tr('Capture label', '라벨 촬영'), tr('Framing the shot', '구도 맞추는 중')],
-  [tr('AI reading', 'AI 판독'), tr('Vision model · brand & product name', '비전 모델 · 브랜드와 제품명')],
-  [tr('Dataset match', '데이터셋 대조'), tr('Searching candidates by origin', '원산지 기준으로 후보 찾는 중')],
-];
+const SLOW_SCAN_MS = 8000; // 보통 2~4초 걸린다(운영 서버 실측) — 이보다 길면 지연 안내로 바꾼다
 
 // bu-rise 등장 — translateY 16→0 + opacity 0→1
 function Rise({ children, duration = 300, style }: { children: React.ReactNode; duration?: number; style?: ViewStyle }) {
@@ -155,9 +150,40 @@ const LENS_META: Array<{ type: string; label: () => string }> = [
   { type: 'AVCaptureDeviceTypeBuiltInTelephotoCamera', label: () => tr('Tele', '망원') },
 ];
 
+// 스캔 진행 — 판독과 바틀 찾기는 서버가 한 번에 처리해 중간 단계를 알 수 없으므로, 실제로 아는 상태만 보여 준다.
+function ScanProgress({ onCancel }: { onCancel: () => void }) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setSlow(true), SLOW_SCAN_MS);
+    return () => clearTimeout(t);
+  }, []);
+  return (
+    <View style={[{ backgroundColor: paper(97), borderRadius: radius, paddingVertical: 10, paddingLeft: 14, paddingRight: 6, flexDirection: 'row', alignItems: 'center', gap: 6 }, shadow.md]}>
+      <View style={{ flex: 1, gap: 8 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <View style={{ width: 16, alignItems: 'center' }}><CheckIcon size={14} color={C.accent} /></View>
+          <T sb style={{ fontSize: 12.5 }}>{tr('Photo ready', '사진 준비 완료')}</T>
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <View style={{ width: 16, alignItems: 'center' }}><BlinkDot /></View>
+          <View style={{ flex: 1 }}>
+            <T sb style={{ fontSize: 12.5 }}>{tr('Reading label & finding bottle', '라벨 판독 · 바틀 찾는 중')}</T>
+            <T accessibilityLiveRegion="polite" style={{ fontSize: 12, color: C.muted }}>
+              {slow
+                ? tr('Taking a while. You can use other tabs.', '오래 걸리고 있어요. 다른 탭을 봐도 돼요.')
+                : tr('Usually takes a few seconds', '보통 몇 초면 끝나요')}
+            </T>
+          </View>
+        </View>
+      </View>
+      <Btn kind="ghost" label={tr('Cancel', '취소')} onPress={onCancel} textStyle={{ color: C.accent700 }} />
+    </View>
+  );
+}
+
 export default function ScannerScreen() {
   const insets = useAtlasInsets();
-  const { st, set, startScan, discardScanPhoto } = useBU();
+  const { st, set, startScan, cancelScan, discardScanPhoto } = useBU();
   const camRef = useRef<CameraView>(null);
   const [, requestPermission] = useCameraPermissions();
   const camBusy = useRef(false); // startCam 중복 실행 가드
@@ -610,29 +636,7 @@ export default function ScannerScreen() {
         {st.scanning && <ScanLine />}
         {st.scanning && (
           <Rise duration={300} style={{ position: 'absolute', left: 12, right: 12, bottom: 12 }}>
-            <View style={[{ backgroundColor: paper(97), borderRadius: radius, paddingVertical: 10, paddingHorizontal: 14 }, shadow.md]}>
-              {DEFS().map((d, i) => {
-                const done = st.step > i;
-                const run = st.scanning && st.step === i;
-                return (
-                  <View key={d[0]} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 5 }}>
-                    <View style={{ width: 16, alignItems: 'center' }}>
-                      {done ? (
-                        <CheckIcon size={14} color={C.accent} />
-                      ) : run ? (
-                        <BlinkDot />
-                      ) : (
-                        <View style={{ width: 9, height: 9, borderRadius: 4.5, borderWidth: 1.5, borderColor: C.neutral400 }} />
-                      )}
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <T sb style={{ fontSize: 12.5 }}>{d[0]}</T>
-                      <T style={{ fontSize: 12, color: C.muted }}>{d[1]}</T>
-                    </View>
-                  </View>
-                );
-              })}
-            </View>
+            <ScanProgress onCancel={cancelScan} />
           </Rise>
         )}
 
