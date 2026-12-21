@@ -179,3 +179,19 @@ test('서버 향미를 받지 못하면 앱의 육각 그래프를 바로 보여
   for (const hidden of ['Secret Bottle', '스파이스', '내 리뷰', '비슷한 바틀']) assert.ok(!t.includes(hidden), hidden);
   assert.deepEqual(paths.filter((p) => p.includes(id)), []);
 });
+
+test('주종·시음은 한 번만: 서버 주종 원문이 부제에 겹치지 않고, 시음일은 한 줄, 원산지·지역은 한 줄', async () => {
+  serve();
+  // sub = 서버 주종 원문("맥주") — 예전에는 부제 첫 칸에 들어가 윗줄 주종과 겹쳤다
+  const ctx = await mount({});
+  BU.resetTasted([{ id: ID, iso: '826', cat: 'beer', cl: 'belgian', abv: 9.5, n: 'Westmalle Tripel', sub: '맥주', at: new Date(2026, 11, 20, 12).getTime(), radar: RADAR }]);
+  await act(async () => { ctx.set({ detailId: ID }); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+  const t = text();
+  assert.ok(t.includes('벨지안 에일'), '부제는 스타일만');
+  assert.ok(!t.includes('맥주 · 벨지안'), '부제에 주종이 다시 나오지 않음');
+  assert.ok(!t.includes('시음함') && !t.includes('시음일'), '시음 표시는 날짜 줄 하나');
+  assert.ok(/✦ 2026\D+12\D+20\D*시음/.test(t), t.slice(0, 200));
+  assert.ok(t.includes('United Kingdom · Antwerp'), '원산지·지역 한 줄');
+  assert.ok(!t.includes('지역'), '지역 줄은 따로 없음');
+});

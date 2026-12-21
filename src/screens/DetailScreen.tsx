@@ -1,15 +1,15 @@
 import { Cosmos } from '../components/Cosmos';
 // 바틀 상세 — 풀스크린 push (z 최상) · dc.html data-screen-label="바틀 상세" 439–521행 사양
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, ScrollView, View } from 'react-native';
+import { Animated, Easing, Pressable, ScrollView, View } from 'react-native';
 import type { ScrollViewInstance } from 'react-native';
 import { BU } from '../data/bottles';
 import { countryName, regionName } from '../data/dogam';
 import { getLang, locale, tr } from '../i18n';
 import { useBU, isDrunk } from '../state/store';
 import { openAuthPatch } from '../state/authNav';
-import { C, ink } from '../theme/tokens';
-import { T, Tag, Btn, CloseBar, FormNotice, SectionHeader } from '../components/ui';
+import { C, ink, radius } from '../theme/tokens';
+import { T, Tag, Btn, CloseBar, FormNotice } from '../components/ui';
 import BottleDisplay from '../components/BottleDisplay';
 import ReviewSheet from './ReviewSheet';
 import ProductReviews from './ProductReviews';
@@ -128,7 +128,22 @@ export default function DetailScreen() {
       }}
     >
       <Cosmos />
-      <CloseBar onPress={close} />
+      {/* 관심 저장 — 리뷰보다 덜 중요해서 위 막대 오른쪽의 별 하나로 둔다(서버 상품 + 로그인일 때만) */}
+      <CloseBar
+        onPress={close}
+        right={col.available && col.state ? (
+          <Pressable
+            onPress={col.busy ? undefined : col.toggleFavorite}
+            hitSlop={8}
+            style={({ pressed }) => ({ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', opacity: col.busy ? 0.45 : pressed ? 0.6 : 1 })}
+            accessibilityRole="button"
+            accessibilityLabel={col.state.isFavorite ? tr('Saved — tap to remove', '저장됨 — 누르면 해제') : tr('Save', '저장')}
+            accessibilityState={{ selected: col.state.isFavorite, disabled: col.busy }}
+          >
+            <T style={{ fontSize: 24, lineHeight: 28, color: col.state.isFavorite ? C.gold : C.text }}>{col.state.isFavorite ? '★' : '☆'}</T>
+          </Pressable>
+        ) : null}
+      />
       <ScrollView
         ref={scrollRef}
         style={{ flex: 1 }}
@@ -136,32 +151,20 @@ export default function DetailScreen() {
         showsVerticalScrollIndicator={false}
       >
 
-        <BottleDisplay bottle={d} masked={masked} tasted={drunk} uri={prod.data?.id === d.id ? prod.data.imageUrl : null} />
+        <BottleDisplay bottle={d} masked={masked} uri={prod.data?.id === d.id ? prod.data.imageUrl : null} />
+        {/* 시음 — '시음함'과 시음일을 따로 쓰지 않고 한 줄로 */}
+        {!masked && drunk && (
+          <T style={{ fontSize: 14, color: C.muted, textAlign: 'center', marginTop: 6 }}>
+            {tastedAt
+              ? (() => { const day = new Date(tastedAt).toLocaleDateString(locale(), { year: 'numeric', month: 'short', day: 'numeric' }); return tr(`✦ Tasted ${day}`, `✦ ${day} 시음`); })()
+              : tr('✦ Tasted', '✦ 시음함')}
+          </T>
+        )}
         {!masked && !drunk && (
           <Btn block style={{ marginTop: 16 }} label={tr('Add to my universe', '내 우주에 기록하기')}
             onPress={() => registerTasting({ id: d.id, n: d.ko, iso: d.country, cl: d.cl, cat: d.cat, abv: d.abv, fpos: d.fpos })} />
         )}
 
-        {/* 내 보관함 — 관심(서버 상품 + 로그인) · 마신 날짜 */}
-        {(col.available || !!tastedAt) && (
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12, marginTop: 12 }}>
-            {col.available && col.state && (
-              <Btn
-                kind="secondary"
-                label={col.state.isFavorite ? tr('★ Saved', '★ 저장됨') : tr('☆ Save', '☆ 저장')}
-                onPress={col.toggleFavorite}
-                disabled={col.busy}
-                style={{ paddingVertical: 5, paddingHorizontal: 12 }}
-                textStyle={{ fontSize: 12, color: col.state.isFavorite ? C.accent700 : C.text }}
-              />
-            )}
-            {!!tastedAt && (
-              <T style={{ fontSize: 13, color: C.muted }}>
-                {tr('Tasted ', '시음일 ') + new Date(tastedAt).toLocaleDateString(locale(), { year: 'numeric', month: 'short', day: 'numeric' })}
-              </T>
-            )}
-          </View>
-        )}
         {!!col.error && (
           <View style={{ marginTop: 6 }}><FormNotice tone="error">{collectionErrorMessage(col.error)}</FormNotice></View>
         )}
@@ -213,8 +216,9 @@ export default function DetailScreen() {
           {masked ? (
             <Btn kind="primary" label={tr('Register with scanner', '스캐너로 등록하기')} block onPress={() => set({ page: null, tab: 'scan' })} />
           ) : (
+            // 리뷰 쓰기가 주 버튼이라 여기는 보조 버튼으로 낮춘다
             <Btn
-              kind="primary"
+              kind="secondary"
               label={tr('View on the globe', '지구본에서 보기')}
               block
               // 지구본은 원산지 국가 도감시트가 하단에 뜨므로 선택 카드(sel)를 비워 겹침 방지.
@@ -307,7 +311,7 @@ function MyReviewSection({
   let content: React.ReactNode;
   if (localOnly) {
     content = (
-      <T style={{ fontSize: 12, lineHeight: 18, color: ink(60), marginTop: 6 }}>
+      <T style={{ fontSize: 13, lineHeight: 19, color: ink(65), marginTop: 6 }}>
         {tr(
           'Saved on this device only. Account sync and reviews aren’t available for this bottle.',
           '이 바틀은 이 기기에만 저장돼요. 계정 동기화와 리뷰는 지원하지 않아요.',
@@ -317,10 +321,10 @@ function MyReviewSection({
   } else if (!signedIn) {
     content = (
       <>
-        <T style={{ fontSize: 12, lineHeight: 18, color: ink(60), marginTop: 6 }}>
-          {tr('Sign in to rate this bottle\'s flavor and help refine its profile.', '로그인하고 이 바틀의 향미를 평가해 프로필을 다듬는 데 힘을 보태 주세요.')}
+        <T style={{ fontSize: 13, lineHeight: 19, color: ink(65), marginTop: 6 }}>
+          {tr('Sign in to rate how strong this bottle\'s flavors were.', '로그인하면 이 바틀의 향미를 평가할 수 있어요.')}
         </T>
-        <Btn kind="secondary" label={tr('Sign in to review', '로그인하고 리뷰 쓰기')} onPress={onSignIn} style={{ alignSelf: 'flex-start', marginTop: 10 }} textStyle={{ fontSize: 12.5 }} />
+        <Btn kind="secondary" block label={tr('Sign in to review', '로그인하고 리뷰 쓰기')} onPress={onSignIn} style={{ marginTop: 14 }} />
       </>
     );
   } else if (loading && !review) {
@@ -342,10 +346,11 @@ function MyReviewSection({
   } else if (!review) {
     content = (
       <>
-        <T style={{ fontSize: 12, lineHeight: 18, color: ink(60), marginTop: 6 }}>
-          {tr('Tasted it? Share how strong each flavor note was — quick sliders or a written note.', '마셔 보셨나요? 향미가 얼마나 강했는지 남겨 주세요 — 간단한 슬라이더나 글로.')}
+        <T style={{ fontSize: 13, lineHeight: 19, color: ink(65), marginTop: 6 }}>
+          {tr('Leave how strong each flavor was.', '향미가 얼마나 강했는지 남겨 보세요.')}
         </T>
-        <Btn kind="secondary" label={tr('+ Add a review', '+ 리뷰 쓰기')} onPress={onOpen} style={{ alignSelf: 'flex-start', marginTop: 10 }} textStyle={{ fontSize: 12.5 }} />
+        {/* 상세에서 가장 중요한 동작 — 가로로 꽉 찬 주 버튼 */}
+        <Btn kind="primary" block label={tr('Write a review', '리뷰 쓰기')} onPress={onOpen} style={{ marginTop: 14 }} />
       </>
     );
   } else {
@@ -387,8 +392,9 @@ function MyReviewSection({
   }
 
   return (
-    <View>
-      <SectionHeader title={tr('My review', '내 리뷰')} style={{ marginBottom: 2 }} />
+    // 내 리뷰는 카드로 묶어 상태(리뷰 없음·있음·로그인 전·기기 전용)와 상관없이 같은 자리에 보이게 한다
+    <View style={{ marginTop: 24, backgroundColor: C.card, borderRadius: radius, paddingVertical: 18, paddingHorizontal: 18 }}>
+      <T sb style={{ fontSize: 17, letterSpacing: -0.3 }}>{tr('My review', '내 리뷰')}</T>
       {content}
       <AiConsentModal
         visible={consentOpen}

@@ -30,16 +30,18 @@ export function ProductInfo({ remote, country = '', region = '', about = '', sou
 }) {
   const p = remote.data;
   const serverCtry = !p ? '' : getLang() === 'ko' ? (p.origin.iso ? countryName(p.origin.iso) : '') || p.origin.country || p.origin.nameEn : p.origin.nameEn;
+  const ctry = country || serverCtry;
+  // 원산지와 지역은 한 줄로 — "일본 · 후쿠이현"
+  const origin = [ctry, region || shown(p?.origin.region)].filter(Boolean).join(' · ');
   const facts: [string, string][] = [
-    [tr('Origin', '원산지'), country || serverCtry],
-    [tr('Region', '지역'), region || shown(p?.origin.region)],
+    [tr('Origin', '원산지'), origin],
     [tr('Style', '스타일'), shown(p?.style)],
     [tr('Vintage', '빈티지'), p?.vintage ? String(p.vintage) : ''],
     [tr('ABV', '도수'), p?.abv != null && p.abvEstimated ? tr(`~${p.abv}% (estimated)`, `약 ${p.abv}% (추정)`) : ''],
   ];
   const rows = facts.filter(([, v]) => v);
   // 앱이 이미 아는 나라 하나뿐이면 위쪽 바틀 정보와 같은 내용이라 표를 만들지 않는다
-  const hasTable = rows.length > 1 || (rows.length === 1 && !country);
+  const hasTable = rows.length > 1 || (rows.length === 1 && rows[0][1] !== country);
   const text = about || (PRODUCT_DESCRIPTION_ENABLED ? shown(p?.description) : '');
   const from = about ? source : p?.source;
   return (

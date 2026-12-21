@@ -3,8 +3,7 @@ import { Image, Platform, View } from 'react-native';
 import Svg, { Circle, Defs, Ellipse, G, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { BU, type Bottle } from '../data/bottles';
 import { countryName } from '../data/dogam';
-import { tr } from '../i18n';
-import { C, CAT_INK, type as typography } from '../theme/tokens';
+import { C, CAT_INK, paper, type as typography } from '../theme/tokens';
 import { T } from './ui';
 
 const shape = {
@@ -20,7 +19,8 @@ function Exhibit({ bottle, uri, masked }: { bottle: Bottle; uri?: string | null;
   const [failed, setFailed] = useState(false);
   const tint = masked ? C.muted : CAT_INK[bottle.cat];
   const photo = !masked && uri && !failed;
-  const frame = { width: 130, height: 180 };
+  // 상품 사진은 대부분 정사각이라 세로로 긴 틀에 넣으면 병이 작아진다 — 정사각 틀로 키운다
+  const frame = { width: 192, height: 192 };
   return (
     <View style={{ height: 228, justifyContent: 'center', alignItems: 'center', backgroundColor: C.night, borderRadius: 22, overflow: 'hidden' }}>
       <Svg style={{ position: 'absolute' }} width="100%" height="100%" viewBox="0 0 360 228">
@@ -35,8 +35,7 @@ function Exhibit({ bottle, uri, masked }: { bottle: Bottle; uri?: string | null;
           </LinearGradient>
         </Defs>
         <Circle cx={180} cy={116} r={154} fill="url(#aura)" />
-        {[0,1].map(i => <Ellipse key={i} cx={180} cy={124} rx={149} ry={48 + i*10} rotation={i ? 22 : -22} origin="180,124" stroke={tint} strokeOpacity={0.24} fill="none" />)}
-        {Array.from({ length: 38 }, (_,i) => <Circle key={i} cx={12+(i*97)%336} cy={11+(i*i*19)%204} r={i%5 ? 0.8 : 1.7} fill={tint} opacity={0.38 + i%3*0.2} />)}
+        {/* 궤도 타원·점 장식은 화면 뒤 별 배경과 겹쳐 복잡해서 옅은 빛만 남긴다 */}
         <Ellipse cx={180} cy={204} rx={88} ry={12} fill="url(#aura)" />
         {(!photo || !loaded) && <G x={180}>
           <Path d={shape[bottle.cat]} fill="url(#glass)" stroke={tint} strokeOpacity={0.8} />
@@ -47,25 +46,29 @@ function Exhibit({ bottle, uri, masked }: { bottle: Bottle; uri?: string | null;
           <Path d="M0 128 Q2 139 13 141 Q2 143 0 154 Q-2 143 -13 141 Q-2 139 0 128 M-13 164H13V165H-13Z" fill={tint} />
         </G>}
       </Svg>
-      {photo && <View style={{ opacity: loaded ? 1 : 0, width: 146, height: 204, borderRadius: 24, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+      {photo && <View style={{ opacity: loaded ? 1 : 0, width: 208, height: 208, borderRadius: 22, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
         {Platform.OS === 'web'
         ? React.createElement('img', { src: uri, alt: bottle.ko, referrerPolicy: 'no-referrer', onLoad: () => setLoaded(true), onError: () => setFailed(true), style: { ...frame, position: 'relative', objectFit: 'contain' } })
         : <Image source={{ uri }} resizeMode="contain" accessibilityLabel={bottle.ko} onLoad={() => setLoaded(true)} onError={() => setFailed(true)} style={frame} />}
+        {/* 어두운 화면에서 흰 바탕이 눈부시지 않게 옅게 덮는다 */}
+        <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: paper(6) }} />
       </View>}
     </View>
   );
 }
 
-export default function BottleDisplay({ bottle: b, uri, masked, tasted }: { bottle: Bottle; uri?: string | null; masked: boolean; tasted: boolean }) {
+export default function BottleDisplay({ bottle: b, uri, masked }: { bottle: Bottle; uri?: string | null; masked: boolean }) {
+  const catName = BU.cats[b.cat].ko;
+  // 부제 — 주종은 윗줄에 있으니 빼고 스타일만. 서버 주종 원문(en 자리에 들어옴, 예: "사케")이 주종과 같으면 겹치므로 뺀다.
+  // 시음 표시는 상세 화면의 시음일 줄이 맡는다.
+  const sub = [b.en !== b.ko && b.en !== catName && b.en, b.subKo.replace(catName + ' · ', '')].filter((v) => v && v !== catName);
   const meta = [BU.cats[b.cat].ko, b.country && countryName(b.country), b.abv > 0 && b.abv + '% vol'].filter(Boolean);
   return (
     <View style={{ gap: 8, marginTop: 8 }}>
       <Exhibit key={uri || b.id} bottle={b} uri={uri} masked={masked} />
       <T sb style={{ ...typography.sub, color: CAT_INK[b.cat], textAlign: 'center', marginTop: 10 }}>{meta.join('  ·  ')}</T>
       <T sb accessibilityRole="header" style={{ ...typography.title, textAlign: 'center' }}>{masked ? '???' : b.ko}</T>
-      {!masked && <T style={{ ...typography.sub, color: C.muted, textAlign: 'center' }}>
-        {[b.en !== b.ko && b.en, b.subKo.replace(BU.cats[b.cat].ko + ' · ', ''), tasted && tr('✦ Tasted', '✦ 시음함')].filter(Boolean).join(' · ')}
-      </T>}
+      {!masked && sub.length > 0 && <T style={{ ...typography.sub, color: C.muted, textAlign: 'center' }}>{sub.join(' · ')}</T>}
     </View>
   );
 }
