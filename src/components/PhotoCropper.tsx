@@ -1,13 +1,15 @@
 // PhotoCropper — 사진첩에서 고른 사진 위에 자르기 상자를 띄운다. 모서리·변을 끌어 크기를, 안쪽을 끌어 위치를 바꾼다.
 // 앨범 기본 자르기(allowsEditing)는 iOS 에서 정사각형만 되어 세로로 긴 병·라벨에 맞지 않아 직접 그린다.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Image, PanResponder, StyleSheet, View, ViewStyle } from 'react-native';
+import { Image, PanResponder, Platform, StyleSheet, View, ViewStyle } from 'react-native';
 import { C, paper } from '../theme/tokens';
-import { CropBox, CropGrip, dragCrop, fitContain, hitCrop, minCropSize, Size } from '../scan/crop';
+import { CropBox, CropGrip, dragCrop, fitContain, FULL_CROP, hitCrop, isFullCrop, minCropSize, Size } from '../scan/crop';
 import { tr } from '../i18n';
 
 const PAD = 16; // 상자가 사진 끝에 붙어 있어도 모서리를 잡을 수 있게 두는 여백
 const CORNER = 24;
+// 모바일 웹에서 세로로 끌 때 브라우저가 스크롤·당겨서 새로고침으로 터치를 가져가지 않게 한다
+const WEB_DRAG = Platform.OS === 'web' ? ({ touchAction: 'none', userSelect: 'none' } as unknown as ViewStyle) : null;
 
 export function PhotoCropper({ uri, size, crop, onChange, disabled }: {
   uri: string;
@@ -30,7 +32,11 @@ export function PhotoCropper({ uri, size, crop, onChange, disabled }: {
     const finish = () => {
       const d = drag.current;
       drag.current = null;
-      if (d && d.last !== d.start) live.current.onChange(d.last);
+      if (!d || d.last === d.start) return;
+      // 손끝 오차만큼만 움직였으면 사진 전체로 되돌린다 — 화면의 상자와 실제로 보내는 영역을 맞춘다
+      const next = isFullCrop(d.last) ? FULL_CROP : d.last;
+      setBox(next);
+      live.current.onChange(next);
     };
     return PanResponder.create({
       onStartShouldSetPanResponder: () => !live.current.disabled,
@@ -64,7 +70,12 @@ export function PhotoCropper({ uri, size, crop, onChange, disabled }: {
   return (
     <View
       {...pan.panHandlers}
-      style={StyleSheet.absoluteFill}
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel={tr('Photo to scan', '스캔할 사진')}
+      accessibilityValue={{ text: isFullCrop(box) ? tr('Whole photo selected', '사진 전체 선택됨') : tr('Part of the photo selected', '사진 일부 선택됨') }}
+      accessibilityHint={tr('Drag the corners to choose the area to scan. You can also scan the whole photo with the button below.', '모서리를 끌어 스캔할 부분을 정해요. 아래 버튼으로 사진 전체를 스캔할 수도 있어요.')}
+      style={[StyleSheet.absoluteFill, WEB_DRAG]}
       onLayout={(e) => {
         const { width, height } = e.nativeEvent.layout;
         setArea((cur) => (cur.width === width && cur.height === height ? cur : { width, height }));
@@ -75,7 +86,6 @@ export function PhotoCropper({ uri, size, crop, onChange, disabled }: {
         <View pointerEvents="none" style={StyleSheet.absoluteFill}>
           <Image
             source={{ uri }} resizeMode="stretch" resizeMethod="resize"
-            accessibilityLabel={tr('Photo to scan', '스캔할 사진')}
             style={{ position: 'absolute', left: frame.x, top: frame.y, width: frame.width, height: frame.height }}
           />
           <View style={[dim, { left: frame.x, top: frame.y, width: frame.width, height: t - frame.y }]} />

@@ -1617,3 +1617,77 @@ test('[#19] 사진 불러오는 중 표시·버튼 잠금·취소: 취소하면 
     assert.equal(collectText(container).join(' ').includes('사진 불러오는 중'), false, '앨범을 그냥 닫으면 표시도 사라진다');
   } finally { await unmount(); setLang(prevLang); }
 });
+
+test('[#19] 자르기 상자를 실제로 끌면 손을 뗄 때 한 번 저장되고, 큰 영역은 자른 뒤 1568px 로 줄여 보낸다', async () => {
+  const prevLang = getLang();
+  const sent = [];
+  mockFetch((req) => { if (req.path === '/scan_base64') { sent.push(req.body.image_base64); return reply(200, HIT); } return reply(200, {}); });
+  manipStub.__setHandler(makeFixedSizeHandler(4032, 3024));
+  const { container, getBU, unmount } = await mountScanFlow();
+  const cropper = () => findFiberNodes(container, (f) => typeof f.memoizedProps?.onPanResponderGrant === 'function')[0].memoizedProps;
+  const drag = async (from, moves) => {
+    await act(async () => { cropper().onPanResponderGrant({ nativeEvent: { locationX: from.x, locationY: from.y } }); });
+    for (const [dx, dy] of moves) await act(async () => { cropper().onPanResponderMove({}, { dx, dy }); });
+  };
+  const release = () => act(async () => { cropper().onPanResponderRelease(); });
+  try {
+    await press(container, '사진첩');
+    // 여백 16 을 빼면 사진은 (16,16) 에서 400x300 으로 보인다
+    await act(async () => { cropper().onLayout({ nativeEvent: { layout: { width: 432, height: 332 } } }); });
+    assert.equal(cropper().accessibilityValue.text, '사진 전체 선택됨');
+
+    // 1pt(0.25%)만 움직이면 사진 전체로 되돌아온다
+    await drag({ x: 416, y: 316 }, [[-1, -1]]);
+    await release();
+    assert.equal(getBU().st.photoCrop, null);
+    const boxStyle = () => findFiberNodes(container, (f) => f.memoizedProps?.style?.borderWidth === 1 && f.memoizedProps.style.position === 'absolute' && f.memoizedProps.style.width > 100)[0].memoizedProps.style;
+    assert.deepEqual([boxStyle().width, boxStyle().height], [400, 300], '화면의 상자도 전체로 맞춘다');
+
+    // 오른쪽 아래 모서리를 끌어 3/4 크기로
+    await drag({ x: 416, y: 316 }, [[-40, -30], [-100, -75]]);
+    assert.equal(getBU().st.photoCrop, null, '끄는 동안에는 저장하지 않는다');
+    await release();
+    assert.deepEqual(getBU().st.photoCrop, { x: 0, y: 0, w: 0.75, h: 0.75 });
+    assert.equal(cropper().accessibilityValue.text, '사진 일부 선택됨');
+
+    await press(container, '이 부분 스캔');
+    assert.deepEqual(manipStub.calls[1].crops, [{ originX: 0, originY: 0, width: 3024, height: 2268 }]);
+    assert.deepEqual(sent, ['JPEG_B64_2_1568x1176'], '자른 비율 그대로 축소');
+    assert.equal(cropper().onStartShouldSetPanResponder(), false, '스캔 중에는 상자를 잡을 수 없다');
+    await waitResult(getBU);
+
+    await press(container, '영역 다시 맞추기');
+    await press(container, '영역 초기화');
+    assert.equal(getBU().st.photoCrop, null);
+    assert.ok(findButtonByLabel(container, (s) => s.includes('사진 전체 스캔')));
+    assert.equal(findButtonByLabel(container, (s) => s.includes('영역 초기화')), null, '되돌릴 것이 없으면 눌리지 않는다');
+  } finally { await unmount(); setLang(prevLang); }
+});
+
+test('[#19] 카메라로 찍기는 꺼져 있던 카메라를 다시 켜고, 다른 사진을 고르면 이전에 보낸 조각도 지운다', async () => {
+  const prevLang = getLang();
+  mockFetch((req) => (req.path === '/scan_base64' ? reply(200, HIT) : reply(200, {})));
+  manipStub.__setHandler(makeFixedSizeHandler(3024, 4032));
+  camStub.__setPermission({ granted: false });
+  const { container, getBU, unmount } = await mountScanFlow();
+  try {
+    assert.equal(getBU().st.camErr, 'denied');
+    await press(container, '사진첩');
+    await press(container, '사진 전체 스캔');
+    await waitResult(getBU);
+    const { photo, capture } = getBU().st;
+    await press(container, '다른 사진');
+    assert.equal(getBU().st.capture, null);
+    assert.equal(fsStub.files.has(photo), false);
+    assert.equal(fsStub.files.has(capture), false, '이전에 보낸 조각 정리');
+    assert.equal(fsStub.files.has(getBU().st.photo), true);
+
+    await press(container, '사진 전체 스캔');
+    await waitResult(getBU);
+    camStub.__setPermission({ granted: true }); // 설정에서 권한을 허용하고 돌아온 상황
+    await press(container, '카메라로 찍기');
+    assert.equal(getBU().st.camOn, true);
+    assert.equal(getBU().st.camErr, null);
+    assert.equal(getBU().st.scanIntent, null);
+  } finally { await unmount(); setLang(prevLang); }
+});

@@ -1,9 +1,9 @@
 // ScanResult — 스캔 후 인식 결과 팝업. AI가 읽은 라벨 + 후보 목록에서 사용자가 확정.
 // 못 찾으면 인식된 국가 안에서 이름으로 재검색(폴백). "아무거나 자동 등록"을 대체한다.
 import React, { useEffect, useRef, useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
 import { BU } from '../data/bottles';
-import { useBU, isDrunk } from '../state/store';
+import { BUState, useBU, isDrunk } from '../state/store';
 import { canAutoRecognize, Candidate, categoryLabel } from '../scan/recognizer';
 import { countryName, regionName } from '../data/dogam';
 import { C, font, ink, shadow } from '../theme/tokens';
@@ -35,12 +35,19 @@ function FlavorBars({ flavor, color }: { flavor: { scores: Record<string, number
   );
 }
 
+const SHEET_MAX_W = 580;
+const SHEET_PAD = 20;
+
 // 촬영한 병 확인 — 원본 이미지 위에 인식된 병 영역(box)만 남기고 바깥을 어둡게 + 테두리 라벨링.
 // box=[ymin,xmin,ymax,xmax] 0~1000. 이미지 실제 비율을 받아 컨테이너 aspectRatio로 맞춰 좌표를 정확히 정렬.
 // onAdjust 는 사진첩 사진일 때만 넘긴다 — 결과가 틀렸을 때 바로 보이도록 사진 바로 위에 둔다.
 function BottleConfirm({ uri, box, onAdjust }: { uri: string; box: [number, number, number, number] | null; onAdjust?: () => void }) {
   const fromPhoto = !!onAdjust;
   const [ar, setAr] = useState(0.72); // 가로/세로 — 기본 세로 병 비율
+  const { width: winW } = useWindowDimensions();
+  const maxW = Math.min(winW, SHEET_MAX_W) - SHEET_PAD * 2;
+  // 세로 사진은 높이 260, 가로 사진은 너비를 기준으로 맞춘다. 좁은 화면에서도 넘치거나 잘리지 않는다.
+  const previewW = ar < 1.3 ? Math.min(maxW, 260 * ar) : maxW;
   useEffect(() => {
     let alive = true;
     Image.getSize(uri, (w, h) => { if (alive && w && h) setAr(w / h); }, () => { /* 실패 시 기본 비율 */ });
@@ -57,8 +64,7 @@ function BottleConfirm({ uri, box, onAdjust }: { uri: string; box: [number, numb
         </T>
         {onAdjust && <Btn kind="ghost" label={tr('Adjust area', '영역 다시 맞추기')} onPress={onAdjust} textStyle={{ fontSize: 12.5, color: C.accent700 }} />}
       </View>
-      {/* 세로 사진은 높이를, 가로 사진은 너비를 기준으로 맞춰 보낸 부분이 잘리지 않고 다 보이게 한다 */}
-      <View style={{ ...(ar < 1.3 ? { height: 260 } : { width: '100%' }), aspectRatio: ar, borderRadius: 14, overflow: 'hidden', backgroundColor: '#000', alignSelf: 'center' }}>
+      <View style={{ width: previewW, height: previewW / ar, borderRadius: 14, overflow: 'hidden', backgroundColor: '#000', alignSelf: 'center' }}>
         <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityLabel={fromPhoto ? tr('Scanned area', '스캔한 부분') : tr('Captured bottle', '촬영한 바틀')} />
         {box ? (
           <>
@@ -132,7 +138,7 @@ export default function ScanResult() {
   const fromPhoto = !!st.photo; // 사진첩 사진은 등록하거나 카메라로 돌아갈 때까지 남아 있다
   // 사진 내용이 아니라 통신·서버 문제로 실패했을 때만 같은 사진을 다시 보내 볼 만하다
   const canRetry = fromPhoto && !has && r.source === 'vlm' && !!r.error && !['AI_CONSENT_REQUIRED', 'NO_KEY', 'NO_IMAGE', 'SESSION_CHANGED'].includes(r.error);
-  const backToScan = (scanIntent: 'pick' | 'retry' | null) => { closeScanResult(); set({ tab: 'scan', scanIntent }); };
+  const backToScan = (scanIntent: BUState['scanIntent']) => { closeScanResult(); set({ tab: 'scan', scanIntent }); };
   const single = r.candidates.length === 1 ? r.candidates[0] : null;
   const isoKo = r.iso ? countryName(r.iso) : null;
 
@@ -167,9 +173,9 @@ export default function ScanResult() {
 
   return (
     <View style={{ flex: 1, backgroundColor: 'rgba(4,6,12,0.78)', alignItems: 'center', justifyContent: 'flex-end' }}>
-      <View style={{ width: '100%', maxWidth: 580, maxHeight: '88%', backgroundColor: C.sheet, borderTopLeftRadius: 26, borderTopRightRadius: 26, paddingBottom: 24, ...shadow.lg }}>
+      <View style={{ width: '100%', maxWidth: SHEET_MAX_W, maxHeight: '88%', backgroundColor: C.sheet, borderTopLeftRadius: 26, borderTopRightRadius: 26, paddingBottom: 24, ...shadow.lg }}>
         <View style={{ width: 38, height: 4, backgroundColor: C.neutral400, borderRadius: 4, alignSelf: 'center', marginTop: 12 }} />
-        <ScrollView automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 20 }}>
+        <ScrollView automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: SHEET_PAD }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <Tag kind={has ? 'accent' : 'neutral'}>{has ? tr('Identified', '인식됨') : tr('Check needed', '확인 필요')}</Tag>
             {exRead && ex!.confidence > 0 && <T style={{ fontSize: 12, color: C.muted }}>{tr('Label match · ', '라벨 인식 · ') + tr(Math.round(ex!.confidence * 100) + '% confidence', '신뢰도 ' + Math.round(ex!.confidence * 100) + '%')}</T>}
@@ -259,7 +265,7 @@ export default function ScanResult() {
               {canRetry && <Btn block label={tr('Try the same photo again', '같은 사진으로 다시 시도')} onPress={() => backToScan('retry')} />}
               <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                 <Btn kind="ghost" label={tr('Another photo', '다른 사진')} onPress={() => backToScan('pick')} textStyle={{ fontSize: 12.5 }} />
-                <Btn kind="ghost" label={tr('Use camera', '카메라로 찍기')} onPress={() => { discardScanPhoto(); backToScan(null); }} textStyle={{ fontSize: 12.5 }} />
+                <Btn kind="ghost" label={tr('Use camera', '카메라로 찍기')} onPress={() => { discardScanPhoto(); backToScan('camera'); }} textStyle={{ fontSize: 12.5 }} />
               </View>
             </View>
           ) : (
