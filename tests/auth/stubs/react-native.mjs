@@ -69,6 +69,12 @@ export const Easing = {
   ease: (t) => t,
   quad: (t) => t,
 };
+export const LayoutAnimation = {
+  configureNext() {},
+  Types: { spring: 'spring', linear: 'linear', easeInEaseOut: 'easeInEaseOut', easeIn: 'easeIn', easeOut: 'easeOut', keyboard: 'keyboard' },
+  Properties: { opacity: 'opacity', scaleX: 'scaleX', scaleY: 'scaleY', scaleXY: 'scaleXY' },
+  Presets: {},
+};
 export const StyleSheet = {
   create: (s) => s,
   absoluteFill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },

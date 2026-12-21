@@ -25,6 +25,7 @@ const STUBS = {
   'expo-camera': './stubs/expo-camera.mjs',
   'expo-image-picker': './stubs/expo-image-picker.mjs',
   'expo-linking': './stubs/expo-linking.mjs',
+  'expo-haptics': './stubs/expo-haptics.mjs',
   '@react-native-async-storage/async-storage': './stubs/async-storage.mjs',
 };
 
