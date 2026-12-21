@@ -12,9 +12,10 @@ import { Overline, T } from '../components/ui';
 import { CheckIcon } from '../components/Icons';
 import { useBU } from '../state/store';
 import { accountId } from '../data/db';
-import { trackTempFileUri } from '../auth';
+import { getSessionEpoch, trackTempFileUri } from '../auth';
+import { prepareScanImage } from '../scan/prepareImage';
 import { AiConsentModal } from '../components/AiConsentModal';
-import { setAiConsent, useAiConsent } from '../legal/aiConsent';
+import { getAiConsent, setAiConsent, useAiConsent } from '../legal/aiConsent';
 import { tr } from '../i18n';
 
 // 스캔 진행 3단계 — 실제 파이프라인(촬영 → AI 판독 → 데이터셋 대조)
@@ -157,13 +158,20 @@ export default function ScannerScreen() {
   const camRef = useRef<CameraView>(null);
   const [, requestPermission] = useCameraPermissions();
   const camBusy = useRef(false); // startCam 중복 실행 가드
-  const capBusy = useRef(false); // 셔터 캡처 중복 가드
-  const photoB64 = useRef<string | null>(null); // 업로드 사진 base64 (인식 전송용)
+  const capBusy = useRef(false); // 촬영·사진 선택·리사이즈 중복 실행 가드
+  const photoB64 = useRef<string | null>(null); // 리사이즈된 업로드 사진 JPEG base64 (인식 전송용)
+  const mountedRef = useRef(true);
+  const profileRef = useRef(st.profile);
+  profileRef.current = st.profile;
   const [availableLenses, setAvailableLenses] = useState<LensInfo[]>([]);
   const [selectedLens, setSelectedLens] = useState<string | undefined>(Platform.OS === 'ios' ? MAIN_LENS : undefined);
   const aiConsent = useAiConsent();
   const [pendingConsent, setPendingConsent] = useState<null | 'shutter' | 'photo'>(null);
   const [declinedBanner, setDeclinedBanner] = useState(false);
+  const [preparing, setPreparing] = useState(false);
+  const [prepError, setPrepError] = useState<string | null>(null);
+
+  useEffect(() => () => { mountedRef.current = false; }, []);
 
   const goNameSearch = () => set({ tab: 'universe', uniMode: 'space', searchOn: true, q: '', filterOn: false, sel: null });
 
@@ -216,22 +224,56 @@ export default function ScannerScreen() {
     if (!st.photo) photoB64.current = null;
   }, [st.photo]);
 
-  // 사진 선택 — SDK 58: mediaTypes 배열형. base64도 받아 인식에 사용.
+  // 계정이 바뀌면 이전 계정의 사진 준비 오류 배너를 비운다
+  useEffect(() => {
+    setPrepError(null);
+  }, [st.profile]);
+
+  // 사진 선택 — SDK 58: mediaTypes 배열형. 전송 규격(긴 변 최대 1568px, JPEG 0.8)으로 리사이즈한 뒤 보관한다.
+  // 리사이즈에 실패하면 원본을 조용히 보내지 않고 다시 시도 안내를 표시한다.
   const runPickPhoto = async () => {
+    if (st.scanning || capBusy.current) return;
+    capBusy.current = true;
+    setPrepError(null);
+    const acct = accountId(profileRef.current);
+    const startEpoch = getSessionEpoch();
+    const isStale = () =>
+      !mountedRef.current ||
+      getSessionEpoch() !== startEpoch ||
+      accountId(profileRef.current) !== acct ||
+      getAiConsent() !== 'granted';
     try {
-      const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7, base64: true });
+      const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1, base64: false });
       const a = !res.canceled && res.assets ? res.assets[0] : null;
-      if (a) {
-        void trackTempFileUri(accountId(st.profile), a.uri);
-        photoB64.current = a.base64 ?? null;
-        set({ photo: a.uri });
+      if (!a) return;
+      void trackTempFileUri(acct, a.uri);
+      if (isStale()) return;
+
+      setPreparing(true);
+      try {
+        const prepared = await prepareScanImage(a.uri, { width: a.width, height: a.height });
+        void trackTempFileUri(acct, prepared.uri);
+        if (isStale()) return;
+        photoB64.current = prepared.base64;
+        set({ photo: prepared.uri });
+      } catch {
+        if (!mountedRef.current || getSessionEpoch() !== startEpoch || accountId(profileRef.current) !== acct) return;
+        photoB64.current = null;
+        set({ photo: null });
+        setPrepError(tr('Could not prepare the photo for scanning. Please try again.', '스캔할 사진을 준비하지 못했어요. 다시 시도해 주세요.'));
       }
     } catch {
-      /* noop */
+      if (mountedRef.current && getSessionEpoch() === startEpoch && accountId(profileRef.current) === acct) {
+        setPrepError(tr('Could not open the photo. Please try again.', '사진을 불러오지 못했어요. 다시 시도해 주세요.'));
+      }
+    } finally {
+      if (mountedRef.current) setPreparing(false);
+      capBusy.current = false;
     }
   };
 
   const pickPhoto = () => {
+    if (st.scanning || capBusy.current) return;
     if (aiConsent !== 'granted') {
       setPendingConsent('photo');
       return;
@@ -239,27 +281,87 @@ export default function ScannerScreen() {
     void runPickPhoto();
   };
 
-  // 셔터 — 이미지(base64) 캡처 후 스캔(촬영→인식→후보) 시작
+  // 셔터 — 촬영(또는 선택한 사진)을 긴 변 최대 1568px JPEG 0.8 로 준비한 뒤 스캔 시작.
+  // 리사이즈 실패 시 원본을 조용히 전송하지 않고 다시 시도 안내를 띄운다.
   const runShutter = async () => {
     if (st.scanning || capBusy.current) return;
     capBusy.current = true;
+    setPrepError(null);
+    const acct = accountId(profileRef.current);
+    const startEpoch = getSessionEpoch();
+    const isStale = () =>
+      !mountedRef.current ||
+      getSessionEpoch() !== startEpoch ||
+      accountId(profileRef.current) !== acct ||
+      getAiConsent() !== 'granted';
     let cap: string | null = null;
     let b64: string | null = null;
-    if (st.camOn && !st.photo) {
-      try {
-        const p = await camRef.current?.takePictureAsync({ quality: 0.7, base64: true });
-        cap = p?.uri ?? null;
-        if (cap) void trackTempFileUri(accountId(st.profile), cap);
-        b64 = p?.base64 ?? null;
-      } catch {
-        cap = null;
+    let shouldStart = false;
+    try {
+      if (st.camOn && !st.photo) {
+        let p: { uri?: string; width?: number; height?: number } | undefined;
+        try {
+          p = await camRef.current?.takePictureAsync({ quality: 0.9, base64: false });
+        } catch {
+          p = undefined;
+        }
+        if (!p?.uri) {
+          if (mountedRef.current && getSessionEpoch() === startEpoch && accountId(profileRef.current) === acct) {
+            setPrepError(tr('Could not capture the photo. Please try again.', '사진을 촬영하지 못했어요. 다시 시도해 주세요.'));
+          }
+          return;
+        }
+        void trackTempFileUri(acct, p.uri);
+        if (isStale()) return;
+
+        setPreparing(true);
+        try {
+          const prepared = await prepareScanImage(p.uri, { width: p.width, height: p.height });
+          void trackTempFileUri(acct, prepared.uri);
+          if (isStale()) return;
+          cap = prepared.uri;
+          b64 = prepared.base64;
+          shouldStart = true;
+        } catch {
+          if (mountedRef.current && getSessionEpoch() === startEpoch && accountId(profileRef.current) === acct) {
+            setPrepError(tr('Could not prepare the photo for scanning. Please try again.', '스캔할 사진을 준비하지 못했어요. 다시 시도해 주세요.'));
+          }
+          return;
+        }
+      } else if (st.photo) {
+        if (photoB64.current) {
+          cap = st.photo;
+          b64 = photoB64.current;
+          shouldStart = true;
+        } else {
+          // 탭 전환 등으로 화면이 다시 마운트되어 메모리 base64 가 비었으면 다시 준비한다.
+          setPreparing(true);
+          try {
+            const prepared = await prepareScanImage(st.photo);
+            void trackTempFileUri(acct, prepared.uri);
+            if (isStale()) return;
+            photoB64.current = prepared.base64;
+            set({ photo: prepared.uri });
+            cap = prepared.uri;
+            b64 = prepared.base64;
+            shouldStart = true;
+          } catch {
+            if (mountedRef.current && getSessionEpoch() === startEpoch && accountId(profileRef.current) === acct) {
+              setPrepError(tr('Could not prepare the photo for scanning. Please try again.', '스캔할 사진을 준비하지 못했어요. 다시 시도해 주세요.'));
+            }
+            return;
+          }
+        }
+      } else {
+        shouldStart = true;
       }
-    } else if (st.photo) {
-      cap = st.photo;
-      b64 = photoB64.current;
+    } finally {
+      if (mountedRef.current) setPreparing(false);
+      capBusy.current = false;
     }
-    capBusy.current = false;
-    startScan(b64, cap);
+    if (shouldStart && !isStale()) {
+      startScan(b64, cap);
+    }
   };
 
   const onShutter = () => {
@@ -275,6 +377,7 @@ export default function ScannerScreen() {
     const action = pendingConsent;
     setPendingConsent(null);
     setDeclinedBanner(false);
+    setPrepError(null);
     await setAiConsent('granted');
     if (action === 'photo') void runPickPhoto();
     else if (action === 'shutter') void runShutter();
@@ -282,6 +385,7 @@ export default function ScannerScreen() {
 
   const handleConsentDecline = async () => {
     setPendingConsent(null);
+    setPrepError(null);
     await setAiConsent('denied');
     setDeclinedBanner(true);
   };
@@ -415,6 +519,13 @@ export default function ScannerScreen() {
             >
               {captionText}
             </T>
+            {prepError && (
+              <View style={{ alignItems: 'center', gap: 6, paddingHorizontal: 14, paddingVertical: 8, marginHorizontal: 14, borderRadius: 14, backgroundColor: 'rgba(6,7,11,0.82)', borderWidth: 1, borderColor: 'rgba(248,247,255,0.18)' }}>
+                <T style={{ fontSize: 12, color: '#f6f4f0', textAlign: 'center', lineHeight: 17 }}>
+                  {prepError}
+                </T>
+              </View>
+            )}
             {(declinedBanner || aiConsent === 'denied') && (
               <View style={{ alignItems: 'center', gap: 6, paddingHorizontal: 14, paddingVertical: 8, marginHorizontal: 14, borderRadius: 14, backgroundColor: 'rgba(6,7,11,0.78)', borderWidth: 1, borderColor: 'rgba(248,247,255,0.14)' }}>
                 <T style={{ fontSize: 12, color: C.muted, textAlign: 'center', lineHeight: 17 }}>
@@ -444,26 +555,28 @@ export default function ScannerScreen() {
       {/* 셔터 */}
       <View style={{ paddingTop: 16, paddingBottom: insets.bottom + 80, alignItems: 'center', gap: 8 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
-        <Pressable accessibilityRole="button" disabled={st.scanning} onPress={() => void pickPhoto()} style={{ flex: 1, alignItems: 'center', paddingVertical: 14 }}>
+        <Pressable accessibilityRole="button" disabled={st.scanning || preparing} onPress={() => void pickPhoto()} style={{ flex: 1, alignItems: 'center', paddingVertical: 14 }}>
           <T style={{ color: C.accent700 }}>{tr('Photos', '사진첩')}</T>
         </Pressable>
         <Pressable
           accessibilityRole="button" accessibilityLabel={tr("Scan a label", "라벨 스캔")}
           onPress={() => void onShutter()}
-          disabled={st.scanning}
+          disabled={st.scanning || preparing}
           style={({ pressed }) => [
             { width: 64, height: 64, borderRadius: 32, borderWidth: 2.5, borderColor: C.accent, backgroundColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
-            st.scanning && { opacity: 0.45 },
-            pressed && !st.scanning && { transform: [{ scale: 0.94 }] },
+            (st.scanning || preparing) && { opacity: 0.45 },
+            pressed && !st.scanning && !preparing && { transform: [{ scale: 0.94 }] },
           ]}
         >
           <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: C.accent }} />
         </Pressable>
-        <Pressable accessibilityRole="button" disabled={st.scanning} onPress={goNameSearch} style={{ flex: 1, alignItems: 'center', paddingVertical: 14 }}>
+        <Pressable accessibilityRole="button" disabled={st.scanning || preparing} onPress={goNameSearch} style={{ flex: 1, alignItems: 'center', paddingVertical: 14 }}>
           <T style={{ color: C.accent700 }}>{tr('Search', '이름 검색')}</T>
         </Pressable>
         </View>
-        <T style={{ fontSize: 12, color: C.muted }}>{st.scanning ? tr('Recognizing…', '인식 중…') : tr('Tap to identify label', '눌러서 라벨 인식')}</T>
+        <T style={{ fontSize: 12, color: C.muted }}>
+          {st.scanning ? tr('Recognizing…', '인식 중…') : preparing ? tr('Preparing photo…', '사진 준비 중…') : tr('Tap to identify label', '눌러서 라벨 인식')}
+        </T>
       </View>
 
       <AiConsentModal

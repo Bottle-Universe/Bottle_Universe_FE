@@ -55,6 +55,8 @@ export const Animated = {
   Text,
   timing: () => ({ start: (cb) => cb?.({ finished: true }), stop: () => {} }),
   parallel: () => ({ start: (cb) => cb?.({ finished: true }), stop: () => {} }),
+  sequence: () => ({ start: (cb) => cb?.({ finished: true }), stop: () => {} }),
+  loop: () => ({ start: () => {}, stop: () => {} }),
   multiply: () => 0,
   add: () => 0,
   subtract: () => 0,

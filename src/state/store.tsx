@@ -431,15 +431,24 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       }, u * 1.9),
     ];
     const minDelay = new Promise<void>((r) => setTimeout(r, u * 2.6));
-    Promise.all([recognizeImage(imageBase64), minDelay]).then(([result]) => {
-      timers.current.forEach(clearTimeout);
-      if (accountGenRef.current !== startGen || auth.getSessionEpoch() !== startAuthEpoch || accountId(stRef.current.profile) !== startAcct) {
-        return;
-      }
-      const outcome = result.candidates.length ? 'recognized' : result.error === 'NO_IMAGE' ? 'no_image' : result.error ? 'error' : 'no_match';
-      track('scan_result', { outcome, path: result.source, candidates: result.candidates.length, confidence: result.extract?.confidence ?? null });
-      set({ scanning: false, step: 0, scanResult: result, scanResultOn: true });
-    });
+    Promise.all([recognizeImage(imageBase64), minDelay]).then(
+      ([result]) => {
+        timers.current.forEach(clearTimeout);
+        if (accountGenRef.current !== startGen || auth.getSessionEpoch() !== startAuthEpoch || accountId(stRef.current.profile) !== startAcct) {
+          return;
+        }
+        const outcome = result.candidates.length ? 'recognized' : result.error === 'NO_IMAGE' ? 'no_image' : result.error ? 'error' : 'no_match';
+        track('scan_result', { outcome, path: result.source, candidates: result.candidates.length, confidence: result.extract?.confidence ?? null });
+        set({ scanning: false, step: 0, scanResult: result, scanResultOn: true });
+      },
+      () => {
+        timers.current.forEach(clearTimeout);
+        if (accountGenRef.current !== startGen || auth.getSessionEpoch() !== startAuthEpoch || accountId(stRef.current.profile) !== startAcct) {
+          return;
+        }
+        set({ scanning: false, step: 0, scanResult: { candidates: [], source: 'vlm', error: 'NET_FAIL' }, scanResultOn: true });
+      },
+    );
   }, [set]);
 
   // Interactive registration only. Batch imports and server sync never trigger a reveal.
