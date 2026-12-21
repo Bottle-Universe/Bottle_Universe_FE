@@ -1862,3 +1862,71 @@ test('[#20] 지연 안내는 스캔을 시작한 시각 기준이라 다른 탭�
     await waitResult(getBU);
   } finally { await unmount(); setLang(prevLang); }
 });
+
+// ── [#27] 촬영한 사진 고정 ──────────────────────────────────────────────────
+const frozenPhotos = (container) => [...new Set(findFiberNodes(container, (f) => f.memoizedProps?.accessibilityLabel === '촬영한 사진' && f.memoizedProps?.source)
+  .map((f) => f.memoizedProps.source.uri))];
+
+test('[#27] 촬영하면 전송 준비 중부터 결과창을 닫을 때까지 찍힌 사진을 보여 주고, 닫거나 취소하면 카메라로 돌아간다', async () => {
+  const prevLang = getLang();
+  const RAW = 'file:///cache/camera/raw-capture.jpg';
+  const shutter = gate();
+  const prepare = gate();
+  mockFetch((req) => (req.path === '/scan_base64' ? reply(200, HIT) : reply(200, {})));
+  const fixed = makeFixedSizeHandler(3024, 4032);
+  manipStub.__setHandler((...args) => {
+    const ctx = fixed(...args);
+    const render = ctx.renderAsync;
+    ctx.renderAsync = async () => { await prepare.promise; return render(); };
+    return ctx;
+  });
+  camStub.__setTakePicture(async () => { await shutter.promise; return { uri: RAW, width: 3024, height: 4032 }; });
+  const { container, getBU, unmount } = await mountScanFlow();
+  try {
+    await press(container, '라벨 스캔');
+    assert.deepEqual(frozenPhotos(container), [], '아직 찍히지 않았으면 카메라를 그대로 보여 준다');
+    assert.ok(collectText(container).join(' ').includes('사진 준비 중'), '누르자마자 버튼을 잠그고 진행을 알린다');
+    await act(async () => { shutter.open(); });
+    await settle();
+    assert.deepEqual(frozenPhotos(container), [RAW], '전송 준비를 기다리지 않고 바로 멈춘다');
+    await act(async () => { prepare.open(); });
+    await settle();
+    assert.equal(getBU().st.scanning, true);
+    assert.deepEqual(frozenPhotos(container), [RAW, getBU().st.capture], '원본 파일이 지워져도 전송한 사진이 위에 남는다');
+    await waitResult(getBU);
+    assert.equal(frozenPhotos(container).length, 2);
+    await act(async () => { getBU().closeScanResult(); });
+    assert.deepEqual(frozenPhotos(container), [], '결과창을 닫으면 카메라');
+
+    await press(container, '라벨 스캔');
+    assert.equal(getBU().st.scanning, true);
+    await act(async () => { getBU().set({ tab: 'atlas' }); });
+    await act(async () => { getBU().set({ tab: 'scan' }); });
+    assert.deepEqual(frozenPhotos(container), [getBU().st.capture], '다른 탭에 다녀와도 찍힌 사진이 보인다');
+    await press(container, '취소');
+    assert.deepEqual(frozenPhotos(container), [], '취소하면 카메라');
+  } finally { await unmount(); setLang(prevLang); }
+});
+
+test('[#27] 다시 촬영할 때 이전 사진이 비치지 않고, 촬영에 실패하면 카메라에 남아 바로 다시 찍을 수 있다', async () => {
+  const prevLang = getLang();
+  mockFetch((req) => (req.path === '/scan_base64' ? reply(200, HIT) : reply(200, {})));
+  manipStub.__setHandler(makeFixedSizeHandler(3024, 4032));
+  const { container, getBU, unmount } = await mountScanFlow();
+  try {
+    await press(container, '라벨 스캔');
+    await waitResult(getBU);
+    await act(async () => { getBU().closeScanResult(); });
+    const second = gate();
+    camStub.__setTakePicture(async () => { await second.promise; throw new Error('camera'); });
+    await press(container, '라벨 스캔');
+    assert.deepEqual(frozenPhotos(container), [], '이전에 찍은 사진을 다시 띄우지 않는다');
+    await act(async () => { second.open(); });
+    await settle();
+    assert.deepEqual(frozenPhotos(container), []);
+    assert.ok(collectText(container).join(' ').includes('사진을 촬영하지 못했어요'));
+    camStub.__reset();
+    await press(container, '라벨 스캔');
+    assert.equal(getBU().st.scanning, true);
+  } finally { await unmount(); setLang(prevLang); }
+});

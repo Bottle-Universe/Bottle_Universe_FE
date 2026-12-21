@@ -2,7 +2,7 @@ import { useAtlasInsets } from '../theme/useAtlasInsets';
 // 라벨 스캐너 — 실시간 카메라(expo-camera) / 업로드 사진 / 모의 바틀 폴백 + 스캔 진행 UI
 // 레퍼런스: dc.html data-screen-label="스캐너" (192–264행) + renderVals() 스캐너 값들
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Easing, Platform, Pressable, StyleSheet, View, ViewStyle } from 'react-native';
+import { ActivityIndicator, Animated, Easing, Image, Platform, Pressable, StyleSheet, View, ViewStyle } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import type { AvailableLenses, LensInfo } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
@@ -211,6 +211,7 @@ export default function ScannerScreen() {
   const [declinedBanner, setDeclinedBanner] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [loadingPhoto, setLoadingPhoto] = useState(false); // 앨범을 연 순간부터 자르기 화면이 뜰 때까지
+  const [shot, setShot] = useState<string | null>(null); // 방금 촬영한 원본 — 전송용 사진이 준비되기 전부터 화면을 멈춰 보여 준다
   const [prepError, setPrepError] = useState<string | null>(null);
 
   useEffect(() => () => {
@@ -401,6 +402,8 @@ export default function ScannerScreen() {
     let cleanupAfterStart: (() => void) | null = null;
     try {
       if (st.camOn && !st.photo) {
+        setShot(null);
+        setPreparing(true);
         let p: { uri?: string; width?: number; height?: number } | undefined;
         try {
           p = await camRef.current?.takePictureAsync({ quality: 0.9, base64: false });
@@ -418,7 +421,7 @@ export default function ScannerScreen() {
           return;
         }
 
-        setPreparing(true);
+        setShot(p.uri);
         try {
           const prepared = await prepareScanImage(p.uri, { width: p.width, height: p.height });
           const preparedIsCache = await isAppCacheFileUri(prepared.uri);
@@ -555,6 +558,9 @@ export default function ScannerScreen() {
   // 사진을 고르면 카메라 대신 자르기 화면을 보여 준다
   const photoMode = st.photo != null && st.photoSize != null;
   const showCam = st.camOn && !photoMode;
+  // 촬영한 뒤 결과창을 닫을 때까지 카메라 위에 덮어 둘 사진. 원본은 전송을 시작하면 파일이 지워지므로 전송한 사진(capture)을 그 위에 겹친다.
+  const sent = st.scanning || st.scanReady || st.scanResultOn;
+  const frozen = photoMode ? [] : [preparing || sent ? shot : null, sent ? st.capture : null].filter((u): u is string => !!u);
   const wholePhoto = isFullCrop(st.photoCrop);
   const busy = st.scanning || preparing || loadingPhoto;
   const captionText = showCam
@@ -597,7 +603,7 @@ export default function ScannerScreen() {
       <View style={{ paddingTop: insets.headerTop, paddingLeft: 20, paddingRight: 20 + insets.headerRight, paddingBottom: 6 }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' }}>
           <Overline>Bottle Universe</Overline>
-          <T style={{ fontSize: 10, letterSpacing: 10 * 0.06, color: ink(55) }}>{showCam ? 'LIVE' : photoMode ? 'PHOTO' : ''}</T>
+          <T style={{ fontSize: 10, letterSpacing: 10 * 0.06, color: ink(55) }}>{photoMode || frozen.length ? 'PHOTO' : showCam ? 'LIVE' : ''}</T>
         </View>
         <T sb style={{ fontSize: 28, letterSpacing: -0.6, marginTop: 9, marginBottom: 2 }}>{tr('Label Scanner', '라벨 스캐너')}</T>
         <T style={{ fontSize: 14, color: C.muted }}>
@@ -626,6 +632,9 @@ export default function ScannerScreen() {
             onMountError={() => set({ camOn: false, camErr: 'nocam' })}
           />
         )}
+        {[...new Set(frozen)].map((uri) => (
+          <Image key={uri} source={{ uri }} resizeMode="cover" fadeDuration={0} accessibilityLabel={tr('Captured photo', '촬영한 사진')} style={StyleSheet.absoluteFill} />
+        ))}
         {photoMode && (
           <PhotoCropper
             uri={st.photo!} size={st.photoSize!} crop={st.photoCrop ?? FULL_CROP} disabled={busy}
@@ -643,7 +652,7 @@ export default function ScannerScreen() {
           </Rise>
         )}
 
-        {!st.scanning && !photoMode && !loadingPhoto && (
+        {!st.scanning && !photoMode && !loadingPhoto && !frozen.length && (
           <View style={{ position: 'absolute', bottom: 14, left: 0, right: 0, alignItems: 'center', gap: 10 }}>
             {showCam && lensOptions.length > 1 && (
               <View
