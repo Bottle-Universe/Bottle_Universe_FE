@@ -43,6 +43,7 @@ export const ImageManipulator = {
       source,
       loadOptions: options ?? null,
       resizes: [],
+      crops: [],
       saveOptions: null,
       ctxReleased: false,
       refReleaseCount: 0,
@@ -78,7 +79,12 @@ export const ImageManipulator = {
       },
       rotate() { return ctx; },
       flip() { return ctx; },
-      crop() { return ctx; },
+      crop(rect) {
+        rec.crops.push(rect);
+        curW = rect.width;
+        curH = rect.height;
+        return ctx;
+      },
       reset() { return ctx; },
       release() {
         rec.ctxReleased = true;
