@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FLAVOR_AXES, emptyScores } from '../../src/reviews/axes.ts';
-import { FOCUS_AXES, isDraftDirty, restHasScore, scoreAt, splitAxes } from '../../src/reviews/focus.ts';
+import { FOCUS_AXES, isDraftDirty, nextUnrated, restHasScore, scoreAt, splitAxes } from '../../src/reviews/focus.ts';
 
 test('주종별 주요 항목은 6개이고 모두 서버가 아는 축이다', () => {
   for (const [cat, axes] of Object.entries(FOCUS_AXES)) {
@@ -95,4 +95,20 @@ test('intensityWord: 0·10은 양 끝 표현, 그 사이는 세 구간으로 바
   setLang('ko');
   assert.equal(intensityWord('sweet', 3), '살짝 달콤');
   assert.equal(intensityWord('sweet', 7), '꽤 달콤');
+});
+
+test('nextUnrated: 지금 항목 뒤에서부터 돌며 평가 안 한 첫 항목, 다 했으면 null', () => {
+  const order = ['sweet', 'acidity', 'umami', 'body'];
+  const s = emptyScores();
+  assert.equal(nextUnrated(order, s, 'sweet'), 'acidity');
+  s.acidity = 4;
+  assert.equal(nextUnrated(order, s, 'sweet'), 'umami', '평가한 항목은 건너뜀');
+  assert.equal(nextUnrated(order, s, 'body'), 'sweet', '끝에서 처음으로 돈다');
+  s.umami = 0;
+  assert.equal(nextUnrated(order, s, 'sweet'), 'body', '0(느끼지 못함)도 평가한 것');
+  s.body = 7;
+  assert.equal(nextUnrated(order, s, 'sweet'), null, '자기 자신은 후보가 아님');
+  s.sweet = 5;
+  assert.equal(nextUnrated(order, s, 'acidity'), null);
+  assert.equal(nextUnrated(order, emptyScores(), 'fruity'), 'sweet', '목록에 없는 항목이면 처음부터');
 });

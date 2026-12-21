@@ -75,6 +75,8 @@ export const LayoutAnimation = {
   Properties: { opacity: 'opacity', scaleX: 'scaleX', scaleY: 'scaleY', scaleXY: 'scaleXY' },
   Presets: {},
 };
+// 제스처는 테스트에서 일어나지 않는다 — 핸들러 묶음만 돌려준다
+export const PanResponder = { create: (config) => ({ panHandlers: {}, config }) };
 export const StyleSheet = {
   create: (s) => s,
   absoluteFill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },

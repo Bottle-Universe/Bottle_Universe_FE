@@ -28,11 +28,22 @@ export function splitAxes(cat: Cat | null | undefined): { primary: FlavorAxis[];
 export const restHasScore = (rest: readonly FlavorAxis[], scores: FlavorScores): boolean =>
   rest.some((ax) => typeof scores[ax] === 'number');
 
-// 평가 전 점선 막대에서 누른 가로 위치 → 첫 점수(0~10 정수). 폭을 모르면 null(평가하지 않음).
+// 슬라이더 막대에서 누르거나 끈 가로 위치 → 점수(0~10 정수). 폭을 모르면 null(평가하지 않음).
 export function scoreAt(x: number, width: number): number | null {
   if (!(width > 0) || !isFinite(x)) return null;
   const v = Math.round((x / width) * (SCORE_MAX - SCORE_MIN) + SCORE_MIN);
   return Math.max(SCORE_MIN, Math.min(SCORE_MAX, v));
+}
+
+// '다음' 버튼이 넘어갈 향미 — 지금 항목 뒤에서부터 한 바퀴 돌며 아직 평가하지 않은 첫 항목. 없으면 null(완료).
+export function nextUnrated(order: readonly FlavorAxis[], scores: FlavorScores, from: FlavorAxis): FlavorAxis | null {
+  // 목록에 없으면 i = -1 이라 처음(0번)부터 본다
+  const i = order.indexOf(from);
+  for (let k = 1; k <= order.length; k++) {
+    const ax = order[(i + k) % order.length];
+    if (ax !== from && scores[ax] == null) return ax;
+  }
+  return null;
 }
 
 // 처음 연 상태에서 바뀐 게 있는지 — 닫기 전 확인을 띄울지 정한다. 본문은 앞뒤 공백을 무시한다.
