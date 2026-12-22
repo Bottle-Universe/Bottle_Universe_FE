@@ -42,6 +42,7 @@ import { isSignedIn } from './src/state/authNav';
 
 // 실행 화면(병 로고, app.json expo-splash-screen)이 뚝 끊기지 않고 같은 배경색(C.bg) 위에서 서서히 사라지게 한다.
 SplashScreen.setOptions({ fade: true, duration: 400 });
+const INTRO_FADE = 520;
 
 function Shell() {
   const { st, set, cancelSocialNickname } = useBU();
@@ -50,6 +51,14 @@ function Shell() {
   useEffect(() => {
     if (st.introOn && st.authReady && isSignedIn(st.profile)) set({ introOn: false });
   }, [st.introOn, st.authReady, st.profile, set]);
+  // 앱을 켠 직후 — 세션 확인이 끝나고 인트로가 다 나타날 때까지 어두운 바탕으로 덮어, 뒤의 우주 화면이 스치지 않게 한다.
+  const [bootCover, setBootCover] = useState(true);
+  useEffect(() => {
+    if (!st.authReady) return;
+    if (!st.introOn) { setBootCover(false); return; }
+    const t = setTimeout(() => setBootCover(false), INTRO_FADE);
+    return () => clearTimeout(t);
+  }, [st.authReady, st.introOn]);
   useHardwareBack(st, set, cancelSocialNickname); // Android 뒤로가기 — 열린 것부터 닫고, 마지막엔 두 번 눌러 종료
   const uniVisible = st.tab === 'universe' && !st.page && !st.scanResultOn;
 
@@ -131,15 +140,15 @@ function Shell() {
       {/* z5 — 다른 화면에 있는 동안 끝난 스캔 알림 (서브 화면 위에도 보이게 마지막에 그린다) */}
       {showScanReady(st) && <ScanReadyToast />}
 
-      {/* z6 — 첫 진입 랜딩(로고·로그인) — 세션 확인(authReady) 완료 후 비로그인일 때만 표시해 로그인 화면 스침 방지 */}
-      <FadePresence show={st.authReady && st.introOn} duration={520} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 6 }}>
-        <IntroScreen />
-      </FadePresence>
-
-      {/* 세션 확인 중(수십 ms) — 로그인 화면이나 우주 화면이 잠깐 스치지 않게 어두운 바탕 유지 */}
-      {!st.authReady && (
+      {/* z6 — 앱을 켠 직후 덮는 어두운 바탕. 인트로보다 먼저 그려 인트로 아래에 깔린다 */}
+      {bootCover && (
         <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 6, backgroundColor: C.bg }} />
       )}
+
+      {/* z6 — 첫 진입 랜딩(로고·로그인) — 세션 확인(authReady) 완료 후 비로그인일 때만 표시해 로그인 화면 스침 방지 */}
+      <FadePresence show={st.authReady && st.introOn} duration={INTRO_FADE} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 6 }}>
+        <IntroScreen />
+      </FadePresence>
 
       {/* z7 — 이메일 인증 딥링크 결과 — 언제 열려도(인트로 위에도) 보이도록 최상위 */}
       {EMAIL_AUTH_ENABLED && st.emailVerify && (
