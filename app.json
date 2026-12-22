@@ -8,6 +8,7 @@
     "scheme": "bottleuniverse",
     "userInterfaceStyle": "dark",
     "ios": {
+      "icon": "./assets/AppIcon.icon",
       "supportsTablet": false,
       "bundleIdentifier": "com.bottleuniverse.app",
       "usesAppleSignIn": true,
@@ -17,7 +18,7 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#080D1B",
+        "backgroundColor": "#0D0F2E",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
