@@ -3,6 +3,7 @@ import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-c
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Modal, Platform, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import * as SplashScreen from 'expo-splash-screen';
 import {
   useFonts,
   SpaceGrotesk_400Regular,
@@ -38,6 +39,9 @@ import { loadAiConsent } from './src/legal/aiConsent';
 import { FadePresence, SheetIn, ease, motionReduced } from './src/components/Motion';
 import type { Tab } from './src/state/store';
 import { isSignedIn } from './src/state/authNav';
+
+// 실행 화면(병 로고, app.json expo-splash-screen)이 뚝 끊기지 않고 같은 배경색(C.bg) 위에서 서서히 사라지게 한다.
+SplashScreen.setOptions({ fade: true, duration: 400 });
 
 function Shell() {
   const { st, set, cancelSocialNickname } = useBU();
