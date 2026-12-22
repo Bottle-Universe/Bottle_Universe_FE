@@ -1,0 +1,7 @@
+{
+  "ios": {
+    "CFBundleDisplayName": "Bottle Universe",
+    "NSCameraUsageDescription": "Bottle Universe uses the camera to scan bottle labels.",
+    "NSPhotoLibraryUsageDescription": "Bottle Universe uses your photo library so you can choose a label photo to scan."
+  }
+}

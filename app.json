@@ -7,13 +7,18 @@
     "icon": "./assets/icon.png",
     "scheme": "bottleuniverse",
     "userInterfaceStyle": "dark",
+    "locales": {
+      "ko": "./locales/ko.json",
+      "en": "./locales/en.json"
+    },
     "ios": {
       "icon": "./assets/AppIcon.icon",
       "supportsTablet": false,
       "bundleIdentifier": "com.bottleuniverse.app",
       "usesAppleSignIn": true,
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "CFBundleLocalizations": ["ko", "en"]
       }
     },
     "android": {
