@@ -2,6 +2,7 @@
 //
 // 백엔드 계약 (api.bottleuniverse.app v0.2.0 openapi) — 모두 로그인 필요(401 missing/invalid_access_token)
 //   PUT/DELETE /v1/users/me/products/{id}/tasted    { tasted_at? } → 200 CollectionStateOut (PUT: 이미 있으면 시각만 갱신)
+//   POST       /v1/users/me/products/tasted:batch  { items:[{product_id, tasted_at?}] ≤100 } → 200 { items } (전부 적용 또는 전부 미적용)
 //   PUT/DELETE /v1/users/me/products/{id}/favorite                 → 200 CollectionStateOut
 //   GET        /v1/users/me/products/{id}                          → 200 CollectionStateOut (상세 화면용 내 상태)
 //   GET        /v1/users/me/products?filter=all|favorite|tasted&limit≤50&cursor → 200 { items, next_cursor }
@@ -15,6 +16,7 @@
 //   - 로그인(세션 있음) 상태에서만 보낸다. 게스트·로그아웃은 로컬만.
 //   - 합치기는 합집합. 단, 이 기기에서 취소한 기록(removed)은 서버에서 다시 받지 않고 DELETE 를 재시도한다.
 import { AUTH_API_URL } from '../auth/config';
+import { tr } from '../i18n';
 import { AuthError, authorizedFetch, getSession } from '../auth';
 import type { TastedRecord } from '../data/bottles';
 
@@ -59,20 +61,24 @@ export const CollectionSyncError = CollectionError;
 
 export function collectionErrorMessage(e: unknown): string {
   const k = e instanceof CollectionError ? e.kind : 'server_error';
-  if (k === 'login_required') return 'Your session ended — sign in again.';
-  if (k === 'network_error') return 'Couldn’t reach the server. Check your connection and try again.';
-  if (k === 'rate_limited') return 'Too many requests — wait a moment and try again.';
-  if (k === 'product_unavailable') return 'This bottle isn’t in the catalog, so it can’t be saved to your account.';
-  return 'Something went wrong on our side. Please try again.';
+  if (k === 'login_required') return tr('Your session ended — sign in again.', '세션이 끝났어요 — 다시 로그인해 주세요.');
+  if (k === 'network_error') return tr('Couldn’t reach the server. Check your connection and try again.', '서버에 연결하지 못했어요. 네트워크를 확인하고 다시 시도해 주세요.');
+  if (k === 'rate_limited') return tr('Too many requests — wait a moment and try again.', '요청이 너무 많아요 — 잠시 후 다시 시도해 주세요.');
+  if (k === 'product_unavailable') return tr('This bottle isn’t in the catalog, so it can’t be saved to your account.', '카탈로그에 없는 바틀이라 계정에 저장할 수 없어요.');
+  return tr('Something went wrong on our side. Please try again.', '서버 쪽에 문제가 생겼어요. 다시 시도해 주세요.');
 }
 
 const TIMEOUT_MS = 15000;
 const PAGE = 50; // 서버 limit 최대값
 const MAX_PAGES = 40; // 2,000개까지 — 무한 루프 방지
 const CONCURRENCY = 4;
+const BATCH_MAX = 100; // 일괄 업로드 한 번에 최대(서버 TastedBatchIn maxItems)
 
-// 직접 추가한 바틀(user:…)은 서버 상품이 아니다
-export const isSyncableId = (id: string): boolean => !!id && !id.startsWith('user:');
+// 직접 추가(user:…)·웹 보완 미영속(user:web_…) 바틀은 서버 상품이 아니다
+export const isSyncableId = (id: string | null | undefined): boolean => {
+  const s = typeof id === 'string' ? id.trim() : '';
+  return !!s && !s.startsWith('user:');
+};
 export const canSync = (): boolean => !!getSession();
 
 interface Resp { status: number; code: string | null; data: unknown }
@@ -147,6 +153,23 @@ export async function removeTasted(id: string): Promise<PushResult> {
   return r.status === 404 && r.code === 'product_not_found' ? 'ok' : toPush(r);
 }
 
+// 시음 기록 일괄 업로드 — POST /v1/users/me/products/tasted:batch { items: [{product_id, tasted_at?}] } (최대 100개).
+// 서버는 전부 적용하거나 전부 적용하지 않는다(2026-11-29 추가). 결과:
+//   ok = 전부 반영 · auth = 로그인 만료 · failed = 서버·네트워크 오류(다음 동기화 때 재시도)
+//   rejected = 그 밖의 거절(서버에 없는 상품이 섞임·검증 오류·일괄 API 없는 서버) → 호출자가 1건씩 다시 보낸다
+export type BatchResult = 'ok' | 'auth' | 'failed' | 'rejected' | 'skipped';
+export async function pushTastedBatch(recs: TastedRecord[]): Promise<BatchResult> {
+  const items = recs.filter((r) => isSyncableId(r.id)).slice(0, BATCH_MAX).map((r) => (
+    typeof r.at === 'number' && isFinite(r.at) ? { product_id: r.id, tasted_at: new Date(r.at).toISOString() } : { product_id: r.id }
+  ));
+  if (!items.length || !canSync()) return 'skipped';
+  const r = await call('POST', '/v1/users/me/products/tasted:batch', { items });
+  if (ok(r)) return 'ok';
+  if (r.status === 401 || r.status === 403) return 'auth';
+  if (r.status === 0 || r.status === 429 || r.status >= 500) return 'failed';
+  return 'rejected';
+}
+
 function toPush(r: Resp): PushResult {
   if (ok(r)) return 'ok';
   if (r.status === 404 && r.code === 'product_not_found') return 'unavailable';
@@ -157,13 +180,15 @@ function toPush(r: Resp): PushResult {
 // ── 관심 · 상품 상태 · 목록 · 요약 ─────────────────────────────────────────
 
 export async function setFavorite(id: string, on: boolean): Promise<CollectionState> {
+  if (!isSyncableId(id)) throw new CollectionError('product_unavailable', 404, 'product_not_found');
   const r = await call(on ? 'PUT' : 'DELETE', `${productPath(id)}/favorite`);
   if (ok(r)) return toState(r.data, id);
   fail(r);
 }
 
-// 상세 화면용 내 상태. 서버 상품이 아니면 null.
+// 상세 화면용 내 상태. 서버 상품이 아니거나 로컬 전용(user:*)이면 요청 없이 null.
 export async function getState(id: string): Promise<CollectionState | null> {
+  if (!isSyncableId(id)) return null;
   const r = await call('GET', productPath(id));
   if (ok(r)) return toState(r.data, id);
   if (r.status === 404 && r.code === 'product_not_found') return null;
@@ -247,7 +272,7 @@ export function planSync(
   const seen = new Set<string>();
   const pull = server.filter((s) => !localIds.has(s.product.id) && !removed.has(s.product.id) && !seen.has(s.product.id) && !!seen.add(s.product.id));
   const push = local.filter((r) => isSyncableId(r.id) && !serverIds.has(r.id) && !localOnly.has(r.id));
-  const remove = [...removed].filter((id) => !localIds.has(id));
+  const remove = [...removed].filter((id) => isSyncableId(id) && !localIds.has(id));
   return { pull, push, remove };
 }
 
@@ -280,8 +305,23 @@ export async function syncTasted(
   let pushed = 0, failed = 0, stop = false;
   const unavailable: string[] = [];
   const done: string[] = [];
+
+  // ① 올릴 기록은 100개씩 일괄 업로드. 일괄이 거절되면(서버에 없는 상품이 섞임·검증 오류·일괄 API 없음) 그 묶음만
+  //    아래 ②에서 1건씩 다시 보내 어느 상품이 문제인지 가린다. 서버·네트워크 오류는 1건씩 다시 두드리지 않고 다음 동기화로.
+  const single: TastedRecord[] = [];
+  for (let i = 0; i < push.length && !stop; i += BATCH_MAX) {
+    const chunk = push.slice(i, i + BATCH_MAX);
+    const r = await pushTastedBatch(chunk);
+    if (r === 'ok') pushed += chunk.length;
+    else if (r === 'auth') { stop = true; failed += push.length - i; }
+    else if (r === 'failed') failed += chunk.length;
+    else single.push(...chunk); // 'rejected'
+  }
+  if (stop) return { pulled, pushed, unavailable, removed: done, failed: failed + remove.length };
+
+  // ② 1건씩: 일괄에서 거절된 묶음 + 이 기기에서 취소한 기록 삭제
   type Job = { kind: 'put'; rec: TastedRecord } | { kind: 'del'; id: string };
-  const queue: Job[] = [...push.map((rec) => ({ kind: 'put' as const, rec })), ...remove.map((id) => ({ kind: 'del' as const, id }))];
+  const queue: Job[] = [...single.map((rec) => ({ kind: 'put' as const, rec })), ...remove.map((id) => ({ kind: 'del' as const, id }))];
   const worker = async () => {
     while (!stop && queue.length) {
       const job = queue.shift()!;

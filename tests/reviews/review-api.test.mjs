@@ -6,7 +6,10 @@ import { mockFetch, reply, loginBody } from '../auth/helpers.mjs';
 
 const S = await import('../../src/auth/session.ts');
 const { reviewApi, ReviewError, reviewErrorMessage, LONG_MIN, LONG_MAX } = await import('../../src/reviews/api.ts');
+const { reviewApi: reviewApiPubOff } = await import('../../src/reviews/api.ts?flags=pub0');
+const { reviewApi: reviewApiPubOn } = await import('../../src/reviews/api.ts?flags=pub1');
 const { FLAVOR_AXES, emptyScores } = await import('../../src/reviews/axes.ts');
+const { setAiConsent, setAiConsentScope, __resetAiConsentForTest } = await import('../../src/legal/aiConsent.ts');
 
 const PID = 'whisky_1975';
 const BASE = `/v1/products/${PID}/reviews`;
@@ -20,7 +23,10 @@ const rawReview = (over = {}) => ({
 });
 
 beforeEach(async () => {
+  __resetAiConsentForTest();
   await S.setSession(loginBody());
+  await setAiConsentScope('user-uuid-1');
+  await setAiConsent('granted');
   S.setForcedLogoutHandler(() => {});
 });
 
@@ -149,4 +155,118 @@ test('세션이 없으면 요청 없이 login_required', async () => {
   const calls = mockFetch(async () => reply(200, rawReview()));
   await assert.rejects(reviewApi.getMine(PID), (e) => e.code === 'login_required');
   assert.equal(calls.length, 0);
+});
+
+// ── 2차 리뷰 5번: 글 리뷰·재분석 전송 직전 AI 동의 재확인 ──
+
+test('[2차 5번] AI 미동의 시 글 리뷰(long)와 retryAnalysis 는 0건 전송으로 차단되고 간단 리뷰(short)는 통과한다', async () => {
+  await setAiConsent('denied');
+  const calls = mockFetch(async () => reply(201, rawReview()));
+
+  await assert.rejects(
+    reviewApi.save(PID, { type: 'long', body: 'rich sherry and gentle peat smoke' }, false),
+    (e) => e instanceof ReviewError && e.code === 'ai_consent_required',
+  );
+  await assert.rejects(
+    reviewApi.retryAnalysis(PID),
+    (e) => e instanceof ReviewError && e.code === 'ai_consent_required',
+  );
+  assert.equal(calls.length, 0);
+
+  // short 리뷰는 AI 를 쓰지 않으므로 정상 통과
+  await reviewApi.save(PID, { type: 'short', scores: { ...emptyScores(), sweet: 6 } }, false);
+  assert.equal(calls.length, 1);
+});
+
+test('[2차 5번] 글 리뷰 POST→409→PUT 재전송 직전 동의가 철회되면 PUT 을 보내지 않고 ai_consent_required 로 차단한다', async () => {
+  const calls = mockFetch(async (req) => {
+    if (req.method === 'POST') {
+      await setAiConsent('denied');
+      return reply(409, err('review_already_exists'));
+    }
+    return reply(200, rawReview({ type: 'long', body: 'updated' }));
+  });
+  await assert.rejects(
+    reviewApi.save(PID, { type: 'long', body: 'rich dried fruit and oak vanilla' }, false),
+    (e) => e instanceof ReviewError && e.code === 'ai_consent_required',
+  );
+  assert.equal(calls.length, 1, 'POST 이후 PUT 재전송이 차단되어야 함');
+  assert.equal(calls[0].method, 'POST');
+});
+
+test('[2차 5번] 글 리뷰 401→refresh 도중 동의가 철회되면 갱신 후 재전송을 보내지 않는다', async () => {
+  const calls = mockFetch(async (req) => {
+    if (req.path === BASE && req.headers.Authorization === 'Bearer ACCESS-1') {
+      return reply(401, err('invalid_access_token'));
+    }
+    if (req.path === '/v1/auth/refresh') {
+      await setAiConsent('denied');
+      return reply(200, loginBody({ access_token: 'ACCESS-2', refresh_token: 'REFRESH-2' }));
+    }
+    return reply(201, rawReview({ type: 'long', body: 'retried' }));
+  });
+  await assert.rejects(
+    reviewApi.save(PID, { type: 'long', body: 'rich dried fruit and oak vanilla' }, false),
+    (e) => e instanceof ReviewError && e.code === 'ai_consent_required',
+  );
+  assert.equal(calls.filter((c) => c.path === BASE).length, 1, 'refresh 후 재전송이 차단되어야 함');
+});
+
+// ── 1.0 App Store 가이드라인 1.2 대응: 타인 공개 리뷰 비노출 및 API 차단 (플래그 모듈 대체로 true/false 독립 검증) ──
+
+test('PUBLIC_REVIEWS_ENABLED=false 모듈에서는 listForProduct 가 네트워크 요청 없이 빈 목록을 반환하고 listMine 은 정상 동작한다', async () => {
+  const calls = mockFetch(async () => reply(200, { items: [rawReview({ author: { nickname: 'OtherUser' }, body: 'other text' })], next_cursor: 'c2' }));
+
+  // 로그인 상태
+  const pageSignedIn = await reviewApiPubOff.listForProduct(PID, null, 5);
+  assert.deepEqual(pageSignedIn, { items: [], nextCursor: null });
+
+  // 비로그인 상태
+  await S.clearSession();
+  const pageAnon = await reviewApiPubOff.listForProduct(PID, 'c1', 5);
+  assert.deepEqual(pageAnon, { items: [], nextCursor: null });
+
+  assert.equal(calls.length, 0, 'PUBLIC_REVIEWS_ENABLED=false 일 때 GET /v1/products/{id}/reviews 요청 금지');
+
+  // 플래그 비활성 상태에서도 내 리뷰 목록(GET /v1/users/me/reviews)은 그대로 동작
+  await S.setSession(loginBody());
+  const mineCalls = mockFetch(async () => reply(200, {
+    items: [rawReview({ id: 'my-1', type: 'long', body: 'my own tasting note', product: { id: PID, name: 'Test Malt', category: '위스키', is_active: true } })],
+    next_cursor: 'next-mine',
+  }));
+  const mine = await reviewApiPubOff.listMine(null, 20);
+  assert.equal(mineCalls.length, 1);
+  assert.equal(mineCalls[0].method, 'GET');
+  assert.equal(mineCalls[0].path, '/v1/users/me/reviews');
+  assert.equal(mine.items.length, 1);
+  assert.equal(mine.items[0].body, 'my own tasting note');
+  assert.equal(mine.nextCursor, 'next-mine');
+});
+
+test('PUBLIC_REVIEWS_ENABLED=true 모듈에서는 listForProduct 가 GET /v1/products/{id}/reviews 를 정상 조회한다', async () => {
+  const pubCalls = mockFetch(async () => reply(200, {
+    items: [rawReview({ id: 'pub-1', author: { nickname: 'OtherUser' } })],
+    next_cursor: 'next-pub',
+  }));
+  const pub = await reviewApiPubOn.listForProduct(PID, 'cur-1', 5);
+  assert.equal(pubCalls.length, 1);
+  assert.equal(pubCalls[0].method, 'GET');
+  assert.equal(pubCalls[0].path, BASE);
+  assert.equal(pub.items.length, 1);
+  assert.equal(pub.items[0].author, 'OtherUser');
+  assert.equal(pub.nextCursor, 'next-pub');
+});
+
+test('로컬 전용(user:web_*, user:*) 바틀은 getMine·save·remove·retryAnalysis·listForProduct 모두 네트워크 요청 0건으로 차단한다', async () => {
+  const calls = mockFetch(async () => reply(200, rawReview()));
+  for (const localId of ['user:web_9f86d081884c7d659a2feaa0c55ad015', 'user:manual-bottle']) {
+    await assert.rejects(reviewApi.getMine(localId), (e) => e instanceof ReviewError && e.code === 'product_unavailable');
+    await assert.rejects(reviewApi.save(localId, { type: 'short', scores: { ...emptyScores(), sweet: 5 } }, false), (e) => e instanceof ReviewError && e.code === 'product_unavailable');
+    await assert.rejects(reviewApi.save(localId, { type: 'long', body: 'rich honey and light smoke' }, true), (e) => e instanceof ReviewError && e.code === 'product_unavailable');
+    await assert.rejects(reviewApi.remove(localId), (e) => e instanceof ReviewError && e.code === 'product_unavailable');
+    await assert.rejects(reviewApi.retryAnalysis(localId), (e) => e instanceof ReviewError && e.code === 'product_unavailable');
+    await assert.rejects(reviewApiPubOn.listForProduct(localId), (e) => e.code === 'product_unavailable');
+    assert.deepEqual(await reviewApiPubOff.listForProduct(localId), { items: [], nextCursor: null });
+  }
+  assert.equal(calls.length, 0, 'user:* id 는 어떤 리뷰 API 요청 URL 에도 들어가면 안 됨');
 });

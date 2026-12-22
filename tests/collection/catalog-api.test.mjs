@@ -7,6 +7,8 @@ import { mockFetch, reply, loginBody } from '../auth/helpers.mjs';
 const S = await import('../../src/auth/session.ts');
 const K = await import('../../src/catalog/api.ts');
 const { reviewApi, ReviewError } = await import('../../src/reviews/api.ts');
+const { reviewApi: reviewApiPubOff } = await import('../../src/reviews/api.ts?flags=pub0');
+const { reviewApi: reviewApiPubOn, ReviewError: ReviewErrorPubOn } = await import('../../src/reviews/api.ts?flags=pub1');
 
 const err = (code) => ({ error: { code, message: 'x' } });
 const PID = 'whisky_wd_0695';
@@ -98,9 +100,9 @@ test('도감: 국가 목록·국가별 상품(커서·필터)', async () => {
     : reply(200, { country: { iso: '392', code: 'JP', name_en: 'Japan', total: 1557, categories: {} }, items: [{ product: { id: 'sake_0474', name: '獺祭', brand: '獺祭', category: '사케', region: '야마구치현', abv: null, image_url: null }, is_favorite: null, tasted_at: null }], next_cursor: 'c2' })));
   const cs = await K.getDogamCountries();
   assert.deepEqual([cs.countryCount, cs.countries[0].nameEn, cs.countries[0].total, cs.countries[0].tasted], [88, 'Japan', 1557, null]);
-  const p = await K.getCountryProducts('392', { category: '사케', cursor: 'c1', limit: 50 });
+  const p = await K.getCountryProducts('392', { category: '사케', cursor: 'c1', limit: 50, q: '  獺祭 ' });
   const q = new URL(calls[1].url).searchParams;
-  assert.deepEqual([calls[1].path, q.get('category'), q.get('cursor'), q.get('limit')], ['/v1/dogam/countries/392/products', '사케', 'c1', '50']);
+  assert.deepEqual([calls[1].path, q.get('category'), q.get('cursor'), q.get('limit'), q.get('q')], ['/v1/dogam/countries/392/products', '사케', 'c1', '50', '獺祭']);
   assert.deepEqual([p.items[0].product.id, p.items[0].product.region, p.nextCursor, p.country.total], ['sake_0474', '야마구치현', 'c2', 1557]);
 });
 
@@ -119,16 +121,40 @@ const rawReview = (over = {}) => ({
   created_at: '2026-11-20T00:00:00Z', updated_at: '2026-11-21T00:00:00Z', ...over,
 });
 
-test('listForProduct: 비로그인도 된다(토큰 없이), 작성자·작성일 포함', async () => {
+test('listForProduct: 플래그 false 에서는 요청 없이 빈 목록, 플래그 true 에서는 비로그인·작성자·작성일 포함', async () => {
   await S.clearSession();
+  const blockedCalls = mockFetch(async () => reply(200, { items: [rawReview()], next_cursor: 'n2' }));
+  const blocked = await reviewApiPubOff.listForProduct(PID, null, 5);
+  assert.deepEqual(blocked, { items: [], nextCursor: null });
+  assert.equal(blockedCalls.length, 0);
+
   const calls = mockFetch(async () => reply(200, { items: [rawReview()], next_cursor: 'n2' }));
-  const p = await reviewApi.listForProduct(PID, null, 5);
+  const p = await reviewApiPubOn.listForProduct(PID, null, 5);
   assert.equal(calls[0].headers.Authorization, undefined);
   assert.equal(calls[0].path, `/v1/products/${PID}/reviews`);
   assert.equal(new URL(calls[0].url).searchParams.get('limit'), '5');
   assert.deepEqual([p.items[0].author, p.items[0].createdAt, p.items[0].scores.sweet, p.nextCursor], ['Taster', Date.parse('2026-11-20T00:00:00Z'), 7, 'n2']);
   mockFetch(async () => reply(404, err('product_not_found')));
-  await assert.rejects(reviewApi.listForProduct('user:x'), (e) => e instanceof ReviewError && e.code === 'product_unavailable');
+  await assert.rejects(
+    reviewApiPubOn.listForProduct('missing_prod_id', null, 10),
+    (e) => e instanceof ReviewErrorPubOn && e.code === 'product_unavailable',
+  );
+  const localCalls = mockFetch(async () => reply(200, { items: [rawReview()], next_cursor: null }));
+  await assert.rejects(
+    reviewApiPubOn.listForProduct('user:web_abcdef1234', null, 10),
+    (e) => e instanceof ReviewErrorPubOn && e.code === 'product_unavailable',
+  );
+  assert.equal(localCalls.length, 0, 'user:web_* 는 공개 리뷰 요청도 보내지 않음');
+});
+
+test('카탈로그 상세·향미·추천 API 는 user:web_* 등 로컬 전용 id 로 네트워크 요청을 보내지 않는다', async () => {
+  const calls = mockFetch(async () => reply(200, {}));
+  for (const id of ['user:web_9f86d081884c7d659a2feaa0c55ad015', 'user:manual']) {
+    await assert.rejects(K.getProduct(id), (e) => e instanceof K.CatalogError && e.kind === 'unavailable');
+    await assert.rejects(K.getFlavor(id), (e) => e instanceof K.CatalogError && e.kind === 'unavailable');
+    await assert.rejects(K.getRecommendations(id, 5), (e) => e instanceof K.CatalogError && e.kind === 'unavailable');
+  }
+  assert.equal(calls.length, 0);
 });
 
 test('listMine: GET /v1/users/me/reviews, 상품 정보 포함, 비로그인은 login_required', async () => {

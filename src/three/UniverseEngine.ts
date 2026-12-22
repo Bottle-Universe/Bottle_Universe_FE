@@ -1,8 +1,15 @@
 // UniverseEngine — universe-3d.js(three.js 웹컴포넌트)를 expo-gl/expo-three로 이식한 코어.
-// 향미 우주(밤하늘 큐브) ↔ 국가 원산지 지구본, 전환 시 점들이 1초간 모프.
+// 향미 우주(밤하늘 큐브) ↔ 국가 원산지 지구본, UI와 같은 시점에 장면 전환.
+import { constellationSegments } from './constellation';
+import { birthDuration, birthFrame, moveDust } from './starBirth';
 import * as THREE from 'three';
+import { createRenderer } from './createRenderer';
+import { Platform } from 'react-native';
+import { coast, sampleVelocity } from './globeMotion';
+import { backdropScale, clampZoom, fogRange, START_R } from './zoom';
 import { ExpoWebGLRenderingContext } from 'expo-gl';
 import { feature as topoFeature } from 'topojson-client';
+import { C, CAT_INK } from '../theme/tokens';
 import { BU } from '../data/bottles';
 import { bus, CountryInfo } from '../lib/events';
 import { countryEn, DogamBottle } from '../data/dogam';
@@ -16,18 +23,20 @@ const WORLD = require('../../assets/countries-50m.json');
 const _REG = require('../../assets/dogam/regions.json');
 const REGIONS = ((_REG && _REG.default) || _REG) as Record<string, [number, number]>;
 
-const PAPER = 0xf3f2f2, NIGHT = 0x0b0e1a; // NIGHT = 인디고 나이트 우주 배경
-const NEON: Record<string, string> = { sake: '#7dd8e8', wine: '#e57fae', beer: '#f0c96a', whisky: '#eef0fa' };
-const GINK: Record<string, string> = { sake: '#0088b0', wine: '#d6006c', beer: '#a87f00', whisky: '#8a4517' };
-const UNK_INK = '#201e1d';
+const NEON: Record<string, string> = CAT_INK;
+const GINK: Record<string, string> = CAT_INK;
+const UNK_INK = C.unkInk;
+const Z_AXIS = new THREE.Vector3(0, 0, 1);
 
 export interface LabelOut { id: string; text: string; x: number; y: number }
 export interface EngineCallbacks {
+  onPresented: (mode: 'space' | 'globe' | null) => void;
+  onBirthEnd: () => void;
   onLabels: (labels: LabelOut[], darkInk: boolean) => void;
 }
 
 // 렌더 포인트 — 별자리(시음 레코드) / 지구본(데이터셋 국가 바틀) 공통 경량 표현
-interface PointB { id: string; cat: string; cl: string; pos: number[]; fpos: number[]; lbl: boolean; ko: string }
+interface PointB { id: string; cat: string; cl: string; pos: number[]; lbl: boolean; ko: string }
 
 interface PointGroup {
   core: THREE.Points; glow: THREE.Points; geo: THREE.BufferGeometry;
@@ -43,52 +52,64 @@ export class UniverseEngine {
   private ren!: THREE.WebGLRenderer;
   private scene!: THREE.Scene;
   private cam!: THREE.PerspectiveCamera;
+  private _fog!: THREE.Fog;
   private ptW = 1; private ptH = 1;
   private ready = false;
   private raf: number | null = null;
 
   // 카메라 구면 좌표 + 트윈 목표
-  private _sph = { r: 13.2, th: 0.7, ph: 1.15 };
-  private _goal = { r: 13.2, th: 0.7, ph: 1.15 };
+  private _sph = { r: START_R.space, th: 0.7, ph: 1.15 };
+  private _goal = { r: START_R.space, th: 0.7, ph: 1.15 };
   private _tgt: [number, number, number] = [0, 0, 0];
   private _tgtGoal: [number, number, number] = [0, 0, 0];
   private _idleAt = 0;
-  private _m = 1; private _mGoal = 1; // 1=우주, 0=지구본
+  private mode: 'space' | 'globe';
+  private pendingPresentation = true;
+  private presentationTicks = 0;
+  private lastFrame = 0;
   private _auto = true;
   private _focusId = '';
-  private _focusB: Bottle | null = null;
   private _catsAttr = '';
   private _hiddenSet = new Set<string>();
   private _onlySet: Set<string> | null = null;
   private _neon = NEON;
-  private _inkDark: boolean | null = null;
-  private _visible = true; // 우주 화면 표시 여부 (렌더 게이팅)
+  private _visible = false; // 우주 화면 표시 여부 (렌더 게이팅)
   private _showCatLines = false;
 
   // 씬 객체
+  // 모드 전환마다 셰이더를 폐기하고 다시 컴파일하지 않도록 주종별 재질을 재사용한다.
+  private pointMaterials = new Map<string, { core: THREE.PointsMaterial; glow: THREE.PointsMaterial }>();
+  // 우주 배경(잔별·은하수·성운)의 반짝임 셰이더가 공유하는 시간 — 프레임마다 값 하나만 바꾼다.
+  private _time = { value: 0 };
+  private _nebula?: THREE.Mesh;
+  private _starfield: THREE.Points[] = [];
   private _points: Record<string, PointGroup> = {};
-  private _grpGlobe = false;
+
   private _byId: Record<string, Bottle> = {};
   private _globe!: THREE.Group;
   private _globeMesh!: THREE.Mesh;
+  private _outline!: THREE.Mesh;
+  private _backing!: THREE.Mesh;
   private _GR = 2.2;
-  private _map!: MapTexture;
-  private _spark!: THREE.Points;
-  private _sparkMat!: THREE.PointsMaterial;
+  private _map?: MapTexture;
+  private warmup?: number;
   private _marker!: THREE.Sprite;
   private _dotTex!: THREE.Texture;
   private _glowTex!: THREE.Texture;
   private _ringTex!: THREE.Texture;
   private _lines: THREE.Line[] = [];
-  private _catLines: THREE.Line[] = [];
+  private _catLines: THREE.LineSegments[] = [];
   private _ctryLines: THREE.Line[] = [];
+  private birth: {
+    lastFrame: number | null; elapsed: number; duration: number; dust: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
+    halo: THREE.Sprite; ring: THREE.Sprite;
+  } | null = null;
   private _fx: { s: THREE.Sprite; t0: number; dur: number }[] = [];
   private _ray!: THREE.Raycaster;
 
   // 국가
   private _features: Feature[] | null = null;
   private _featById: Record<string, Feature> = {};
-  private _lastDrunk: Record<string, number> = {}; // 국가별 시음 수 스냅샷 — 변경분만 지도 리페인트
   private _country: Feature | null = null;
   private _countryBottles: DogamBottle[] = []; // 선택 국가의 데이터셋 바틀(핀용, 상한 적용)
   private static PIN_CAP = 600; // 앱 데이터(오프라인 대비)로 그릴 때 국가당 핀 상한
@@ -102,6 +123,9 @@ export class UniverseEngine {
   // 입력
   private _pts = new Map<number, [number, number]>();
   private _moved = 0;
+  private dragTime = 0;
+  private spin = 0;
+  private frameQueued = false;
   private _pinch: number | null = null;
   private _cent: [number, number] | null = null;
 
@@ -111,8 +135,7 @@ export class UniverseEngine {
 
   constructor(cb: EngineCallbacks, initial: { mode: 'space' | 'globe'; focusId: string; cats: string; hiddenIds: string; onlyIds: string; autoRotate: boolean; showCatLines?: boolean }) {
     this.cb = cb;
-    this._mGoal = initial.mode === 'globe' ? 0 : 1;
-    this._m = this._mGoal;
+    this.mode = initial.mode;
     this._focusId = initial.focusId;
     this._catsAttr = initial.cats;
     this._hiddenSet = this.parseCsv(initial.hiddenIds);
@@ -126,120 +149,82 @@ export class UniverseEngine {
     console.log('[BU] init start, ptW=', ptW, 'ptH=', ptH, 'bufW=', gl.drawingBufferWidth, 'bufH=', gl.drawingBufferHeight);
     this.gl = gl; this.ptW = ptW; this.ptH = ptH;
 
-    // ── expo-gl 네이티브 컨텍스트 패치 ─────────────────────────────
-    // 네이티브 expo-gl은 브라우저 전용 WebGL API 일부를 미구현.
-    // Three.js r163+이 초기화 중 이를 접근하면 조용히 실패 → 흰화면·무로그.
-    const glAny = gl as unknown as Record<string, unknown>;
-
-    // gl.canvas — Three.js WebGLState.reset()이 gl.canvas.width/height를 읽음.
-    // 네이티브에는 canvas 프로퍼티가 없으므로 drawingBuffer 크기를 반환하는 getter 추가.
-    if (!glAny['canvas']) {
-      Object.defineProperty(glAny, 'canvas', {
-        configurable: true,
-        get: () => ({ width: (gl as ExpoWebGLRenderingContext).drawingBufferWidth, height: (gl as ExpoWebGLRenderingContext).drawingBufferHeight }),
-      });
-    }
-
-    // gl.getContextAttributes — Three.js 생성자가 alpha 여부를 읽음.
-    // 없거나 null 반환 시 ".alpha" 접근에서 TypeError → 렌더러 생성 실패.
-    if (typeof glAny['getContextAttributes'] !== 'function') {
-      glAny['getContextAttributes'] = () => ({ alpha: true, depth: true, stencil: false, antialias: false, premultipliedAlpha: true, preserveDrawingBuffer: false });
-    }
-
     const T = THREE;
     const scene = (this.scene = new T.Scene());
-    this._paperC = new T.Color(PAPER); this._nightC = new T.Color(NIGHT);
-    this._bgc = new T.Color(PAPER);
-    scene.background = this._bgc;
-    scene.fog = new T.Fog(PAPER, 11, 32);
-    (scene.fog as THREE.Fog).color = this._bgc;
+    const fog = fogRange(this.mode, START_R[this.mode]);
+    this._fog = scene.fog = new T.Fog(C.night, fog.near, fog.far); // 거리에 따라 frame 에서 갱신
     this.cam = new T.PerspectiveCamera(50, Math.max(ptW, 1) / Math.max(ptH, 1), 0.1, 100);
 
-    // 캔버스 심 — Three.js가 필요로 하는 최소 인터페이스 제공.
-    // updateStyle=false로 style 접근은 생략; getContext는 context 직접 전달로 불필요.
-    const canvasShim = {
-      width: gl.drawingBufferWidth,
-      height: gl.drawingBufferHeight,
-      style: {},
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      dispatchEvent: () => false,
-      clientWidth: gl.drawingBufferWidth,
-      clientHeight: gl.drawingBufferHeight,
-    } as unknown as HTMLCanvasElement;
-
-    console.log('[BU] creating WebGLRenderer, hasGetContextAttrs=', typeof (gl as unknown as Record<string,unknown>)['getContextAttributes'], 'hasCanvas=', !!(gl as unknown as Record<string,unknown>)['canvas']);
-    // Three.js r163+은 `context instanceof WebGLRenderingContext`이면 WebGL1로 간주해 throw한다.
-    // expo-gl 네이티브 컨텍스트는 클래스명이 WebGLRenderingContext이지만 실제로는 OpenGL ES 3.0(=WebGL2 상당)이다.
-    // 따라서 렌더러 생성 순간에만 전역 WebGLRenderingContext를 가려 이 오탐 검사를 통과시킨다. (three는 WebGL2RenderingContext를 참조하지 않음)
-    const glGlobal = globalThis as unknown as { WebGLRenderingContext?: unknown };
-    const savedWGLRC = glGlobal.WebGLRenderingContext;
-    glGlobal.WebGLRenderingContext = undefined;
-    let ren: THREE.WebGLRenderer;
-    try {
-      ren = this.ren = new THREE.WebGLRenderer({
-        canvas: canvasShim,
-        context: gl as unknown as WebGL2RenderingContext,
-        antialias: false,
-      });
-    } finally {
-      glGlobal.WebGLRenderingContext = savedWGLRC;
-    }
-    console.log('[BU] WebGLRenderer created OK');
-    // updateStyle=false — 웹에서 three가 캔버스 CSS 크기를 물리 픽셀(DPR배)로 덮어써 반쪽/찌그러짐 나는 것 방지
-    ren.setSize(gl.drawingBufferWidth, gl.drawingBufferHeight, false);
-    ren.setClearColor(this._bgc);
+    const ren = this.ren = createRenderer(gl);
+    ren.setClearColor(0, 0);
 
     this._dotTex = dotTexture();
     this._glowTex = glowTexture();
     this._ringTex = ringTexture();
 
-    this.syncById();
-
-    this._m = this._mGoal;
-    this._sph.r = this._goal.r = this._m > 0.5 ? 13.2 : 10.5;
-    this.buildPoints();
+    this._sph.r = this._goal.r = START_R[this.mode];
 
     // 중앙 코어 구 — 국가 단위 지구본
     const globe = new T.Group();
     const GR = this._GR;
-    this._map = new MapTexture();
-    this._globeMesh = new T.Mesh(new T.SphereGeometry(GR, 128, 96), new T.MeshBasicMaterial({ map: this._map.tex }));
-    this._map.bind(this._globeMesh.material as THREE.MeshBasicMaterial); // paint마다 텍스처 재바인딩(웹 업로드 보장)
-    globe.add(this._globeMesh);
-    globe.add(new T.Mesh(new T.SphereGeometry(GR * 1.02, 48, 32), new T.MeshBasicMaterial({ color: 0xa9a5a5, side: T.BackSide })));
-    const gratMat = new T.LineBasicMaterial({ color: 0xbab6b6, transparent: true, opacity: 0.5 });
-    const eqMat = new T.LineBasicMaterial({ color: 0x0088b0, transparent: true, opacity: 0.55 });
-    const circleGeo = (fn: (a: number) => THREE.Vector3) => {
-      const pts: THREE.Vector3[] = [];
-      for (let i = 0; i <= 72; i++) pts.push(fn((i / 72) * Math.PI * 2));
-      return new T.BufferGeometry().setFromPoints(pts);
+    // 대기의 푸른 가장자리는 구의 정점에서 계산해 별도 렌더 패스를 피한다.
+    const earth = new T.MeshBasicMaterial();
+    earth.onBeforeCompile = shader => {
+      shader.vertexShader = 'varying float rimLight;\n' + shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        float edge = 1.0 - clamp(normalize(normalMatrix * normal).z, 0.0, 1.0);
+        rimLight = edge * edge * edge;`);
+      shader.fragmentShader = 'varying float rimLight;\n' + shader.fragmentShader.replace(
+        '#include <opaque_fragment>',
+        `outgoingLight += vec3(0.12, 0.22, 0.43) * rimLight;
+        #include <opaque_fragment>`);
     };
+    this._globeMesh = new T.Mesh(new T.SphereGeometry(GR, 80, 56), earth);
+    globe.add(this._globeMesh);
+    // iOS EXGL은 확대 시 화면 가장자리에 걸친 큰 삼각형을 통째로 빠뜨리곤 한다(뒤의 대기 구가 조각처럼 비침).
+    // 같은 지도를 입힌 구를 살짝 안쪽에, 삼각형 경계가 겹치지 않게 다른 분할로 한 겹 더 두어 빈틈을 메운다.
+    // 지구본 전체가 화면에 들어올 때는 필요 없어서, 확대했을 때만 켠다(updateOutline).
+    this._backing = new T.Mesh(new T.SphereGeometry(GR * 0.996, 101, 75), earth);
+    this._backing.renderOrder = 1;
+    this._backing.visible = false;
+    globe.add(this._backing);
+    // 지구 뒤를 바다색으로 막아, 그래도 빠진 삼각형이 있으면 밝은 조각 대신 어두운 바다처럼 보이게 한다.
+    globe.add(new T.Mesh(new T.SphereGeometry(GR * 1.009, 48, 32), new T.MeshBasicMaterial({ color: C.sea, side: T.BackSide })));
+    // 지구본의 하늘색 외곽선 — 카메라를 향한 얇은 고리를 매 프레임 실루엣 위치에 맞춘다(updateOutline).
+    this._outline = new T.Mesh(new T.RingGeometry(1, 1.009, 160), new T.MeshBasicMaterial({ color: 0x8197bc, side: T.DoubleSide }));
+    globe.add(this._outline);
+    const gratMat = new T.LineBasicMaterial({ color: 0xb6c7ec, transparent: true, opacity: 0.18 });
+    const eqMat = new T.LineBasicMaterial({ color: 0xabbddf, transparent: true, opacity: 0.36 });
+    // 위경선을 한 버퍼에 모으고 적도만 별도 색으로 그린다.
+    const grid: THREE.Vector3[] = [];
+    const equator: THREE.Vector3[] = [];
+    const circle = (points: THREE.Vector3[], fn: (a: number) => THREE.Vector3) => {
+      let prev = fn(0);
+      for (let i = 1; i <= 96; i++) {
+        const next = fn(i * Math.PI / 48);
+        points.push(prev, next);
+        prev = next;
+      }
+    };
+    const radius = GR * 1.001;
     for (let la = -60; la <= 60; la += 30) {
-      const ph = (la * Math.PI) / 180, y = GR * Math.sin(ph), rc = GR * Math.cos(ph);
-      globe.add(new T.Line(circleGeo((a) => new T.Vector3(rc * Math.cos(a) * 1.001, y, rc * Math.sin(a) * 1.001)), la === 0 ? eqMat : gratMat));
+      const ph = la * Math.PI / 180, y = radius * Math.sin(ph), rc = radius * Math.cos(ph);
+      circle(la === 0 ? equator : grid, a => new T.Vector3(rc * Math.cos(a), y, rc * Math.sin(a)));
     }
     for (let lo = 0; lo < 180; lo += 30) {
-      const lr = (lo * Math.PI) / 180;
-      globe.add(new T.Line(circleGeo((a) => new T.Vector3(GR * Math.sin(a) * Math.cos(lr) * 1.001, GR * Math.cos(a) * 1.001, GR * Math.sin(a) * Math.sin(lr) * 1.001)), gratMat));
+      const lr = lo * Math.PI / 180;
+      circle(grid, a => new T.Vector3(radius * Math.sin(a) * Math.cos(lr), radius * Math.cos(a), radius * Math.sin(a) * Math.sin(lr)));
     }
+    globe.add(new T.LineSegments(new T.BufferGeometry().setFromPoints(grid), gratMat));
+    globe.add(new T.LineSegments(new T.BufferGeometry().setFromPoints(equator), eqMat));
     scene.add(globe); this._globe = globe;
 
-    // 우주 먼지 300개
-    const SN = 300;
-    const sPos = new Float32Array(SN * 3), sBase = new Float32Array(SN * 3), sPh = new Float32Array(SN);
-    for (let si = 0; si < SN; si++) {
-      for (let ax = 0; ax < 3; ax++) sBase[si * 3 + ax] = sPos[si * 3 + ax] = (this.rand(si, ax) - 0.5) * 9.2;
-      sPh[si] = this.rand(si, 3) * Math.PI * 2;
-    }
-    const sGeo = new T.BufferGeometry(); sGeo.setAttribute('position', new T.BufferAttribute(sPos, 3));
-    this._sparkMat = new T.PointsMaterial({ map: this._glowTex, color: 0x8ecae6, size: 0.3, transparent: true, opacity: 0, depthWrite: false, blending: T.AdditiveBlending, sizeAttenuation: true });
-    this._spark = new T.Points(sGeo, this._sparkMat);
-    this._spark.userData = { base: sBase, ph: sPh, n: SN };
-    scene.add(this._spark);
+    // 우주 배경 — 잔별·은하수 띠·성운. 별자리와 지구본 두 모드가 같은 밤하늘을 쓴다.
+    this.addStarfield(scene);
 
     // 선택 마커 (링 스프라이트)
-    this._marker = new T.Sprite(new T.SpriteMaterial({ map: this._ringTex, color: 0x201e1d, transparent: true, opacity: 0.95, depthTest: false }));
+    this._marker = new T.Sprite(new T.SpriteMaterial({ map: this._ringTex, color: C.text, transparent: true, opacity: 0.95, depthTest: false }));
     this._marker.visible = false; this._marker.renderOrder = 9;
     scene.add(this._marker);
 
@@ -247,56 +232,226 @@ export class UniverseEngine {
     (this._ray.params.Points as { threshold: number }).threshold = 0.3;
 
     this.loadCountries();
+    this.syncById();
+    this.buildPoints();
 
-    this.buildLabels();
     this.ready = true;
+    // 첫 화면의 터치 처리와 경쟁하지 않도록 유휴 시간에 지도와 셰이더를 준비한다.
+    if (typeof requestIdleCallback === 'function') {
+      this.warmup = requestIdleCallback(() => {
+        this.warmup = undefined;
+        if (!this.ready || this._map) return;
+        this.prepareMap();
+        this.ren.compile(this._globe, this.cam, this.scene);
+      });
+    }
     this._env();
-    this.applyCats();
     this.applyFocus(false);
 
     // 버스 구독
     this._off.push(bus.on('bu-data-updated', () => {
       this.syncById();
-      this.buildLabels(); this.buildPoints();
-      // 지도 색칠은 바뀐 국가만 증분 리페인트(고해상도 전체 paint는 등록마다 프리즈라 회피).
-      // 많이 바뀌면(계정 로드 등) 전체 paint로 폴백.
-      if (this._features) {
-        const cur = BU.drunkByCountry();
-        const changed: string[] = [];
-        for (const iso in cur) if (cur[iso] !== (this._lastDrunk[iso] || 0)) changed.push(iso);
-        for (const iso in this._lastDrunk) if (this._lastDrunk[iso] && !(iso in cur)) changed.push(iso);
-        if (changed.length > 4) {
-          this._map.paint(this._features, this.mapStats());
-        } else if (changed.length > 0) {
-          const stats = this.mapStats();
-          this._map.repaintSome(changed.filter((iso) => this._featById[iso]).map((iso) => ({ f: this._featById[iso], stat: stats[iso] })));
-        }
-        this._lastDrunk = cur;
-      }
+      this.buildPoints();
+      if (this._map) this._map.paint(this.mapStats());
       if (this._country) this.emitCountry(this._country);
     }));
-    // 도감 국가 요약이 서버 값으로 바뀌면 지도 전체를 다시 칠하고 선택 국가 정보를 갱신
+    // 도감 국가 요약이 서버 값으로 바뀌면 색이 달라진 국가만 칠하고 선택 국가 정보를 갱신
     this._off.push(bus.on('bu-atlas-updated', () => {
-      if (this._features) this._map.paint(this._features, this.mapStats());
+      this._map?.paint(this.mapStats());
       if (this._country) this.emitCountry(this._country);
     }));
     this._off.push(bus.on('bu-pulse', ({ id }) => this.reveal(id)));
     this._off.push(bus.on('bu-country-clear', () => this.deselectCountry()));
 
     this._idleAt = this.now();
-    const loop = () => {
-      this.raf = requestAnimationFrame(loop);
-      // 우주 화면이 보일 때만 렌더 — 스캐너/과제/계정 탭에선 뒤에서 헛도는 비용 제거
-      if (this._visible) { try { this.frame(this.now()); } catch (e) { if (!this._renderErrLogged) { this._renderErrLogged = true; console.error('[BU render]', e); } } }
-    };
-    this.raf = requestAnimationFrame(loop);
   }
 
-  private _paperC!: THREE.Color; private _nightC!: THREE.Color; private _bgc!: THREE.Color;
+  private loop = () => {
+    if (!this._visible || !this.ready) return;
+    this.raf = requestAnimationFrame(this.loop);
+    // iOS는 GL 작업을 마친 뒤 다음 디스플레이 주기에 렌더버퍼를 표시한다.
+    if (this.presentationTicks > 0) {
+      if (--this.presentationTicks === 0) this.cb.onPresented(this.mode);
+      return;
+    }
+    const now = this.now();
+    const idle = !this._pts.size && !this.birth && !this._fx.length && now - this._idleAt > 800;
+    if (!this.pendingPresentation && idle && now - this.lastFrame < 1000 / 30 - 1) return;
+    try {
+      // iOS EXGL은 제출과 표시가 비동기다. 오래된 회전 프레임을 쌓지 않는다.
+      if (this.frameQueued) {
+        this.gl.flushEXP?.();
+        this.frameQueued = false;
+      }
+      this.frame(this.now());
+    } catch (e) {
+      if (!this._renderErrLogged) { this._renderErrLogged = true; console.error('[BU render]', e); }
+    }
+  };
+
+
+  // 점 재질에 위치 기반 위상으로 크기·밝기 반짝임을 더한다. 계산은 GPU에서만 하고 CPU는 시간 값 하나만 넘긴다.
+  private twinkle(mat: THREE.PointsMaterial, sizeAmp: number, alphaAmp: number, speed: number) {
+    const time = this._time;
+    mat.customProgramCacheKey = () => `tw${sizeAmp}_${alphaAmp}_${speed}`;
+    mat.onBeforeCompile = shader => {
+      shader.uniforms.uTime = time;
+      shader.vertexShader = 'uniform float uTime;\nvarying float vTw;\n' + shader.vertexShader.replace(
+        'gl_PointSize = size;',
+        `float twPh = fract(sin(dot(position.xyz, vec3(12.9898, 78.233, 37.719))) * 43758.5453) * 6.2832;
+        float twS = sin(uTime * ${speed.toFixed(3)} * (0.6 + 0.8 * fract(twPh * 1.37)) + twPh);
+        vTw = 1.0 - ${alphaAmp.toFixed(3)} * (0.5 - 0.5 * twS);
+        gl_PointSize = size * (1.0 + ${sizeAmp.toFixed(3)} * twS);`);
+      shader.fragmentShader = 'varying float vTw;\n' + shader.fragmentShader.replace(
+        '#include <alphatest_fragment>',
+        'diffuseColor.a *= vTw;\n#include <alphatest_fragment>');
+    };
+  }
+
+  private addStarfield(scene: THREE.Scene) {
+    const T = THREE;
+    let seed = 0x2f6b1d3;
+    const rnd = () => { // mulberry32 — 매 실행 같은 하늘
+      seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const gauss = () => (rnd() + rnd() + rnd() - 1.5) / 1.5; // -1..1 근사 정규분포
+    const px = Math.max(1, (this.gl?.drawingBufferWidth || this.ptW) / Math.max(1, this.ptW));
+    // 은하수 띠 — 기울어진 대원(大圓). 띠 위의 점은 이 좌표계에서 만든 뒤 회전한다.
+    const band = new T.Quaternion().setFromEuler(new T.Euler(0.42, 0.3, 0.62));
+    const v = new T.Vector3();
+    const onBand = (spread: number) => {
+      const a = rnd() * Math.PI * 2, lat = gauss() * spread;
+      v.set(Math.cos(a) * Math.cos(lat), Math.sin(lat), Math.sin(a) * Math.cos(lat)).applyQuaternion(band);
+      return v;
+    };
+    const onSphere = () => {
+      const z = rnd() * 2 - 1, a = rnd() * Math.PI * 2, r = Math.sqrt(1 - z * z);
+      return v.set(r * Math.cos(a), z, r * Math.sin(a));
+    };
+    const tints = [[1, 1, 1], [1, 0.94, 0.86], [1, 0.86, 0.72], [0.8, 0.88, 1], [0.86, 0.82, 1]];
+    const layer = (count: number, dir: () => THREE.Vector3, sizePt: number, opacity: number, tw?: [number, number, number]) => {
+      const pos = new Float32Array(count * 3), col = new Float32Array(count * 3);
+      for (let i = 0; i < count; i++) {
+        const d = 18 + rnd() * 12;
+        dir().multiplyScalar(d).toArray(pos, i * 3);
+        const c = tints[Math.floor(rnd() * tints.length)], k = 0.45 + rnd() * 0.55;
+        col.set([c[0] * k, c[1] * k, c[2] * k], i * 3);
+      }
+      const g = new T.BufferGeometry();
+      g.setAttribute('position', new T.BufferAttribute(pos, 3));
+      g.setAttribute('color', new T.BufferAttribute(col, 3));
+      const m = new T.PointsMaterial({ map: this._dotTex, size: sizePt * px, sizeAttenuation: false, vertexColors: true,
+        transparent: true, opacity, depthWrite: false, fog: false, blending: T.AdditiveBlending });
+      if (tw) this.twinkle(m, tw[0], tw[1], tw[2]);
+      const p = new T.Points(g, m); p.frustumCulled = false; p.renderOrder = -5;
+      scene.add(p);
+      this._starfield.push(p);
+    };
+    layer(1900, onSphere, 1.6, 0.85); // 잔별
+    layer(2600, () => onBand(0.16), 1.3, 0.7); // 은하수 띠의 촘촘한 별 먼지
+    layer(260, onSphere, 2.8, 1, [0.35, 0.55, 1.4]); // 반짝이는 밝은 별
+    this.addNebula(scene, rnd, gauss, onBand, onSphere);
+  }
+
+  // 성운 안개 — 뷰 공간 빌보드 사각형을 한 번에 그린다. 큰 점 스프라이트와 달리 화면 가장자리에서 뚝 끊기지 않고,
+  // 셰이더는 가우시안 하나뿐이라 가볍다. 겹침 면적을 줄이려 띠 위에 적당한 크기로만 둔다.
+  // iOS EXGL은 화면 가장자리에 걸친 큰 삼각형을 통째로 빠뜨려, 회전 중 구름이 대각선으로 갈라지며 번쩍였다.
+  // 그래서 사각형은 화면 축에 맞춰 두고 정점 셰이더에서 화면 안으로 잘라, 어떤 삼각형도 가장자리에 걸치지 않게 한다.
+  // 구름의 기울기·늘림은 사각형 대신 uv(타원 좌표) 쪽에서 표현한다.
+  private addNebula(scene: THREE.Scene, rnd: () => number, gauss: () => number, onBand: (s: number) => THREE.Vector3, onSphere: () => THREE.Vector3) {
+    const T = THREE;
+    const palette = [[0.42, 0.3, 0.95], [0.2, 0.36, 0.95], [0.75, 0.28, 0.66], [0.16, 0.62, 0.74], [0.85, 0.5, 0.3]];
+    const N = 24;
+    const center = new Float32Array(N * 4 * 3), extent = new Float32Array(N * 4 * 2), toEllipse = new Float32Array(N * 4 * 4);
+    const tint = new Float32Array(N * 4 * 4), uv = new Float32Array(N * 4 * 2);
+    const index: number[] = [];
+    for (let i = 0; i < N; i++) {
+      const banded = i < 20;
+      const c = (banded ? onBand(0.11) : onSphere()).multiplyScalar(26 + rnd() * 5);
+      const rad = banded ? 3.2 + rnd() * 2.8 : 2.4 + rnd() * 1.8;
+      // 띠를 따라 색이 천천히 바뀌도록 이웃끼리 비슷한 색을 고른다.
+      const pick = Math.floor(banded ? (i / 20) * 3 + gauss() * 0.6 + 1 : rnd() * 5);
+      const pc = palette[((pick % 5) + 5) % 5];
+      const alpha = (banded ? 0.34 : 0.15) * (0.6 + rnd() * 0.6);
+      // 타원을 회전·늘려 둥근 얼룩 대신 길쭉한 구름 결을 만든다(장축 rad·stretch, 단축 rad).
+      const ang = rnd() * Math.PI, stretch = 1 + rnd() * 0.9;
+      const ca = Math.cos(ang), sa = Math.sin(ang), a = rad * stretch;
+      // 회전한 타원을 감싸는 화면 축 정렬 사각형의 반폭·반높이
+      const ex = Math.hypot(a * ca, rad * sa), ey = Math.hypot(a * sa, rad * ca);
+      // 뷰 공간 오프셋 → 타원 좌표(단위원) 변환의 두 행
+      const inv = [ca / a, sa / a, -sa / rad, ca / rad];
+      for (let k = 0; k < 4; k++) {
+        const o = i * 4 + k;
+        c.toArray(center, o * 3);
+        extent.set([ex, ey], o * 2);
+        toEllipse.set(inv, o * 4);
+        tint.set([pc[0], pc[1], pc[2], alpha], o * 4);
+      }
+      uv.set([-1, -1, 1, -1, 1, 1, -1, 1], i * 8);
+      const b = i * 4;
+      index.push(b, b + 1, b + 2, b, b + 2, b + 3);
+    }
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.BufferAttribute(center, 3));
+    g.setAttribute('uv', new T.BufferAttribute(uv, 2)); // 모서리 방향(±1, ±1)
+    g.setAttribute('extent', new T.BufferAttribute(extent, 2));
+    g.setAttribute('toEllipse', new T.BufferAttribute(toEllipse, 4));
+    g.setAttribute('tint', new T.BufferAttribute(tint, 4));
+    g.setIndex(index);
+    const m = new T.ShaderMaterial({
+      uniforms: { uTime: this._time },
+      vertexShader: `
+        attribute vec2 extent; attribute vec4 toEllipse; attribute vec4 tint;
+        varying vec2 vUv; varying vec4 vTint;
+        uniform float uTime;
+        void main() {
+          vec4 c = projectionMatrix * (modelViewMatrix * vec4(position, 1.0));
+          // 카메라 뒤(또는 근평면 앞)의 구름은 넓이 0으로 접어 그리지 않는다. 네 정점이 같은 깊이라 전부 아니면 전무다.
+          if (c.w < 0.2) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vUv = vec2(1.0); vTint = vec4(0.0); return; }
+          vec2 k = vec2(projectionMatrix[0][0], projectionMatrix[1][1]);
+          // 모서리를 화면 경계(±w)로 당긴다. 네 정점의 w가 같아 잘린 사각형도 정확히 화면 안의 부분과 같다.
+          vec2 clip = clamp(c.xy + uv * extent * k, -c.ww, c.ww);
+          vec2 off = (clip - c.xy) / k;
+          vUv = vec2(dot(toEllipse.xy, off), dot(toEllipse.zw, off));
+          float breathe = 0.85 + 0.15 * sin(uTime * 0.25 + position.x * 0.3 + position.y * 0.2);
+          vTint = vec4(tint.rgb, tint.a * breathe);
+          gl_Position = vec4(clip, c.z, c.w);
+        }`,
+      fragmentShader: `
+        varying vec2 vUv; varying vec4 vTint;
+        void main() {
+          float d = min(dot(vUv, vUv), 1.0);
+          float k = 1.0 - d;
+          float a = k * k * k;
+          gl_FragColor = vec4(vTint.rgb, vTint.a * a);
+        }`,
+      transparent: true, depthWrite: false, blending: T.AdditiveBlending,
+    });
+    const mesh = new T.Mesh(g, m);
+    mesh.frustumCulled = false; mesh.renderOrder = -6;
+    scene.add(mesh);
+    this._nebula = mesh;
+  }
+
+  // 확대 여부에 따라 보강 구를 켜고, 외곽선 고리를 실루엣에 맞춘다.
+  // 구를 거리 d에서 보면 실루엣은 중심에서 R²/d 만큼 카메라 쪽 평면 위, 반지름 R·√(1-(R/d)²)인 원이다.
+  private updateOutline() {
+    const R = this._GR, o = this._outline;
+    const dir = this._globe.worldToLocal(this.cam.position.clone());
+    const d = dir.length();
+    this._backing.visible = d < 10;
+    if (d <= R * 1.01) { o.visible = false; return; }
+    dir.normalize();
+    o.visible = true;
+    o.position.copy(dir).multiplyScalar((R * R) / d);
+    o.scale.setScalar(R * Math.sqrt(1 - (R / d) ** 2));
+    o.quaternion.setFromUnitVectors(Z_AXIS, dir);
+  }
 
   private now() { return typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now(); }
-  // 결정적 의사난수 (Math.random 대체 — 먼지 분포용)
-  private rand(a: number, b: number) { return Math.abs(BU.hash('spark' + a, b)) * 2; }
 
   resize(ptW: number, ptH: number) {
     this.ptW = ptW; this.ptH = ptH;
@@ -306,44 +461,72 @@ export class UniverseEngine {
   }
 
   dispose() {
-    if (this.raf) { cancelAnimationFrame(this.raf); this.raf = null; }
+    if (this.warmup !== undefined) cancelIdleCallback(this.warmup);
+    this.setBirth(null);
+    this.setVisible(false);
+    this._country = null;
     this._off.forEach((f) => f()); this._off = [];
+    for (const { core, glow } of this.pointMaterials.values()) { core.dispose(); glow.dispose(); }
+    for (const p of this._starfield) { p.geometry.dispose(); (p.material as THREE.Material).dispose(); }
+    this._starfield = [];
+    if (this._nebula) { this._nebula.geometry.dispose(); (this._nebula.material as THREE.Material).dispose(); this._nebula = undefined; }
+    this.pointMaterials.clear();
+    this._map?.tex.dispose();
+    this._glowTex?.dispose();
+    this._ringTex?.dispose();
+    this._dotTex?.dispose();
     this.ready = false;
   }
 
   // ── props 세터 (attributeChangedCallback 시맨틱) ─────────
   setMode(v: 'space' | 'globe') {
-    const g = v === 'globe' ? 0 : 1;
-    if (g === this._mGoal) return;
-    this._mGoal = g;
-    if (!this.ready) { this._m = g; return; }
+    if (v === this.mode) return;
+    this.mode = v;
+    this.cb.onPresented(null);
+    this.pendingPresentation = true;
+    this.presentationTicks = 0;
+    if (!this.ready) return;
+    // UI가 바뀐 첫 프레임부터 배경, 구체, 핀, 라벨을 같은 모드로 그린다.
+    this.touchCancel();
     this.clearLines();
-    // 국가 선택/모드 전환은 지도 색을 바꾸지 않음 — 재-paint 불필요(초기화·시음 변경 때만 paint)
-    if (g === 1) {
-      if (this._country) { this._country = null; this.clearCtryBorder(); this.emitCountry(null); }
-      this.buildPoints();
-      this._goal.r = 13.2;
-    } else {
-      if (this._focusB && this._focusB.country && this._featById[this._focusB.country]) {
-        this._country = this._featById[this._focusB.country];
-        this.drawCtryBorder(this._country); this.emitCountry(this._country);
-        this._goal.r = this._country.fit;
-      } else this._goal.r = 10.5;
+    for (const { s } of this._fx) { this.scene.remove(s); s.material.dispose(); }
+    this._fx = [];
+    if (this._country) {
+      this._country = null;
+      this._countryBottles = [];
+      this.clearCtryBorder();
+      this.emitCountry(null);
     }
-    this.syncLabels();
+    this._marker.visible = false;
+    this._labelKey = '';
+    this._labelTick = 0;
+    this.cb.onLabels([], v === 'space');
+    this._sph.r = this._goal.r = START_R[v];
+    this._tgt = [0, 0, 0];
     this._tgtGoal = [0, 0, 0];
+    this._env();
+    this.buildPoints();
     this._idleAt = this.now();
   }
   setFocus(id: string) { this._focusId = id || ''; if (this.ready) this.applyFocus(true); }
-  setCats(v: string) { if (!this.ready) { this._catsAttr = v; return; } this._catsAttr = v; if (this._grpGlobe) this.buildPoints(); else this.applyCats(); }
-  setHidden(v: string) { this._hiddenSet = this.parseCsv(v); if (this.ready) { this.buildPoints(); this._map.paint(this._features, this.mapStats()); if (this._country) this.emitCountry(this._country); } }
+  setCats(v: string) { if (!this.ready) { this._catsAttr = v; return; } this._catsAttr = v; if (this.mode === 'globe') this.buildPoints(); else this.applyCats(); }
+  setHidden(v: string) { this._hiddenSet = this.parseCsv(v); if (this.ready) { this.buildPoints(); if (this._country) this.emitCountry(this._country); } }
   setOnly(v: string) { this._onlySet = this.parseOnly(v); if (this.ready) { this.buildPoints(); this.applyFocus(false); } }
-  setAutoRotate(v: boolean) { this._auto = v; }
+  setAutoRotate(v: boolean) { this._auto = v; if (!v) this.spin = 0; }
   // 우주 화면이 보일 때만 렌더 루프가 실제 렌더 수행. 방금 보이게 됐다면 즉시 한 프레임.
   setVisible(v: boolean) {
     if (v === this._visible) return;
     this._visible = v;
-    if (v && this.ready) { this._idleAt = this.now(); try { this.frame(this.now()); } catch (e) { /* 다음 루프에서 로깅됨 */ } }
+    if (v && this.ready) {
+      this._idleAt = this.now();
+      this.lastFrame = 0;
+      this.loop();
+    } else {
+      if (this.raf !== null) cancelAnimationFrame(this.raf);
+      this.raf = null;
+      this.touchCancel();
+      if (this.birth) this.birth.lastFrame = null;
+    }
   }
 
   private parseCsv(v: string) { return new Set(v.split(',').map((s) => s.trim()).filter(Boolean)); }
@@ -356,7 +539,6 @@ export class UniverseEngine {
     if (this._catsAttr == null || this._catsAttr === '') return null;
     return new Set(this._catsAttr.split(','));
   }
-  private minR() { return this._mGoal === 0 ? 3.2 : 4.8; }
 
   // ── 국가 지오메트리 ────────────────────────────────
   private loadCountries() {
@@ -401,13 +583,6 @@ export class UniverseEngine {
       }).filter((x): x is Feature => !!x);
       this._featById = {};
       this._features.forEach((f) => { this._featById[f.id] = f; });
-      this._map.paint(this._features, this.mapStats());
-      this._lastDrunk = BU.drunkByCountry(); // 초기 페인트 기준 스냅샷 (이후 변경분만 증분 리페인트)
-      // 초기 모드가 지구본 + 포커스가 이미 있던 경우 국가 동기화
-      if (this._mGoal === 0 && this._focusB && this._focusB.country && this._featById[this._focusB.country] && !this._country) {
-        this._country = this._featById[this._focusB.country];
-        this._map.paint(this._features, this.mapStats()); this.drawCtryBorder(this._country); this.buildPoints(); this.syncLabels(); this.emitCountry(this._country);
-      }
     } catch (e) { console.warn('[BU loadCountries failed]', e); /* 실패 시 민무늬 지구본 유지 */ }
   }
 
@@ -452,9 +627,9 @@ export class UniverseEngine {
   private loadCtry(iso: string) {
     this._countryBottles = [];
     countryPins(iso, UniverseEngine.PIN_CAP, UniverseEngine.PIN_SERVER).then((data) => {
-      if (!this._country || this._country.id !== iso) return; // 그새 다른 국가 선택됨
+      if (!this.ready || !this._country || this._country.id !== iso) return; // 그새 다른 국가 선택됨
       this._countryBottles = data.slice(0, UniverseEngine.PIN_CAP);
-      if (this._grpGlobe) this.buildPoints();
+      if (this.mode === 'globe') this.buildPoints();
     });
   }
 
@@ -474,7 +649,7 @@ export class UniverseEngine {
     this.clearCtryBorder();
     if (!f) return;
     const GR = this._GR;
-    const mat = new THREE.LineBasicMaterial({ color: 0x0088b0, transparent: true, opacity: 0.9 });
+    const mat = new THREE.LineBasicMaterial({ color: C.gold, transparent: true, opacity: 0.9 });
     f.polys.forEach((rings) => {
       rings.forEach((r) => {
         const step = Math.max(1, Math.floor(r.length / 400));
@@ -492,6 +667,7 @@ export class UniverseEngine {
     });
   }
   private clearCtryBorder() {
+    if (this._ctryLines.length) (this._ctryLines[0].material as THREE.Material).dispose();
     this._ctryLines.forEach((l) => { this._globe.remove(l); l.geometry.dispose(); });
     this._ctryLines = [];
   }
@@ -503,7 +679,7 @@ export class UniverseEngine {
       this.clearLines();
       this.drawCtryBorder(f); // 선택 하이라이트는 벡터 라인 — 지도 텍스처 재-paint 불필요
       this.loadCtry(f.id); // 데이터셋 바틀 지연 로드 → 로드되면 핀 재구성
-      if (this._grpGlobe) this.buildPoints();
+      if (this.mode === 'globe') this.buildPoints();
       this.emitCountry(f);
     }
     if (!skipCam) this.camToCountry(f);
@@ -512,20 +688,19 @@ export class UniverseEngine {
     if (!this._country) return;
     this._country = null;
     this._countryBottles = [];
-    this._focusId = ''; this._focusB = null;
+    this._focusId = '';
     if (this._marker) this._marker.visible = false;
     this.clearLines();
     this.clearCtryBorder();
-    if (this._grpGlobe) this.buildPoints();
+    if (this.mode === 'globe') this.buildPoints();
     this.emitCountry(null);
     // 닫으면 지구본 전체 뷰로 복귀 — 국가에 확대된 채 남지 않게 카메라 리셋
-    this._goal.r = 10.5; this._tgtGoal = [0, 0, 0]; this._idleAt = this.now();
+    this._goal.r = START_R.globe; this._tgtGoal = [0, 0, 0]; this._idleAt = this.now();
   }
 
   // ── 점·라벨 ─────────────────────────────────────────
-  private _dp(b: { pos: number[]; fpos: number[] }): [number, number, number] {
-    const m = this._m, p = b.pos, f = b.fpos;
-    return [p[0] + (f[0] - p[0]) * m, p[1] + (f[1] - p[1]) * m, p[2] + (f[2] - p[2]) * m];
+  private _dp(b: { pos: number[]; fpos: number[] }) {
+    return this.mode === 'space' ? b.fpos : b.pos;
   }
 
   // 향미 좌표 — 백엔드 명시 좌표(explicit)가 있으면 그걸 쓰고, 없으면 계열 중심 + 결정적 지터 폴백.
@@ -601,12 +776,12 @@ export class UniverseEngine {
 
   // 현재 모드의 렌더 소스 — 별자리=시음 레코드 / 지구본=선택 국가 데이터셋 바틀
   private currentSource(): PointB[] {
-    if (this._mGoal === 0) {
+    if (this.mode === 'globe') {
       const f = this._country;
       if (!f) return [];
       const pins: PointB[] = this._countryBottles.map((d) => ({
         id: d.id, cat: d.cat, cl: d.cl, ko: d.n, lbl: false,
-        pos: this.globePos(d.id, f, d.rg), fpos: this.flavPos(d.id, d.cl),
+        pos: this.globePos(d.id, f, d.rg),
       }));
       // 내 시음 바틀이 데이터셋 슬라이스(PIN_CAP=600) 밖이거나 데이터셋에 아예 없어도(웹검색·직접등록 user:*)
       // 그 나라를 열면 핀으로 보이도록 병합한다. 슬라이스에 이미 있으면 중복 제외, 내 바틀은 라벨 표시로 구분.
@@ -615,18 +790,15 @@ export class UniverseEngine {
         if (r.iso !== f.id || have.has(r.id)) return;
         pins.push({
           id: r.id, cat: r.cat, cl: r.cl, ko: r.n, lbl: true,
-          pos: this.globePos(r.id, f, r.rg), fpos: this.flavPos(r.id, r.cl, r.fpos),
+          pos: this.globePos(r.id, f, r.rg),
         });
       });
       return pins;
     }
     // 별자리 — 시음한 바틀(시드+데이터셋)만 별로
     return BU.tastedList().map((r) => {
-      const seed = BU.get(r.id);
-      const fpos = seed ? seed.fpos : this.flavPos(r.id, r.cl, r.fpos);
-      const feat = r.iso ? this._featById[r.iso] : null;
-      const pos = seed ? seed.pos : feat ? this.globePos(r.id, feat) : fpos;
-      return { id: r.id, cat: r.cat, cl: r.cl, ko: r.n, lbl: true, pos, fpos };
+      const pos = this._byId[r.id]?.fpos ?? this.flavPos(r.id, r.cl, r.fpos);
+      return { id: r.id, cat: r.cat, cl: r.cl, ko: r.n, lbl: true, pos };
     });
   }
 
@@ -641,7 +813,7 @@ export class UniverseEngine {
     return out;
   }
   private pinInk(b: { id: string; cat: string }): string {
-    if (this._m > 0.5) return this._neon[b.cat] || '#f6f3ec';
+    if (this.mode === 'space') return this._neon[b.cat] || '#f6f3ec';
     if (!BU.drunk.has(b.id)) return UNK_INK;
     return GINK[b.cat] || UNK_INK;
   }
@@ -658,84 +830,116 @@ export class UniverseEngine {
     for (const c in this._points) {
       const e = this._points[c];
       this.scene.remove(e.core); this.scene.remove(e.glow);
-      e.geo.dispose(); (e.core.material as THREE.Material).dispose(); (e.glow.material as THREE.Material).dispose();
+      e.geo.dispose();
     }
     this._points = {};
-    this._grpGlobe = this._mGoal === 0;
     const catsOn = this.catsOn();
     const groups: Record<string, PointB[]> = {};
-    this.currentSource().forEach((b) => {
+    const source = this.currentSource();
+    source.forEach((b) => {
       if (this._hiddenSet.has(b.id)) return;
       if (this._onlySet && !this._onlySet.has(b.id)) return;
       // 지구본은 주종 필터로 아예 제외(핀 재빌드가 setCats마다 돎). 별자리는 모든 주종 그룹을 만들고
       // 표시 여부는 applyCats가 토글 — 그래야 space 모드에서 껐던 주종을 다시 켜도 별이 살아난다
       // (예전엔 off였던 주종은 그룹 자체가 없어 applyCats로 못 살렸음 → 지구본 재진입해야 보였음).
-      if (this._grpGlobe && catsOn && !catsOn.has(b.cat)) return;
-      // 지구본: 미시음→??? 검정, 시음→주종색 / 별자리: 주종별
-      const key = this._grpGlobe && !BU.drunk.has(b.id) ? '__unk' : b.cat;
+      if (this.mode === 'globe' && catsOn && !catsOn.has(b.cat)) return;
+      // 지구본: 미시음→??? 은색, 시음→주종색 / 별자리: 주종별
+      const key = this.mode === 'globe' && !BU.drunk.has(b.id) ? '__unk' : b.cat;
       (groups[key] = groups[key] || []).push(b);
     });
     Object.keys(groups).forEach((key) => {
       const bs = groups[key];
       const unk = key === '__unk';
-      const baseHex = unk ? UNK_INK : (this._grpGlobe ? GINK[key] : (BU.cats[key as keyof typeof BU.cats]?.color || '#201e1d'));
+      const baseHex = unk ? UNK_INK : (this.mode === 'globe' ? GINK[key] : (BU.cats[key as keyof typeof BU.cats]?.color || '#201e1d'));
       const neonHex = unk ? UNK_INK : (this._neon[key] || '#ffffff');
       const pos = new Float32Array(bs.length * 3);
-      bs.forEach((b, i) => pos.set(this._dp(b), i * 3));
+      bs.forEach((b, i) => pos.set(b.pos, i * 3));
       const geo = new T.BufferGeometry();
       geo.setAttribute('position', new T.BufferAttribute(pos, 3));
-      const sz = this._grpGlobe ? 0.2 : 0.34;
-      const core = new T.Points(geo, new T.PointsMaterial({ size: sz, map: this._dotTex, alphaTest: 0.4, transparent: true, color: new T.Color(baseHex), sizeAttenuation: true }));
-      const glow = new T.Points(geo, new T.PointsMaterial({ size: 1.05, map: this._glowTex, transparent: true, opacity: 0, color: new T.Color(neonHex), depthWrite: false, blending: T.AdditiveBlending, sizeAttenuation: true }));
+      const sz = this.mode === 'globe' ? 0.2 : 0.34;
+      let materials = this.pointMaterials.get(key);
+      if (!materials) {
+        materials = {
+          core: new T.PointsMaterial({ map: this._dotTex, alphaTest: 0.4, transparent: true }),
+          glow: new T.PointsMaterial({ size: 1.05, map: this._glowTex, transparent: true, color: neonHex, depthWrite: false, blending: T.AdditiveBlending }),
+        };
+        this.pointMaterials.set(key, materials);
+      }
+      const core = new T.Points(geo, materials.core);
+      const glow = new T.Points(geo, materials.glow);
       glow.renderOrder = 1;
       core.userData = { cat: unk ? null : key, ids: bs.map((b) => b.id) };
       this.scene.add(glow); this.scene.add(core);
       this._points[key] = { core, glow, geo, bs, on: true, unk, base: new T.Color(baseHex), neon: new T.Color(neonHex), sz };
     });
-    this.buildLabels();
+    this._labels = source.map((b) => ({ b, v: new THREE.Vector3() }));
     this.applyCats(); this._tint();
   }
 
-  private buildLabels() {
-    // 라벨 소스 = 현재 포인트 소스. 지구본 미시음 다수는 프레임 단계에서 상한·겹침 억제로 정리.
-    this._labels = this.currentSource().map((b) => ({ b, v: new THREE.Vector3() }));
-    this._inkDark = null;
-  }
-  private syncLabels() { this.buildLabels(); }
-
-  private updatePositions() {
-    for (const c in this._points) {
-      const e = this._points[c], arr = e.geo.attributes.position.array as Float32Array;
-      for (let i = 0; i < e.bs.length; i++) {
-        const p = this._dp(e.bs[i]);
-        arr[i * 3] = p[0]; arr[i * 3 + 1] = p[1]; arr[i * 3 + 2] = p[2];
-      }
-      e.geo.attributes.position.needsUpdate = true;
-      e.geo.computeBoundingSphere();
-    }
-  }
-
   private _tint() {
-    const m = this._m;
+    const space = this.mode === 'space';
     for (const c in this._points) {
       const e = this._points[c];
       const cm = e.core.material as THREE.PointsMaterial, gm = e.glow.material as THREE.PointsMaterial;
-      cm.color.copy(e.base).lerp(e.neon, m);
-      cm.size = e.sz - (e.unk ? 0 : 0.05 * m);
-      gm.opacity = e.unk ? 0 : 0.85 * m;
-      e.glow.visible = e.on && !e.unk && m > 0.02;
+      cm.color.copy(space ? e.neon : e.base);
+      cm.size = e.sz - (space ? 0.05 : 0);
+      gm.opacity = space ? 0.85 : 0;
+      e.glow.visible = e.on && !e.unk && space;
     }
   }
 
   private _env() {
-    const m = this._m;
-    this._bgc.copy(this._paperC).lerp(this._nightC, m);
-    this._sparkMat.opacity = 0.55 * m; this._spark.visible = m > 0.01;
-    this._globe.visible = m < 0.995;
-    this._globe.scale.setScalar(Math.max(0.0001, 1 - m));
-    this._tint();
-    const darkNow = m > 0.5;
-    if (darkNow !== this._inkDark) this._inkDark = darkNow;
+    this._globe.visible = this.mode === 'globe';
+  }
+
+  setBirth(request: { id: string; first: boolean } | null) {
+    if (this.birth) {
+      const { dust, halo, ring } = this.birth;
+      this.scene.remove(dust, halo, ring);
+      dust.geometry.dispose();
+      dust.material.dispose();
+      halo.material.dispose();
+      ring.material.dispose();
+      this.birth = null;
+      for (const line of this._lines) line.visible = true;
+    }
+    if (!request || !this.ready || !this._byId[request.id]) return;
+    this.setMode('space');
+    this.applyFocus(true);
+    this._sph = { ...this._goal, r: 8.5 };
+    this._goal.r = 8.5;
+    this._tgt = [...this._tgtGoal];
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(96 * 3), 3));
+    const opts = { transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending };
+    const dust = new THREE.Points(geo, new THREE.PointsMaterial({ ...opts, map: this._dotTex, color: C.gold, size: 0.066 }));
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ ...opts, map: this._glowTex, color: C.gold }));
+    const ring = new THREE.Sprite(new THREE.SpriteMaterial({ ...opts, map: this._ringTex, color: C.accent800 }));
+    dust.frustumCulled = false;
+    this.scene.add(dust, halo, ring);
+    this.birth = { lastFrame: null, elapsed: 0, duration: birthDuration(request.first), dust, halo, ring };
+  }
+
+  private animateBirth(t: number) {
+    if (!this.birth) return 0;
+    // Limit cold texture uploads and dropped frames to one short step.
+    this.birth.elapsed += Math.min(90, t - (this.birth.lastFrame ?? t));
+    this.birth.lastFrame = t;
+    const { elapsed, duration, dust, halo, ring } = this.birth;
+    const p = elapsed / duration;
+    if (p >= 1) { this.setBirth(null); this.cb.onBirthEnd(); return 0; }
+    const f = birthFrame(p);
+    for (const obj of [dust, halo, ring]) obj.position.copy(this._marker.position);
+    const pos = dust.geometry.attributes.position;
+    moveDust(pos.array as Float32Array, f.radius, p);
+    pos.needsUpdate = true;
+    dust.material.opacity = f.opacity;
+    halo.scale.setScalar(1.2 + 3 * f.glow);
+    halo.material.opacity = f.glow;
+    ring.scale.setScalar(0.32 + 3 * f.ring);
+    ring.material.opacity = f.ring > 0 ? f.opacity : 0;
+    for (const line of this._lines) line.visible = p > 0.55;
+    return f.zoom;
   }
 
   private reveal(id: string) {
@@ -743,13 +947,21 @@ export class UniverseEngine {
     const dp = this._dp(b);
     for (let i = 0; i < 3; i++) {
       const mat = new THREE.SpriteMaterial({ map: this._ringTex, transparent: true, opacity: 0.95, depthTest: false });
-      mat.color.set(this.pinInk(b));
+      mat.color.set(i === 0 ? C.gold : this.pinInk(b));
       const sp = new THREE.Sprite(mat);
       sp.position.set(dp[0], dp[1], dp[2]);
       sp.renderOrder = 10; sp.visible = false;
       this.scene.add(sp);
       this._fx.push({ s: sp, t0: this.now() + i * 300, dur: 1200 });
     }
+  }
+
+  // 한두 병만 보일 때는 별의 중심을 회전축으로 삼는다.
+  private singleStar: PointB | null = null;
+  private pairCenter: [number, number, number] | null = null;
+  private skyCenter(): [number, number, number] {
+    const p = this.singleStar?.pos ?? this.pairCenter;
+    return p ? [p[0], p[1], p[2]] : [0, 0, 0];
   }
 
   private applyCats() {
@@ -759,7 +971,19 @@ export class UniverseEngine {
       const vis = e.unk ? true : (on == null ? true : on.has(c));
       e.on = vis;
       e.core.visible = vis;
-      e.glow.visible = vis && !e.unk && this._m > 0.02;
+      e.glow.visible = vis && !e.unk && this.mode === 'space';
+    }
+    const visible = Object.values(this._points).filter(group => group.on);
+    this.singleStar = this.mode === 'space' && visible.length === 1 && visible[0].bs.length === 1
+      ? visible[0].bs[0] : null;
+    this.pairCenter = null;
+    if (this.mode === 'space' && visible.reduce((count, group) => count + group.bs.length, 0) === 2) {
+      const [a, b] = visible.flatMap(group => group.bs);
+      this.pairCenter = new THREE.Vector3().fromArray(a.pos).lerp(new THREE.Vector3().fromArray(b.pos), 0.5).toArray();
+    }
+    if (!this._focusId) {
+      this._tgtGoal = this.skyCenter();
+      if (this.pendingPresentation) this._tgt = [...this._tgtGoal];
     }
     this.buildCategoryLines();
   }
@@ -781,7 +1005,7 @@ export class UniverseEngine {
       this._catLines.forEach((l) => { this.scene.remove(l); l.geometry.dispose(); (l.material as THREE.Material).dispose(); });
     }
     this._catLines = [];
-    if (!this.scene || this._mGoal !== 1 || !this._showCatLines) return;
+    if (!this.scene || this.mode === 'globe' || !this._showCatLines) return;
     const catsOn = this.catsOn();
     for (const cat in this._points) {
       const grp = this._points[cat];
@@ -790,31 +1014,11 @@ export class UniverseEngine {
       const bs = grp.bs;
       if (bs.length < 2) continue;
       const mat = new THREE.LineBasicMaterial({ color: grp.neon, transparent: true, opacity: 0.45, depthWrite: false, linewidth: 2 });
-      // Prim's MST — 같은 카테고리 별 전체를 거리 무관하게 하나의 연결 그룹으로 묶음
-      const pos = bs.map((b) => this._dp(b));
-      const inTree = new Array(bs.length).fill(false);
-      inTree[0] = true;
-      for (let step = 1; step < bs.length; step++) {
-        let bestD = Infinity, bi = -1, bj = -1;
-        for (let i = 0; i < bs.length; i++) {
-          if (!inTree[i]) continue;
-          for (let j = 0; j < bs.length; j++) {
-            if (inTree[j]) continue;
-            const p = pos[i], q = pos[j];
-            const d = Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
-            if (d < bestD) { bestD = d; bi = i; bj = j; }
-          }
-        }
-        if (bi < 0) break;
-        inTree[bj] = true;
-        const p = pos[bi], q = pos[bj];
-        const line = new THREE.Line(
-          new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(p[0], p[1], p[2]), new THREE.Vector3(q[0], q[1], q[2])]),
-          mat,
-        );
-        this.scene.add(line);
-        this._catLines.push(line);
-      }
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(constellationSegments(bs.map(b => b.pos)), 3));
+      const lines = new THREE.LineSegments(geometry, mat);
+      this.scene.add(lines);
+      this._catLines.push(lines);
     }
   }
 
@@ -827,15 +1031,10 @@ export class UniverseEngine {
 
   private applyFocus(tween: boolean) {
     const b = this._byId[this._focusId];
-    // 포커스 선만 제거 — _catLines는 별도 관리
-    this._lines.forEach((l) => { this.scene.remove(l); l.geometry.dispose(); (l.material as THREE.Material).dispose(); });
-    this._lines = [];
-    this._focusB = b || null;
-    if (!b) { this._marker.visible = false; this._tgtGoal = [0, 0, 0]; this.buildCategoryLines(); return; }
-    const space = this._m > 0.5;          // 현재 모프 상태 — 연결선 시각용
-    const goalSpace = this._mGoal === 1;  // 모드 의도 — 별자리→지구본 모프 도중(포커스가 뒤늦게 적용)에도
-                                          // 목적지 기준으로 국가 선택·줌을 판정(모프값 _m은 전환 초기엔 아직 space라 놓침)
-    if (!goalSpace && b.country && this._featById[b.country] && (!this._country || this._country.id !== b.country)) {
+    this.clearLines();
+    if (!b) { this._marker.visible = false; this._tgtGoal = this.skyCenter(); return; }
+    const space = this.mode === 'space';
+    if (!space && b.country && this._featById[b.country] && (!this._country || this._country.id !== b.country)) {
       this.selectCountry(this._featById[b.country], true);
     }
     const dp = this._dp(b);
@@ -857,19 +1056,23 @@ export class UniverseEngine {
       this.scene.add(line); this._lines.push(line);
     };
     const rendered = this.renderedIds();
-    BU.near(b.id, 3).forEach((n) => {
+    // The catalog's closest products may not be in this user's sky.
+    const neighbors = space
+      ? [...rendered].filter(id => id !== b.id && this._byId[id]).map(id => {
+          const v = this._byId[id].fpos;
+          return { id, dist: Math.hypot(v[0] - b.fpos[0], v[1] - b.fpos[1], v[2] - b.fpos[2]) };
+        }).sort((a, c) => a.dist - c.dist).slice(0, 3)
+      : BU.near(b.id, 3);
+    neighbors.forEach((n) => {
       const nb = this._byId[n.id]; if (!nb) return;
       if (!rendered.has(nb.id)) return; // 아직 나타나지 않은(시음 안 한) 별로는 선을 긋지 않음
       if (!this.bVisible(nb, catsOn)) return;
       const cross = nb.cat !== b.cat;
-      if (space) mkLine(this._dp(b), this._dp(nb), new THREE.LineBasicMaterial({ color: cross ? 0xff3aa4 : 0xf3f2f2, transparent: true, opacity: cross ? 0.8 : 0.32 }));
-      else mkArc(b.pos, nb.pos, new THREE.LineBasicMaterial({ color: cross ? 0xd6006c : 0x201e1d, transparent: true, opacity: cross ? 0.65 : 0.3 }));
+      if (space) mkLine(this._dp(b), this._dp(nb), new THREE.LineBasicMaterial({ color: cross ? C.accent : C.text, transparent: true, opacity: cross ? 0.8 : 0.32 }));
+      else mkArc(b.pos, nb.pos, new THREE.LineBasicMaterial({ color: cross ? C.gold : C.text, transparent: true, opacity: cross ? 0.65 : 0.3 }));
     });
     if (tween) {
-      // 카메라 방향은 "도착 상태" 좌표(goalSpace면 fpos, 아니면 pos) 기준으로 계산해야 함.
-      // dp(라이브 모프 보간값)를 쓰면 모드 전환 직후(아직 _m이 이전 모드에 가까운 시점)엔
-      // 엉뚱한 중간 좌표를 바라보게 되고, 모프가 끝난 뒤엔 tween=false로 재계산되지 않아 그대로 굳는다.
-      const endPos = goalSpace ? b.fpos : b.pos;
+      const endPos = dp;
       const dir = new THREE.Vector3(endPos[0], endPos[1], endPos[2]).normalize();
       const ph = Math.acos(Math.min(1, Math.max(-1, dir.y)));
       let th = Math.atan2(dir.x, dir.z);
@@ -877,7 +1080,7 @@ export class UniverseEngine {
       while (th - this._goal.th < -Math.PI) th += Math.PI * 2;
       this._goal.th = th;
       this._goal.ph = Math.min(2.9, Math.max(0.25, ph));
-      if (goalSpace) {
+      if (space) {
         this._tgtGoal = [endPos[0] * 0.55, endPos[1] * 0.55, endPos[2] * 0.55];
         if (this._goal.r > 9) this._goal.r = 8.5;
       } else {
@@ -886,7 +1089,6 @@ export class UniverseEngine {
       }
       this._idleAt = this.now();
     }
-    this.buildCategoryLines();
   }
 
   // ── 입력 ────────────────────────────────────────────
@@ -905,9 +1107,9 @@ export class UniverseEngine {
 
   touchStart(touches: { id: number; x: number; y: number }[]) {
     // 새 제스처 시작 시 실제 활성 터치로 재동기화 — 이전 제스처가 terminate로 남긴 멈춘 터치 제거(먹통 방지)
-    this._pts.clear();
+    this.touchCancel();
     touches.forEach((t) => this._pts.set(t.id, [t.x, t.y]));
-    this._moved = 0; this._idleAt = this.now();
+    this.dragTime = this._idleAt = this.now();
     if (this._pts.size === 2) {
       const arr = Array.from(this._pts.values());
       this._pinch = Math.hypot(arr[0][0] - arr[1][0], arr[0][1] - arr[1][1]);
@@ -918,30 +1120,47 @@ export class UniverseEngine {
     // 새 손가락 추가 동기화
     touches.forEach((t) => { if (!this._pts.has(t.id)) this._pts.set(t.id, [t.x, t.y]); });
     this._idleAt = this.now();
-    if (this._pts.size === 1) {
+    if (touches.length === 1 && this._pts.size === 1) {
       const t = touches[0]; if (!t) return;
       const prev = this._pts.get(t.id) || [t.x, t.y];
       const dx = t.x - prev[0], dy = t.y - prev[1];
       this._pts.set(t.id, [t.x, t.y]);
+      const firstMove = this._moved === 0;
       this._moved += Math.abs(dx) + Math.abs(dy);
       const sens = 0.0056 * Math.min(1, Math.max(0.16, (this._sph.r - 2.4) / 8.1));
+      if (this.mode === 'globe') {
+        if (firstMove) {
+          this._goal.th = this._sph.th;
+          this._goal.ph = this._sph.ph;
+        }
+        this.spin = sampleVelocity(this.spin, -dx * sens, this._idleAt - this.dragTime);
+        this.dragTime = this._idleAt;
+      }
       this._goal.th -= dx * sens;
       this._goal.ph = Math.min(2.9, Math.max(0.25, this._goal.ph - dy * sens * 0.8));
-    } else if (this._pts.size >= 2) {
+      if (this.mode === 'globe') {
+        this._sph.th = this._goal.th;
+        this._sph.ph = this._goal.ph;
+      }
+    } else if (touches.length >= 2) {
+      this.spin = 0;
       const arr = touches.slice(0, 2);
       arr.forEach((t) => this._pts.set(t.id, [t.x, t.y]));
       const a = [arr[0].x, arr[0].y], b = [arr[1].x, arr[1].y];
       const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
-      if (this._pinch) this._goal.r = Math.min(18, Math.max(this.minR(), this._goal.r * (this._pinch / d)));
+      if (this._pinch) this._goal.r = clampZoom(this.mode, this._goal.r * (this._pinch / d));
       this._pinch = d;
       const cx = (a[0] + b[0]) / 2, cy = (a[1] + b[1]) / 2;
-      if (this._cent) this.pan(cx - this._cent[0], cy - this._cent[1]);
+      // 지구본은 확대·축소해도 늘 화면 가운데에 둔다 — 두 손가락 이동은 별자리에서만 쓴다
+      if (this._cent && this.mode === 'space') this.pan(cx - this._cent[0], cy - this._cent[1]);
       this._cent = [cx, cy];
       this._moved += 10;
     }
   }
   touchEnd(remaining: { id: number; x: number; y: number }[], ended: { id: number; x: number; y: number }[]) {
     const wasSingle = this._pts.size === 1;
+    this._idleAt = this.now();
+    if (!wasSingle || this._moved < 7 || this._idleAt - this.dragTime > 70 || !this._auto) this.spin = 0;
     if (wasSingle && this._moved < 7 && ended[0]) this.click(ended[0].x, ended[0].y);
     ended.forEach((t) => this._pts.delete(t.id));
     remaining.forEach((t) => this._pts.set(t.id, [t.x, t.y]));
@@ -949,14 +1168,14 @@ export class UniverseEngine {
   }
 
   // 제스처가 오버레이(도감 시트 등)로 넘어가 terminate될 때 — changedTouches가 비어 멈춘 터치가 남지 않게 전체 초기화
-  touchCancel() { this._pts.clear(); this._pinch = null; this._cent = null; this._moved = 0; }
+  touchCancel() { this.spin = 0; this._pts.clear(); this._pinch = null; this._cent = null; this._moved = 0; }
 
   private click(px: number, py: number) {
     const nd = { x: (px / this.ptW) * 2 - 1, y: -(py / this.ptH) * 2 + 1 };
     this._ray.setFromCamera(new THREE.Vector2(nd.x, nd.y), this.cam);
     // 지구본 — 국가 픽킹만 (그 나라 도감은 국가 선택 시 팝업으로 열람). 개별 ??? 핀은 시각 전용.
-    if (this._mGoal === 0) {
-      if (this._m < 0.05 && this._globeMesh) {
+    if (this.mode === 'globe') {
+      if (this._globeMesh) {
         const gh = this._ray.intersectObject(this._globeMesh, false);
         if (gh.length) {
           const f = this.pickCountry(gh[0].point);
@@ -969,6 +1188,16 @@ export class UniverseEngine {
     (this._ray.params.Points as { threshold: number }).threshold = 0.3;
     const objs: THREE.Points[] = [];
     for (const c in this._points) if (this._points[c].core.visible) objs.push(this._points[c].core);
+    // 점 하나만 있을 때는 바로 위 이름도 같은 탭 영역에 포함한다.
+    if (this.singleStar) {
+      const projected = new THREE.Vector3().fromArray(this.singleStar.pos).project(this.cam);
+      const dx = px - (projected.x + 1) * this.ptW / 2;
+      const dy = py - (1 - projected.y) * this.ptH / 2;
+      if (Math.abs(dx) <= 76 && dy >= -40 && dy <= 22) {
+        bus.emit('bottle-select', { id: this.singleStar.id });
+        return;
+      }
+    }
     const hits = this._ray.intersectObjects(objs, false);
     const id: string | null = hits.length ? (hits[0].object.userData.ids as string[])[hits[0].index as number] : null;
     bus.emit('bottle-select', { id });
@@ -976,50 +1205,57 @@ export class UniverseEngine {
 
   // ── 프레임 ──────────────────────────────────────────
   private _frameCount = 0;
+  private prepareMap() {
+    this._map = new MapTexture(this.mapStats());
+    (this._globeMesh.material as THREE.MeshBasicMaterial).map = this._map.tex;
+    this.ren.initTexture(this._map.tex);
+  }
+
   private frame(t: number) {
+    if (this.mode === 'globe' && !this._map) this.prepareMap();
+    const dt = this.lastFrame ? Math.min(4, (t - this.lastFrame) * 0.06) : 1;
+    this.lastFrame = t;
+    this._time.value = (t / 1000) % 3600;
     this._frameCount++;
     if (this._frameCount === 1) console.log('[BU] first frame called');
     const s = this._sph, gl = this._goal;
-    const dm = this._mGoal - this._m;
-    if (Math.abs(dm) > 0.0008) {
-      this._m += dm * 0.08;
-      if (Math.abs(this._mGoal - this._m) <= 0.0008) this._m = this._mGoal;
-      this.updatePositions(); this._env();
-      if (this._m === this._mGoal) {
-        if (this._mGoal === 0) this.buildPoints();
-        this.applyFocus(false);
-      } else if (this._marker.visible && this._focusB) {
-        const mp = this._dp(this._focusB);
-        this._marker.position.set(mp[0], mp[1], mp[2]);
-      }
+    if (this.mode === 'globe' && this._country && s.r > 7.8 && gl.r > 7.7) this.deselectCountry();
+    if (this.mode === 'globe' && !this._pts.size && this.spin && this._auto) {
+      const step = coast(this.spin, dt / 0.06);
+      this.spin = step.velocity;
+      gl.th += step.delta;
+      s.th = gl.th;
     }
-    if (this._mGoal === 0 && this._m < 0.05 && this._country && s.r > 7.8 && gl.r > 7.7) this.deselectCountry();
-    if (this._auto && !(this._mGoal === 0 && this._country) && t - this._idleAt > 2600) gl.th += 0.0011;
-    s.r += (gl.r - s.r) * 0.08; s.th += (gl.th - s.th) * 0.14; s.ph += (gl.ph - s.ph) * 0.14;
-    for (let i = 0; i < 3; i++) this._tgt[i] += (this._tgtGoal[i] - this._tgt[i]) * 0.07;
+    if (!this._pts.size && this._auto && !(this.mode === 'globe' && this._country) && t - this._idleAt > 2600) gl.th += 0.0011 * dt;
+    const rotate = 1 - 0.86 ** dt;
+    s.r += (gl.r - s.r) * (1 - 0.92 ** dt);
+    s.th += (gl.th - s.th) * rotate;
+    s.ph += (gl.ph - s.ph) * rotate;
+    for (let i = 0; i < 3; i++) this._tgt[i] += (this._tgtGoal[i] - this._tgt[i]) * (1 - 0.93 ** dt);
     const sp = Math.sin(s.ph);
+    const zoom = this.animateBirth(t);
+    const distance = s.r * (1 - 0.16 * zoom);
     this.cam.position.set(
-      this._tgt[0] + s.r * sp * Math.sin(s.th),
-      this._tgt[1] + s.r * Math.cos(s.ph),
-      this._tgt[2] + s.r * sp * Math.cos(s.th),
+      this._tgt[0] + distance * sp * Math.sin(s.th),
+      this._tgt[1] + distance * Math.cos(s.ph),
+      this._tgt[2] + distance * sp * Math.cos(s.th),
     );
     this.cam.lookAt(this._tgt[0], this._tgt[1], this._tgt[2]);
 
+    Object.assign(this._fog, fogRange(this.mode, s.r));
+    // 배경은 바라보는 중심을 따라가 별자리를 옮겨도 카메라가 별·성운 사이로 들어가지 않는다
+    const sky = backdropScale(s.r);
+    for (const o of this._nebula ? [...this._starfield, this._nebula] : this._starfield) {
+      o.position.set(this._tgt[0], this._tgt[1], this._tgt[2]);
+      o.scale.setScalar(sky);
+    }
+
     const df = Math.min(1, s.r / 9);
-    if (this._grpGlobe) {
+    if (this.mode === 'globe') {
       const psz = Math.max(0.05, Math.min(0.22, (0.055 * s.r) / 3.35)); // 국가 확대 시 핀이 더 잘 보이게 살짝 키움
       for (const pk in this._points) (this._points[pk].core.material as THREE.PointsMaterial).size = psz;
     }
     if (this._marker.visible) { const k = (0.5 + 0.07 * Math.sin(t * 0.005)) * df; this._marker.scale.set(k, k, 1); }
-    if (this._spark && this._spark.visible) {
-      const ud = this._spark.userData as { base: Float32Array; ph: Float32Array; n: number };
-      const arr = this._spark.geometry.attributes.position.array as Float32Array;
-      for (let di = 0; di < ud.n; di++) {
-        arr[di * 3] = ud.base[di * 3] + Math.cos(t * 0.00022 + ud.ph[di]) * 0.22;
-        arr[di * 3 + 1] = ud.base[di * 3 + 1] + Math.sin(t * 0.0003 + ud.ph[di] * 1.7) * 0.3;
-      }
-      this._spark.geometry.attributes.position.needsUpdate = true;
-    }
     if (this._fx.length) {
       const keep: typeof this._fx = [];
       for (const f of this._fx) {
@@ -1035,9 +1271,19 @@ export class UniverseEngine {
     }
 
     this.computeLabels(t);
+    // Rebind the view framebuffer after the native drawable has been presented.
+    this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
+    if (this._globe.visible) this.updateOutline();
     this.ren.render(this.scene, this.cam);
     if (this._frameCount === 1) console.log('[BU] first render done, calling endFrameEXP');
     this.gl.endFrameEXP();
+    this.frameQueued = Platform.OS === 'ios' && this.mode === 'globe' && !this.pendingPresentation;
+    if (this.pendingPresentation) {
+      // 새 장면이 렌더버퍼에 반영된 뒤 전환을 마친다.
+      this.gl.flushEXP?.();
+      this.pendingPresentation = false;
+      this.presentationTicks = 2;
+    }
   }
 
   // 라벨 위치 계산 → 변화 시 콜백 (2D 오버레이는 View가 그림).
@@ -1046,13 +1292,18 @@ export class UniverseEngine {
     // 라벨 소스가 비면(국가 선택 해제·시음 0 등) 오버레이에 빈 목록을 통지해 이전 ??? 라벨을 지운다.
     // (예전엔 그냥 return 해서 마지막에 그려진 ??? 라벨이 화면에 남는 버그가 있었음)
     if (!this._labels.length) {
-      if (this._labelKey !== '') { this._labelKey = ''; this.cb.onLabels([], this._m > 0.5); }
+      if (this._labelKey !== '') { this._labelKey = ''; this.cb.onLabels([], this.mode === 'space'); }
+      return;
+    }
+    if (this.mode === 'globe' && this._pts.size && this._moved >= 7) {
+      if (this._labelKey) { this._labelKey = ''; this.cb.onLabels([], false); }
       return;
     }
     if (this._labelTick++ % 2 !== 0) return;
     const w = this.ptW, h = this.ptH, cam = this.cam;
+    const spaceNow = this.mode === 'space', catsOn = this.catsOn();
+    if (spaceNow && !this.singleStar && this._sph.r >= 6 && !this._focusId && this._labelKey.length <= 1) return;
     const camN = cam.position.clone().normalize();
-    const spaceNow = this._m > 0.5, catsOn = this.catsOn();
     const placed: [number, number][] = [];
     const out: LabelOut[] = [];
     const CAP = 30; // 라벨 과밀 방지 (데이터셋 국가는 미시음 핀 다수)
@@ -1060,12 +1311,12 @@ export class UniverseEngine {
       if (out.length >= CAP) break;
       const b = L.b; let show = false;
       // 별자리는 가까이 확대(r<6.0)했거나 포커스된 별일 때만 라벨 표시 — 멀리서 항상 떠 있지 않도록
-      if (spaceNow) show = b.lbl && this.bVisible(b, catsOn) && (this._sph.r < 6.0 || b.id === this._focusId);
+      if (spaceNow) show = b.lbl && this.bVisible(b, catsOn) && (this.singleStar === b || this._sph.r < 6.0 || b.id === this._focusId);
       else show = !!this._country && this.bVisible(b, catsOn);
       if (!show) continue;
-      const dp = this._dp(b);
+      const dp = b.pos;
       L.v.set(dp[0], dp[1], dp[2]);
-      if (!spaceNow && L.v.clone().normalize().dot(camN) <= 0.06) continue;
+      if (!spaceNow && L.v.dot(camN) <= 0.06 * L.v.length()) continue;
       L.v.project(cam);
       if (L.v.z >= 1) continue;
       const lx = (L.v.x * 0.5 + 0.5) * w, ly = (-L.v.y * 0.5 + 0.5) * h;
@@ -1080,7 +1331,7 @@ export class UniverseEngine {
     const key = (spaceNow ? 'S' : 'G') + out.map((o) => o.id + Math.round(o.x) + ',' + Math.round(o.y)).join('|');
     if (key !== this._labelKey) {
       this._labelKey = key;
-      this.cb.onLabels(out, !spaceNow ? false : true);
+      this.cb.onLabels(out, spaceNow);
     }
   }
 }

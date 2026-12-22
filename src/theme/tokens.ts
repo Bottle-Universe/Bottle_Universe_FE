@@ -1,47 +1,44 @@
-// Indigo Night 디자인 시스템 토큰 — 우주(코스모스) 통일 테마.
-// 배경은 인디고 밤, 텍스트는 스타라이트, 액센트는 페리윙클 단 하나.
-// ink() = 밝은 글자 잉크(스타라이트), paper() = 어두운 배경 면(밤하늘) — 다크 테마 기준으로 역전됨.
+// 별빛과 유리 표면. 강조색은 기록과 주종을 구분할 때 사용한다.
 export const C = {
-  bg: '#101322', // 화면 배경 — 인디고 밤
-  text: '#eef0fa', // 본문 — 스타라이트
-  accent: '#8b9dff', // 페리윙클 (유일한 주 액센트)
-  accent2: '#e57fae', // 로즈 (보조 · 일일과제/와인)
-  night: '#0b0e1a', // 우주(3D) 배경 — 화면보다 한 단계 깊게
-
-  card: '#171b30', // 카드/입력 표면
-  sheet: '#151931', // 바텀시트/팝업 표면
-
-  accent100: '#252c52', // 페리윙클 틴트 배경 (다크)
-  accent700: '#a7b4ff', // 링크/강조 텍스트 (밝음)
-  accent800: '#c3ccff', // 틴트 위 텍스트 (더 밝음)
-  accent2_100: '#3a2337', // 로즈 틴트 배경
-  accent2_700: '#f0a8c8',
-  accent2_800: '#f7c5da',
-
-  neutral200: '#262b45', // 헤어라인/보더
-  neutral300: '#2e3452', // 입력 보더
-  neutral400: '#565c78', // 플레이스홀더
-  neutral600: '#8a90ad', // 보조 아이콘
-
-  green: '#4ec98c', // 시음 진행 (다크 위 브라이트)
-  sea: '#d6e4ea', // 지구본 지도(라이트 맵 유지)
-  land: '#efedeb',
-  border: '#9db8c2',
-  unkInk: '#201e1d', // 지도 위 미시음 ??? 핀 (라이트 맵 기준)
+  bg: '#090a0f',
+  night: '#06070b',
+  text: '#ffffff',
+  accent: '#fbf8f4',
+  accent2: '#f1b194',
+  card: 'rgba(242,239,255,0.085)',
+  sheet: 'rgba(25,25,33,0.96)',
+  elevated: 'rgba(243,242,255,0.115)',
+  accent100: 'rgba(255,239,216,0.15)',
+  accent700: '#ffe3c4',
+  accent800: '#fff1e1',
+  accent2_100: '#452d35',
+  accent2_700: '#ffc5b0',
+  accent2_800: '#ffdbd0',
+  neutral200: 'rgba(245,243,255,0.095)',
+  neutral300: 'rgba(245,243,255,0.19)',
+  neutral400: '#acabb5',
+  neutral600: '#9898a6',
+  muted: '#c7c6ce',
+  gold: '#ffc98e',
+  goldSoft: 'rgba(255,201,142,0.3)',
+  green: '#83dfbd',
+  sea: '#101b31',
+  land: '#253149',
+  border: '#8594ad',
+  unkInk: '#cad5e5',
 } as const;
 
 // 카테고리 색 — 다크 위 브라이트 (칩·점·통계 공용)
-export const CAT_INK = { sake: '#7dd8e8', wine: '#e57fae', beer: '#f0c96a', whisky: '#eef0fa' } as const;
-// 지구본 핀 잉크 — 라이트 맵 위라 진한 잉크 유지 (위스키 앰버, 검정은 ??? 예약)
-export const GINK = { sake: '#0088b0', wine: '#d6006c', beer: '#a87f00', whisky: '#8a4517' } as const;
+export const CAT_INK = { sake: '#86d5e8', wine: '#e58aa8', beer: '#e9d987', whisky: '#f2c078' } as const;
+export const GINK = CAT_INK;
 // 네온 (우주/다크 별)
-export const NEON = { sake: '#7dd8e8', wine: '#e57fae', beer: '#f0c96a', whisky: '#eef0fa' } as const;
+export const NEON = CAT_INK;
 
-export const radius = 10; // 인디고 시스템 — 부드러운 라운드
+export const radius = 22;
 
 // 잉크(밝은 글자) / 페이퍼(어두운 면) 알파 헬퍼
-export const ink = (pct: number) => `rgba(238,240,250,${(pct / 100).toFixed(2)})`;
-export const paper = (pct: number) => `rgba(16,19,34,${(pct / 100).toFixed(2)})`;
+export const ink = (pct: number) => `rgba(248,247,255,${(pct / 100).toFixed(2)})`;
+export const paper = (pct: number) => `rgba(15,15,22,${(pct / 100).toFixed(2)})`;
 
 // Space Grotesk — 우주 무드의 기하학적 산세리프. 이탤릭 미지원 → regular로 대체.
 export const font = {
@@ -51,14 +48,17 @@ export const font = {
   italic: 'SpaceGrotesk_400Regular',
 } as const;
 
+// 인트로·로그인의 부제 — 한글 명조(나눔명조 서브셋, scripts/subset-serif-kr.py)
+export const brand = { serif: 'BUSerifKR' } as const;
+
 // 타입 스케일 — 크기·자간·행간의 단일 기준 (Space Grotesk 최적화)
 // title: 화면 제목 / sub: 제목 아래 보조 / body: 본문 / caption: 메타·힌트 / overline: 상단 라벨
 export const type = {
-  overline: { fontSize: 10, letterSpacing: 2.2, lineHeight: 14 },
-  title: { fontSize: 24, letterSpacing: -0.4, lineHeight: 29 },
-  sub: { fontSize: 11.5, letterSpacing: 0, lineHeight: 16 },
-  body: { fontSize: 13, letterSpacing: 0, lineHeight: 20 },
-  caption: { fontSize: 10.5, letterSpacing: 0.1, lineHeight: 15 },
+  overline: { fontSize: 10, letterSpacing: 2.6, lineHeight: 16 },
+  title: { fontSize: 31, letterSpacing: -0.9, lineHeight: 40 },
+  sub: { fontSize: 14, letterSpacing: 0, lineHeight: 21 },
+  body: { fontSize: 16, letterSpacing: 0, lineHeight: 24 },
+  caption: { fontSize: 12, letterSpacing: 0.1, lineHeight: 18 },
 } as const;
 
 export const shadow = {

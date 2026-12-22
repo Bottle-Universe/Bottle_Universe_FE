@@ -11,7 +11,7 @@ export interface Profile {
   joined: number;
   ghost?: boolean;
   sub?: string;
-  provider?: 'google' | 'kakao';
+  provider?: 'google' | 'kakao' | 'apple';
 }
 
 const PROFILE_KEY = 'bu:profile';
@@ -66,6 +66,19 @@ export const db = {
   },
   async clearProfile(): Promise<void> {
     try { await storage.removeItem(PROFILE_KEY); } catch { /* noop */ }
+  },
+  // 회원 탈퇴 시 해당 계정의 로컬 시음 기록·동기화 큐·추천 피드백·프로필을 모두 지운다.
+  // 다른 계정으로 이미 전환된 경우 새 계정의 PROFILE_KEY 는 건드리지 않는다.
+  // 저장소 삭제 실패를 삼키지 않고 전파해 미완료 탈퇴 정리가 다음 실행에서 재시도되게 한다.
+  async clearAccountData(id: string): Promise<void> {
+    const keys = [tastedKey(id), recoFbKey(id), localOnlyKey(id), removedKey(id)];
+    const storedProfile = await this.getProfile();
+    if (!storedProfile || accountId(storedProfile) === id) {
+      keys.unshift(PROFILE_KEY);
+    }
+    const results = await Promise.allSettled(keys.map((k) => storage.removeItem(k)));
+    const firstErr = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+    if (firstErr) throw firstErr.reason instanceof Error ? firstErr.reason : new Error(String(firstErr.reason));
   },
 
   // 시음 기록 (계정별 레코드 목록) — 시드/데이터셋 바틀 공통

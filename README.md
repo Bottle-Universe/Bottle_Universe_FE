@@ -2,7 +2,7 @@
 
 > 라벨을 스캔하면 AI가 술을 식별하고, 시음한 바틀이 **3D 향미 우주**와 **원산지 지구본**으로 시각화되는 주류 탐험 앱.
 
-주류(위스키·와인·맥주·사케)를 카메라로 스캔하면 백엔드의 비전 모델(Claude Vision)이 라벨을 읽어 **17만 종 데이터셋**에서 바틀을 식별합니다. 시음한 바틀은 향미 벡터를 3D로 투영한 **향미 우주**(별자리)와 실제 원산지 좌표에 찍히는 **지구본 도감** 두 방식으로 기록·탐험됩니다. 도전과제·배지, 계정·취향 프로필을 포함한 4탭 모바일 앱입니다.
+주류(위스키·와인·맥주·사케)를 카메라로 스캔하면 백엔드의 비전 모델(Claude Vision)이 라벨을 읽어 **17만 종 데이터셋**에서 바틀을 식별합니다. 시음한 바틀은 향미 벡터를 3D로 투영한 **향미 우주**(별자리)와 실제 원산지 좌표에 찍히는 **지구본 도감** 두 방식으로 기록·탐험됩니다. 도전과제·배지, 계정·취향 프로필을 포함한 5탭 모바일 앱입니다.
 
 Expo(React Native) 기반이며 iOS·Android·웹에서 동작합니다.
 
@@ -15,7 +15,7 @@ Expo(React Native) 기반이며 iOS·Android·웹에서 동작합니다.
 | **라벨 스캐너** | 카메라/사진 → 백엔드 비전 모델이 브랜드·제품명·주종·원산지·도수 추출 → 데이터셋 후보 매칭 → 사용자 확인 후 등록 |
 | **향미 우주 (별자리)** | 시음한 바틀을 향미 임베딩 좌표로 3D 투영. 별을 탭해 상세 확인, 가까운 향미 이웃 연결 |
 | **원산지 지구본 (도감)** | 4096×2048 지도 텍스처의 3D 구. 국가를 탭하면 그 나라 컬렉션 열람. 시음할수록 국가가 흰색→초록으로. 미시음은 `???` 마스킹 |
-| **도전과제** | 실제 시음 기록에서 파생되는 일일/전체 과제·배지 |
+| **도전과제** | 실제 시음 기록에서 파생되는 주별/전체 과제·배지 |
 | **계정·취향 프로필** | 대표 주종·향미 계열·평균 도수·시음 국가 통계 (로컬 저장, 백엔드 교체 가능) |
 
 첫 접속 시에는 시음 기록이 비어 있어 **별자리는 텅 비고, 지구본은 국가별 `???` 상태**에서 시작합니다.
@@ -24,13 +24,13 @@ Expo(React Native) 기반이며 iOS·Android·웹에서 동작합니다.
 
 ## 🛠 기술 스택
 
-- **Expo SDK 57** / React Native 0.86 / TypeScript (strict)
+- **Expo SDK 58** / React Native 0.88 / TypeScript (strict)
 - **3D**: `expo-gl` + `expo-three` + `three@0.166` — 소프트웨어 래스터라이저로 DOM 캔버스 없이 지도 텍스처 생성, point-in-polygon 국가 픽킹
 - **카메라**: `expo-camera` · **이미지**: `expo-image-picker`
 - **AI 인식**: 백엔드 **Claude Vision** (구조화 라벨 추출)
 - **지도**: world-atlas `countries-50m` (오프라인 번들) + `topojson-client`
 - **저장**: `@react-native-async-storage/async-storage` (추상화 계층으로 백엔드 교체 가능)
-- **디자인**: Broadsheet 시스템(종이·잉크·CMYK), 전면 **Source Serif 4** 세리프
+- **디자인**: Night Atlas — Space Grotesk · Pretendard, 인디고 바탕과 페리윙클 액션, 골드 강조
 
 ---
 
@@ -98,10 +98,10 @@ src/                       프론트엔드 (Expo / React Native / TypeScript)
   data/         데이터 계층 — 시드 바틀, 시음 레코드, 도감 로더, 저장 추상화(storage/db)
   scan/         스캔 인식 클라이언트 — recognizer(백엔드 API 호출 + 응답→내부 타입 매핑)
   three/        3D 엔진 — UniverseEngine(코어) · UniverseView(GL+터치) · textures(지도 래스터라이저)
-  screens/      화면 — Scanner · Universe · Quests · Account · Detail · ScanResult · DogamSheet
+  screens/      화면 — Universe · Atlas · Scanner · Quests · Account · Detail · ScanResult · DogamSheet
   components/   공용 UI · 커스텀 탭바 · 아이콘(SVG)
   state/        전역 스토어(store.tsx) · 이벤트 버스(lib/events)
-  theme/        Broadsheet 디자인 토큰
+  theme/        Night Atlas 디자인 토큰
 assets/
   countries-50m.json     세계 지도(topojson)
   dogam/index.json       국가별 도감 요약(번들 즉시)
@@ -137,6 +137,7 @@ docs/개발계획서.md         개발 계획서
 ## 📄 문서
 
 - [개발계획서](docs/개발계획서.md) — 배경·아키텍처·로드맵 상세
+- [협업 컨벤션](CONTRIBUTING.md) — 브랜치·커밋·이슈·PR 규칙
 
 ---
 

@@ -2,6 +2,7 @@
 // 6축은 계열(cluster) → 근사 매핑으로 유도. 실 per-bottle 레이더 데이터셋이 오면 record.radar를 우선 사용.
 import { BU } from '../data/bottles';
 import type { TastedRecord, Cat } from '../data/bottles';
+import { getLang, tr } from '../i18n';
 
 // 향미 계열 → 6축 [과일, 꽃, 오크, 스파이스, 스모크, 단맛] 0~5 (근사)
 const CL_RADAR: Record<string, number[]> = {
@@ -12,8 +13,10 @@ const CL_RADAR: Record<string, number[]> = {
   vodka: [0, 0, 0, 0, 0, 0], liqueur: [2, 2, 1, 2, 0, 5], brandy: [3, 1, 3, 2, 1, 3],
 };
 export const RADAR_AXES = ['Fruit', 'Floral', 'Oak', 'Spice', 'Smoke', 'Sweet'];
+const RADAR_AXES_KO = ['과일', '꽃', '오크', '스파이스', '스모크', '단맛'];
+// 현재 언어의 6축 이름
+export const radarAxes = (): string[] => (getLang() === 'ko' ? RADAR_AXES_KO : RADAR_AXES);
 const CAT_COLOR: Record<string, string> = { sake: '#0088b0', wine: '#d6006c', beer: '#cf9e00', whisky: '#8a4517' };
-const CAT_KO: Record<string, string> = { sake: 'Sake', wine: 'Wine', beer: 'Beer', whisky: 'Whisky' };
 
 export interface MixItem { key: string; label: string; count: number; color: string }
 export interface TasteProfile {
@@ -33,8 +36,10 @@ export function topLabel(cnt: Record<string, number>, label: (key: string) => st
   if (!entries.length) return '—';
   const max = Math.max(...entries.map(([, n]) => n));
   const tied = entries.filter(([, n]) => n === max).map(([k]) => label(k));
-  const head = tied.length === 1 ? tied[0] : tied.length === 2 ? `${tied[0]} & ${tied[1]}` : `${tied[0]} +${tied.length - 1} tied`;
-  return withCount ? `${head} · ${max} ${max === 1 ? 'bottle' : 'bottles'}${tied.length > 1 ? ' each' : ''}` : head;
+  const head = tied.length === 1 ? tied[0] : tied.length === 2 ? `${tied[0]} & ${tied[1]}` : tr(`${tied[0]} +${tied.length - 1} tied`, `${tied[0]} 외 ${tied.length - 1}개 동률`);
+  return withCount
+    ? `${head} · ` + tr(`${max} ${max === 1 ? 'bottle' : 'bottles'}${tied.length > 1 ? ' each' : ''}`, `${tied.length > 1 ? '각 ' : ''}${max}병`)
+    : head;
 }
 
 function radarOf(r: TastedRecord): number[] | null {
@@ -56,7 +61,7 @@ export function tasteProfile(records: TastedRecord[]): TasteProfile {
   }
 
   const catMix: MixItem[] = (['whisky', 'wine', 'beer', 'sake'] as Cat[])
-    .map((c) => ({ key: c, label: CAT_KO[c], count: catCnt[c] || 0, color: CAT_COLOR[c] })).filter((m) => m.count > 0);
+    .map((c) => ({ key: c, label: BU.cats[c].ko, count: catCnt[c] || 0, color: CAT_COLOR[c] })).filter((m) => m.count > 0);
   const clMix: MixItem[] = Object.entries(clCnt).sort((a, b) => b[1] - a[1]).slice(0, 6)
     .map(([cl, count]) => ({ key: cl, label: (BU.clusters[cl] && BU.clusters[cl].ko) || cl, count, color: '#d6006c' }));
 
@@ -72,12 +77,12 @@ export function tasteProfile(records: TastedRecord[]): TasteProfile {
     const early = domCl(timed.slice(0, mid)), recent = domCl(timed.slice(mid));
     const ko = (cl?: string) => (cl && BU.clusters[cl] ? BU.clusters[cl].ko : cl || '');
     change = early && recent && early !== recent
-      ? `Recently shifting toward “${ko(recent)}” (previously “${ko(early)}”)`
-      : recent ? `Your taste for “${ko(recent)}” is getting stronger` : null;
+      ? tr(`Recently shifting toward “${ko(recent)}” (previously “${ko(early)}”)`, `최근 “${ko(recent)}” 쪽으로 옮겨 가는 중 (이전엔 “${ko(early)}”)`)
+      : recent ? tr(`Your taste for “${ko(recent)}” is getting stronger`, `“${ko(recent)}” 취향이 더 뚜렷해지고 있어요`) : null;
   }
 
   const evidence = records.filter((r) => r.at).sort((a, b) => (b.at as number) - (a.at as number)).slice(0, 5);
-  const topCatKo = topLabel(catCnt, (c) => CAT_KO[c] || c, true);
+  const topCatKo = topLabel(catCnt, (c) => BU.cats[c as Cat]?.ko || c, true);
   const topClKo = topLabel(clCnt, (cl) => (BU.clusters[cl] && BU.clusters[cl].ko) || cl);
 
   return { count, radar, topCatKo, topClKo, avgAbv, countries: isoSet.size, catMix, clMix, change, evidence };

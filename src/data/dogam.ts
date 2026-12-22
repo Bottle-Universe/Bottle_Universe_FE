@@ -5,6 +5,7 @@ import { Asset } from 'expo-asset';
 import { File } from 'expo-file-system';
 import { SHARD_ASSETS } from './shardAssets';
 import indexJson from '../../assets/dogam/index.json';
+import { getLang } from '../i18n';
 
 export type Cat = 'sake' | 'wine' | 'beer' | 'whisky';
 // CSV 실데이터 필드 — sub(주종_원문)·desc(설명=소개)·src(출처 발행처)는 소개 구성에 사용
@@ -79,6 +80,16 @@ const REGION_EN: Record<string, string> = {
 export function regionEn(rg: string | null | undefined): string | null {
   if (!rg) return null;
   return REGION_EN[rg] || rg;
+}
+
+// 현재 언어의 국가·지역 표시명 — 한국어는 데이터셋 원래 이름(한국어), 영어는 위 표준명
+export function countryName(iso: string): string {
+  if (getLang() === 'ko') return dogamIndex.countries[iso]?.ko || C_EN[iso] || iso;
+  return countryEn(iso);
+}
+export function regionName(rg: string | null | undefined): string | null {
+  if (!rg) return null;
+  return getLang() === 'ko' ? rg : regionEn(rg);
 }
 
 // 국가별 바틀 목록 지연 로드 + 메모리 캐시

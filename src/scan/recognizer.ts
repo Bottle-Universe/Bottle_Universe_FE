@@ -7,12 +7,80 @@
 //   POST {API_BASE}/lookup       { producer,expression } → result
 //   result.status ∈ HIT | AMBIGUOUS | LOW_CONFIDENCE | ENRICHED | MISS
 //   result.product / result.candidates[].product = {id,name,category(한글),variety,country,region,abv,attributes,description}
-import { Cat } from '../data/bottles';
-import { Candidate, countryToIso } from './match';
+import { countryToIso } from './match';
+import type { Candidate } from './match';
+import { catKey, cleanField } from './label';
 import { clusterFor } from '../data/adapter';
-import { AuthError, authorizedFetch, getSession } from '../auth';
+import { AuthError, authorizedFetch, getSession, getSessionEpoch } from '../auth';
+import { getAiConsentScope, hasAiConsent, hasAiConsentForSession } from '../legal/aiConsent';
+
+class AiConsentRequiredError extends Error {}
+class ScanSessionChangedError extends Error {
+  constructor() {
+    super('SESSION_CHANGED');
+    this.name = 'ScanSessionChangedError';
+  }
+}
+class ScanTimeoutError extends Error {
+  constructor() {
+    super('TIMEOUT');
+    this.name = 'ScanTimeoutError';
+  }
+}
+
+// 스캔(/scan_base64)과 검색(/lookup, 웹 보완 조회 포함)은 서버 대기 한도가 다르므로 별도 상수로 관리한다.
+// 각 경로의 서버 처리 대기보다 여유 있게 두어 정상 응답은 기다리고, 네트워크 정체 시 무한 로딩이 되지 않게 막는다.
+export const DEFAULT_SCAN_TIMEOUT_MS = 30_000;
+export const DEFAULT_LOOKUP_TIMEOUT_MS = 55_000;
+let scanTimeoutMs = DEFAULT_SCAN_TIMEOUT_MS;
+let lookupTimeoutMs = DEFAULT_LOOKUP_TIMEOUT_MS;
+
+export function setScanHttpTimeoutForTest(ms: number): void {
+  scanTimeoutMs = ms;
+}
+
+export function setLookupHttpTimeoutForTest(ms: number): void {
+  lookupTimeoutMs = ms;
+}
+
+export function resetScanHttpTimeoutForTest(): void {
+  scanTimeoutMs = DEFAULT_SCAN_TIMEOUT_MS;
+  lookupTimeoutMs = DEFAULT_LOOKUP_TIMEOUT_MS;
+}
+
+function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(new ScanTimeoutError());
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new ScanTimeoutError());
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (val) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(val);
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(err);
+      },
+    );
+  });
+}
+
+// 헤더 수신 뒤 응답 본문이 멈추더라도 동일 AbortController 타이머가 종료시킨다.
+async function readJsonWithAbort<T>(res: Response, signal: AbortSignal): Promise<T> {
+  const txt = await raceWithAbort(res.text(), signal);
+  return (txt ? JSON.parse(txt) : {}) as T;
+}
+
+function assertAiConsent(expectedScope: string): void {
+  const activeUid = getSession()?.user.id ?? null;
+  if (!hasAiConsent(expectedScope) || !hasAiConsentForSession(activeUid)) {
+    throw new AiConsentRequiredError('AI_CONSENT_REQUIRED');
+  }
+}
 
 export type { Candidate } from './match';
+export { categoryLabel, cleanField } from './label';
 
 // VLM(백엔드 비전)이 라벨에서 읽은 구조화 정보 — 후보 확인 UI 표시·디버그용.
 export interface VlmExtract {
@@ -58,12 +126,6 @@ interface BackResult {
   candidates?: { score: number; product: BackProduct }[];
 }
 
-// VLM 카테고리(한글) → 데이터셋 주종 키
-const CAT_MAP: Record<string, Cat> = { 위스키: 'whisky', 증류주: 'whisky', 와인: 'wine', 맥주: 'beer', 사케: 'sake' };
-function catKey(category: string | null | undefined): Cat | null {
-  return category ? CAT_MAP[category.trim()] ?? null : null;
-}
-
 // 백엔드 product → 프론트 Candidate. 백엔드엔 향미 클러스터(cl)가 없으므로
 // category + variety/description/속성으로 프론트와 동일한 clusterFor로 파생한다.
 export function productToCandidate(p: BackProduct, score: number, isoHint: string): Candidate {
@@ -94,14 +156,15 @@ export function productToCandidate(p: BackProduct, score: number, isoHint: strin
 }
 
 // 백엔드 extraction → 프론트 VlmExtract(표시용). box는 백엔드가 안 주므로 null.
+// category 는 서버 값(한글) 그대로 둔다 — "웹에서 찾기"가 /lookup 에 다시 보낸다. 화면에는 categoryLabel 로.
 function extractionToVlm(e: BackExtraction): VlmExtract {
   return {
-    brand: e.producer ?? e.brand ?? null,
-    name: e.expression ?? null,
-    category: e.category ?? null,
-    country: e.country ?? null,
+    brand: cleanField(e.producer) ?? cleanField(e.brand),
+    name: cleanField(e.expression),
+    category: cleanField(e.category),
+    country: cleanField(e.country),
     abv: typeof e.abv === 'number' ? e.abv : null,
-    confidence: typeof e.confidence === 'number' ? e.confidence : 0.5,
+    confidence: typeof e.confidence === 'number' ? e.confidence : 0,
     box: null,
   };
 }
@@ -126,30 +189,66 @@ function toRecognition(extraction: BackExtraction, result: BackResult, source: '
 }
 
 // 이미지(base64) → 인식 결과. 실패해도 throw 하지 않고 error 필드로 반환.
-export async function recognizeImage(imageBase64: string | null): Promise<RecognitionResult> {
+// 초기 전송 전, 토큰 갱신 후 재전송 전, 익명 폴백 직전마다 현재 사용자 스코프의 AI 동의와
+// 최초 세션 epoch 를 다시 확인한다(정상 토큰 갱신은 epoch 를 유지하고, 로그아웃·재로그인은 epoch 가 바뀐다).
+// cancel 이 중단되면(사용자가 스캔 취소) 요청을 끊고, 토큰 갱신 뒤 재전송도 하지 않는다.
+export async function recognizeImage(imageBase64: string | null, cancel?: AbortSignal): Promise<RecognitionResult> {
+  const scope = getAiConsentScope();
+  const startEpoch = getSessionEpoch();
+  const initialUid = getSession()?.user.id ?? null;
+  if (!hasAiConsent(scope) || !hasAiConsentForSession(initialUid)) {
+    return { candidates: [], source: 'vlm', error: 'AI_CONSENT_REQUIRED' };
+  }
   if (!imageBase64) return { candidates: [], source: 'vlm', error: 'NO_IMAGE' };
   if (!hasApiBase()) return { candidates: [], source: 'vlm', error: 'NO_KEY' };
+  const guard = () => {
+    if (cancel?.aborted) throw new ScanTimeoutError();
+    assertAiConsent(scope);
+    if (getSessionEpoch() !== startEpoch) {
+      throw new ScanSessionChangedError();
+    }
+  };
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), scanTimeoutMs);
+  const onCancel = () => ctrl.abort();
+  if (cancel?.aborted) ctrl.abort();
+  else cancel?.addEventListener('abort', onCancel, { once: true });
   try {
     const init: RequestInit = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ image_base64: imageBase64 }),
+      signal: ctrl.signal,
     };
     // 로그인 상태면 토큰을 붙여 서버 스캔 기록(GET /v1/users/me/scans)에 남긴다. 토큰 문제로 실패하면 비로그인 스캔으로 다시 보낸다.
     let res: Response;
     if (getSession()) {
-      try { res = await authorizedFetch(`${API_BASE}/scan_base64`, init); } catch (e) {
+      try {
+        res = await raceWithAbort(authorizedFetch(`${API_BASE}/scan_base64`, init, { beforeSend: guard }), ctrl.signal);
+      } catch (e) {
+        if (e instanceof AiConsentRequiredError) return { candidates: [], source: 'vlm', error: 'AI_CONSENT_REQUIRED' };
+        if (e instanceof ScanSessionChangedError) return { candidates: [], source: 'vlm', error: 'SESSION_CHANGED' };
+        if (e instanceof ScanTimeoutError || ctrl.signal.aborted) return { candidates: [], source: 'vlm', error: cancel?.aborted ? 'CANCELLED' : 'TIMEOUT' };
+        if (e instanceof AuthError && e.code === 'session_changed') return { candidates: [], source: 'vlm', error: 'SESSION_CHANGED' };
         if (!(e instanceof AuthError) || e.code === 'network_error') throw e;
-        res = await fetch(`${API_BASE}/scan_base64`, init);
+        guard();
+        res = await raceWithAbort(fetch(`${API_BASE}/scan_base64`, init), ctrl.signal);
       }
     } else {
-      res = await fetch(`${API_BASE}/scan_base64`, init);
+      guard();
+      res = await raceWithAbort(fetch(`${API_BASE}/scan_base64`, init), ctrl.signal);
     }
     if (!res.ok) return { candidates: [], source: 'vlm', error: 'HTTP_' + res.status };
-    const payload = (await res.json()) as { extraction?: BackExtraction; result?: BackResult };
+    const payload = await readJsonWithAbort<{ extraction?: BackExtraction; result?: BackResult }>(res, ctrl.signal);
     return toRecognition(payload.extraction ?? {}, payload.result ?? {}, 'vlm');
   } catch (e) {
+    if (e instanceof AiConsentRequiredError) return { candidates: [], source: 'vlm', error: 'AI_CONSENT_REQUIRED' };
+    if (e instanceof ScanSessionChangedError) return { candidates: [], source: 'vlm', error: 'SESSION_CHANGED' };
+    if (e instanceof ScanTimeoutError || ctrl.signal.aborted) return { candidates: [], source: 'vlm', error: cancel?.aborted ? 'CANCELLED' : 'TIMEOUT' };
     return { candidates: [], source: 'vlm', error: (e as Error).message || 'NET_FAIL' };
+  } finally {
+    clearTimeout(timer);
+    cancel?.removeEventListener('abort', onCancel);
   }
 }
 
@@ -157,24 +256,38 @@ export async function recognizeImage(imageBase64: string | null): Promise<Recogn
 export async function recognizeText(text: string, iso: string | null): Promise<RecognitionResult> {
   if (!text.trim()) return { candidates: [], iso, source: 'manual' };
   if (!hasApiBase()) return { candidates: [], iso, source: 'manual', error: 'NO_KEY' };
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), lookupTimeoutMs);
   try {
-    const res = await fetch(`${API_BASE}/lookup`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ producer: text.trim() }),
-    });
+    const res = await raceWithAbort(
+      fetch(`${API_BASE}/lookup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ producer: text.trim() }),
+        signal: ctrl.signal,
+      }),
+      ctrl.signal,
+    );
     if (!res.ok) return { candidates: [], iso, source: 'manual', error: 'HTTP_' + res.status };
-    const result = (await res.json()) as BackResult;
+    const result = await readJsonWithAbort<BackResult>(res, ctrl.signal);
     const mapped = toRecognition({}, result, 'manual');
     return { ...mapped, iso: mapped.iso ?? iso }; // 백엔드가 국가를 못 주면 기존 iso 유지
   } catch (e) {
+    if (e instanceof ScanTimeoutError || ctrl.signal.aborted) return { candidates: [], iso, source: 'manual', error: 'LOOKUP_TIMEOUT' };
     return { candidates: [], iso, source: 'manual', error: (e as Error).message || 'NET_FAIL' };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
 // "웹에서 찾기" — 읽은 라벨 전체를 /lookup에 보내 재조회. 로컬 미스면 백엔드가 웹 검색 폴백을
 // 자동 실행(enricher 켜져 있을 때)해 데이터셋에 없는 술도 찾아 ENRICHED로 돌려준다.
 export async function recognizeExtract(extract: VlmExtract | undefined | null): Promise<RecognitionResult> {
+  const scope = getAiConsentScope();
+  const initialUid = getSession()?.user.id ?? null;
+  if (!hasAiConsent(scope) || !hasAiConsentForSession(initialUid)) {
+    return { candidates: [], source: 'manual', error: 'AI_CONSENT_REQUIRED' };
+  }
   if (!hasApiBase()) return { candidates: [], source: 'manual', error: 'NO_KEY' };
   const e = extract || ({} as VlmExtract);
   const body = {
@@ -184,14 +297,27 @@ export async function recognizeExtract(extract: VlmExtract | undefined | null): 
     country: e.country ?? undefined,
     abv: typeof e.abv === 'number' ? e.abv : undefined,
   };
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), lookupTimeoutMs);
   try {
-    const res = await fetch(`${API_BASE}/lookup`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-    });
+    assertAiConsent(scope);
+    const res = await raceWithAbort(
+      fetch(`${API_BASE}/lookup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: ctrl.signal,
+      }),
+      ctrl.signal,
+    );
     if (!res.ok) return { candidates: [], source: 'manual', error: 'HTTP_' + res.status };
-    const result = (await res.json()) as BackResult;
+    const result = await readJsonWithAbort<BackResult>(res, ctrl.signal);
     return toRecognition(e as BackExtraction, result, 'manual');
   } catch (err) {
+    if (err instanceof AiConsentRequiredError) return { candidates: [], source: 'manual', error: 'AI_CONSENT_REQUIRED' };
+    if (err instanceof ScanTimeoutError || ctrl.signal.aborted) return { candidates: [], source: 'manual', error: 'LOOKUP_TIMEOUT' };
     return { candidates: [], source: 'manual', error: (err as Error).message || 'NET_FAIL' };
+  } finally {
+    clearTimeout(timer);
   }
 }

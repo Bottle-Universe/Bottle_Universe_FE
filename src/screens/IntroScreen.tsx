@@ -1,94 +1,92 @@
-// IntroScreen — 앱 첫 진입 랜딩. 성도(Star Walk) 컨셉: 마신 술이 별자리가 된다는 서사를
-// 밤하늘 + 병 모양 별자리로 보여준다. 서체는 시스템 산세리프(굵게) — 우주 탭과 톤 통일.
-// store.introOn 이 true일 때 최상위에 덮이고, '탐험 시작'으로 닫힌다.
-import React from 'react';
-import { Pressable, Text, View } from 'react-native';
-import Svg, { Circle, Line } from 'react-native-svg';
+import React, { useEffect } from 'react';
+import { Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { useAtlasInsets } from '../theme/useAtlasInsets';
 import { useBU } from '../state/store';
-import { font } from '../theme/tokens';
+import { isSignedIn, openAuthPatch } from '../state/authNav';
+import { C, brand } from '../theme/tokens';
+import { Btn, FormNotice, T } from '../components/ui';
+import { AppleSignInButton, SocialButton } from '../components/SocialButton';
+import { UnconfirmedDeletionBanner } from '../components/UnconfirmedDeletionBanner';
+import { LoginBackground } from '../components/LoginBackground';
+import { Reveal } from '../components/Motion';
+import { openPrivacyPolicy, openSupportPage } from '../legal/privacy';
+import { tr } from '../i18n';
 
-const NIGHT = '#0b0e1a';
-const LINE = 'rgba(139,157,255,0.4)';
-const WHITE = '#eef0fa';
-const MUTED = '#6d7392';
-const CYAN = '#8b9dff'; // 페리윙클 (인디고 나이트 주 액센트)
-const MAGENTA = '#e57fae';
-const YELLOW = '#f0c96a';
-
-// 흩뿌린 별 (viewBox 300×600)
-const STARS: [number, number, number, number][] = [
-  [40, 60, 1, 0.5], [250, 50, 1.4, 0.7], [210, 110, 1, 0.4], [70, 150, 1, 0.5],
-  [270, 190, 1, 0.4], [30, 230, 1.2, 0.6], [265, 300, 1, 0.45], [55, 340, 1, 0.5],
-  [230, 380, 1.2, 0.5], [90, 420, 1, 0.4], [180, 70, 1, 0.5], [120, 470, 1, 0.4],
-];
-
-// 병 모양 별자리 노드
-const NODES: [number, number, number, string][] = [
-  [130, 150, 3, CYAN], [170, 150, 3, WHITE],
-  [130, 200, 2.5, YELLOW], [170, 200, 2.5, WHITE],
-  [110, 340, 4, MAGENTA], [190, 340, 4, CYAN],
-];
-
-function Constellation() {
-  return (
-    <Svg style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} width="100%" height="100%" viewBox="0 0 300 600" preserveAspectRatio="xMidYMid slice">
-      {STARS.map(([x, y, r, o], i) => (
-        <Circle key={'s' + i} cx={x} cy={y} r={r} fill="#ffffff" opacity={o} />
-      ))}
-      {/* 병 윤곽 라인 */}
-      <Line x1={130} y1={150} x2={170} y2={150} stroke={LINE} strokeWidth={1} />
-      <Line x1={130} y1={150} x2={130} y2={200} stroke={LINE} strokeWidth={1} />
-      <Line x1={170} y1={150} x2={170} y2={200} stroke={LINE} strokeWidth={1} />
-      <Line x1={130} y1={200} x2={110} y2={340} stroke={LINE} strokeWidth={1} />
-      <Line x1={170} y1={200} x2={190} y2={340} stroke={LINE} strokeWidth={1} />
-      <Line x1={110} y1={340} x2={190} y2={340} stroke={LINE} strokeWidth={1} />
-      {NODES.map(([x, y, r, c], i) => (
-        <Circle key={'n' + i} cx={x} cy={y} r={r} fill={c} />
-      ))}
-    </Svg>
-  );
-}
-
+// 첫 진입 랜딩 — 로그인돼 있으면 App 이 곧바로 닫아 앱으로 들어간다(이 화면은 세션 확인 동안만 비친다).
+// 로그인 안 됨(고스트·프로필 없음)이면 여기서 바로 카카오·Google 로그인 또는 게스트 둘러보기를 고른다.
+// 소셜 로그인에 성공하면 App 이 인트로를 닫는다. 신규 계정이라 닉네임이 필요하면 로그인 화면의 닉네임 단계로 넘긴다.
 export default function IntroScreen() {
-  const { set } = useBU();
-  const enter = (tab: 'universe' | 'scan') =>
-    set(tab === 'universe'
-      ? { introOn: false, tab: 'universe', uniMode: 'space' }
-      : { introOn: false, tab: 'scan' });
+  const insets = useAtlasInsets();
+  const { width, height } = useWindowDimensions();
+  const { st, set, socialLogin } = useBU();
+  const busy = st.authBusy;
+  // 세션 확인이 끝나기 전에는 버튼을 숨긴다(로그인된 사용자에게 선택지가 잠깐 비치지 않게).
+  const guest = st.authReady && !isSignedIn(st.profile);
+  const explore = () => set({ introOn: false, tab: 'universe', uniMode: 'space', authError: null, authErrorCode: null, authErrorSupport: false });
+
+  useEffect(() => {
+    if (!st.socialNicknamePrompt) return;
+    // openAuthPatch 는 닉네임 단계를 지우므로, 진행 중인 provider 를 다시 얹어 닉네임 화면으로 연다.
+    set((s) => ({ introOn: false, tab: 'universe', uniMode: 'space', ...openAuthPatch(s), socialNicknamePrompt: s.socialNicknamePrompt }));
+  }, [st.socialNicknamePrompt, set]);
 
   return (
-    <View style={{ flex: 1, backgroundColor: NIGHT }}>
-      <Constellation />
-
-      {/* 하단 콘텐츠 — 시스템 산세리프(굵게) */}
-      <View style={{ flex: 1, justifyContent: 'flex-end', paddingHorizontal: 30, paddingBottom: 46 }}>
-        <Text style={{ fontFamily: font.semibold, fontSize: 11, letterSpacing: 2.4, color: CYAN, marginBottom: 14 }}>
-          SCAN · TASTE · MAP
-        </Text>
-        <Text style={{ fontFamily: font.semibold, fontSize: 38, lineHeight: 42, color: WHITE, letterSpacing: -0.6 }}>
-          Bottle
-        </Text>
-        <Text style={{ fontFamily: font.semibold, fontSize: 38, lineHeight: 44, color: CYAN, letterSpacing: -0.6, marginBottom: 16 }}>
-          Universe
-        </Text>
-        <Text style={{ fontFamily: font.regular, fontSize: 13.5, lineHeight: 20, color: MUTED, maxWidth: 250, marginBottom: 30 }}>
-          Every bottle you taste becomes a star. Scan a label to chart your flavor cosmos and world map.
-        </Text>
-
-        <Pressable
-          onPress={() => enter('universe')}
-          style={({ pressed }) => [
-            { backgroundColor: 'rgba(255,255,255,0.12)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.30)', borderRadius: 4, paddingVertical: 14, alignItems: 'center' },
-            pressed && { opacity: 0.75 },
-          ]}
-        >
-          <Text style={{ fontFamily: font.semibold, fontSize: 15, color: WHITE }}>Start exploring</Text>
-        </Pressable>
-
-        <Pressable onPress={() => enter('scan')} style={({ pressed }) => [{ alignItems: 'center', paddingVertical: 12 }, pressed && { opacity: 0.6 }]}>
-          <Text style={{ fontFamily: font.medium, fontSize: 13, color: CYAN }}>Scan a bottle now</Text>
-        </Pressable>
+    <View style={{ flex: 1, backgroundColor: C.night }}>
+      <LoginBackground play={guest} />
+      <View style={{ flex: 1, paddingHorizontal: 26, paddingTop: Math.max(insets.headerTop + 24, height * 0.205), paddingBottom: insets.bottom + 14 }}>
+        <Reveal index={0} delay={120} dy={18} style={{ alignItems: 'center' }}>
+          <T accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit style={{
+            fontFamily: Platform.OS === 'ios' ? 'Baskerville' : 'serif', fontSize: Math.min(52, width * 0.135), letterSpacing: -1.7, textAlign: 'center' }}>Bottle Universe</T>
+          <T style={{ marginTop: 14, fontFamily: brand.serif, fontSize: 15, lineHeight: 22, letterSpacing: 1.2, color: '#f7eee9', opacity: 0.86, textAlign: 'center' }}>
+            {tr('Every tasting leaves a star.', '한 잔의 기억이 별이 되는 곳')}
+          </T>
+        </Reveal>
+        <View style={{ flex: 1 }} />
+        {guest ? (
+          <Reveal index={0} delay={420} style={{ paddingHorizontal: 6, gap: 12 }}>
+            <UnconfirmedDeletionBanner />
+            {/* iOS: Apple 로그인을 최상단에 배치(HIG 4.8). 그 아래 카카오·Google */}
+            <AppleSignInButton busy={busy === 'apple'} disabled={!!busy} onPress={() => socialLogin('apple')} />
+            <SocialButton kind="kakao" busy={busy === 'kakao'} disabled={!!busy}
+              label={busy === 'kakao' ? tr('Connecting…', '연결 중…') : tr('Continue with Kakao', '카카오로 계속하기')}
+              onPress={() => socialLogin('kakao')} />
+            <SocialButton kind="google" busy={busy === 'google'} disabled={!!busy}
+              label={busy === 'google' ? tr('Connecting…', '연결 중…') : tr('Continue with Google', 'Google로 계속하기')}
+              onPress={() => socialLogin('google')} />
+            {st.authNotice ? <View style={{ alignItems: 'center' }}><FormNotice tone="info">{st.authNotice}</FormNotice></View> : null}
+            {st.authError ? (
+              <View style={{ alignItems: 'center', gap: 4 }}>
+                <FormNotice tone="error">{st.authError}</FormNotice>
+                {st.authErrorSupport ? (
+                  <Btn
+                    kind="ghost"
+                    label={tr('Contact support', '고객지원 문의')}
+                    onPress={openSupportPage}
+                    style={{ minHeight: 36, paddingVertical: 4 }}
+                    textStyle={{ fontSize: 13, color: C.accent700, textDecorationLine: 'underline' }}
+                  />
+                ) : null}
+              </View>
+            ) : null}
+            <Pressable accessibilityRole="button" onPress={explore} disabled={!!busy} hitSlop={6}
+              style={({ pressed }) => [styles.text, busy && { opacity: 0.45 }, pressed && { opacity: 0.6 }]}>
+              <T sb style={styles.label}>{tr('Continue as guest', '게스트로 둘러보기')}</T>
+            </Pressable>
+            <Pressable accessibilityRole="link" onPress={openPrivacyPolicy} hitSlop={8}
+              style={({ pressed }) => [{ alignSelf: 'center', paddingVertical: 2, marginTop: -8, opacity: pressed ? 0.6 : 0.75 }]}>
+              <T style={{ fontSize: 11.5, color: C.muted, textDecorationLine: 'underline' }}>
+                {tr('Privacy policy', '개인정보처리방침')}
+              </T>
+            </Pressable>
+          </Reveal>
+        ) : <View style={{ height: 180 }} />}
       </View>
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  // 게스트 — 배경 없는 텍스트 버튼
+  text: { minHeight: 48, marginTop: -2, alignItems: 'center', justifyContent: 'center' },
+  label: { fontSize: 15, textAlign: 'center', color: C.muted },
+});

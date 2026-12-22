@@ -1,0 +1,650 @@
+{
+ "summary": {
+  "measuredAt": "2026-12-08T03:27:56.763Z",
+  "server": "https://api.bottleuniverse.app",
+  "client": "Windows 10 PC (Node fetch), 이 PC의 인터넷 연결",
+  "rounds": 6,
+  "n": 30,
+  "healthRtt": {
+   "median": 62,
+   "p95": 179
+  },
+  "scan": {
+   "median": 2211,
+   "p95": 3046,
+   "min": 1789,
+   "max": 3180
+  },
+  "lookup": {
+   "median": 389,
+   "p95": 699
+  },
+  "extractionEstimate": {
+   "median": 1785,
+   "p95": 2451,
+   "note": "scan 왕복 − 같은 판독값 lookup 왕복 (근사)"
+  },
+  "perImage": [
+   {
+    "file": "macallan_fineoak_17.png",
+    "verdicts": [
+     "HIT"
+    ],
+    "top1": "6/6",
+    "top3": "6/6",
+    "read": "The Macallan / Fine Oak / 17 / 43% / 위스키 / Scotland",
+    "confidence": 0.95,
+    "top": [
+     "whisky_wd_0031 The Macallan 17 year old Fine Oak"
+    ]
+   },
+   {
+    "file": "laphroaig_10.png",
+    "verdicts": [
+     "HIT"
+    ],
+    "top1": "6/6",
+    "top3": "6/6",
+    "read": "Laphroaig / Islay Single Malt / 10 / 40% / 위스키 / Scotland",
+    "confidence": 0.95,
+    "top": [
+     "whisky_wd_0163 Laphroaig 10 year old"
+    ]
+   },
+   {
+    "file": "rainstorm_pinotgris.png",
+    "verdicts": [
+     "HIT"
+    ],
+    "top1": "6/6",
+    "top3": "6/6",
+    "read": "Rainstorm / 2013 Pinot Gris / 12.5% / 와인 / United States",
+    "confidence": 0.95,
+    "top": [
+     "wine_000003 Rainstorm 2013 Pinot Gris (Willamette Valley)"
+    ]
+   },
+   {
+    "file": "longtrail_ale.png",
+    "verdicts": [
+     "AMBIGUOUS",
+     "HIT"
+    ],
+    "top1": "6/6",
+    "top3": "6/6",
+    "read": "<UNKNOWN> / Long Trail Ale / 5% / 맥주 / United States",
+    "confidence": 0.85,
+    "top": [
+     "beer_0003 Long Trail Ale",
+     "beer_15826 Unknown Roots",
+     "beer_08333 Parts Unknown"
+    ]
+   },
+   {
+    "file": "images.jpeg",
+    "verdicts": [
+     "HIT"
+    ],
+    "top1": "0/6",
+    "top3": "0/6",
+    "read": "Jack Daniel's / Tennessee Whiskey / 40% / 위스키 / United States",
+    "confidence": 0.95,
+    "top": [
+     "whisky_wp_0261 Jack Daniel's Single Barrel"
+    ]
+   }
+  ]
+ },
+ "rows": [
+  {
+   "file": "macallan_fineoak_17.png",
+   "round": 1,
+   "jpegKB": 17,
+   "size": "520x720",
+   "scanMs": 2836,
+   "lookupMs": 375,
+   "status": 200,
+   "verdict": "HIT",
+   "read": "The Macallan / Fine Oak / 17 / 43% / 위스키 / Scotland",
+   "confidence": 0.95,
+   "score": 0.959,
+   "top": [
+    "whisky_wd_0031 The Macallan 17 year old Fine Oak"
+   ],
+   "top1": true,
+   "top3": true
+  },
+  {
+   "file": "macallan_fineoak_17.png",
+   "round": 2,
+   "jpegKB": 17,
+   "size": "520x720",
+   "scanMs": 2215,
+   "lookupMs": 494,
+   "status": 200,
+   "verdict": "HIT",
+   "read": "The Macallan / Fine Oak 17 Years Old / 17 / 43% / 위스키 / Scotland",
+   "confidence": 0.95,
+   "score": 0.975,
+   "top": [
+    "whisky_wd_0031 The Macallan 17 year old Fine Oak"
+   ],
+   "top1": true,
+   "top3": true
+  },
+  {
+   "file": "macallan_fineoak_17.png",
+   "round": 3,
+   "jpegKB": 17,
+   "size": "520x720",
+   "scanMs": 2561,
+   "lookupMs": 403,
+   "status": 200,
+   "verdict": "HIT",
+   "read": "The Macallan / Fine Oak 17 Years Old / 17 / 43% / 위스키 / Scotland",
+   "confidence": 0.95,
+   "score": 0.972,
+   "top": [
+    "whisky_wd_0031 The Macallan 17 year old Fine Oak"
+   ],
+   "top1": true,
+   "top3": true
+  },
+  {
+   "file": "macallan_fineoak_17.png",
+   "round": 4,
+   "jpegKB": 17,
+   "size": "520x720",
+   "scanMs": 2207,
+   "lookupMs": 336,
+   "status": 200,
+   "verdict": "HIT",
+   "read": "The Macallan / Fine Oak 17 Years Old / 17 / 43% / 위스키 / Scotland",
+   "confidence": 0.95,
+   "score": 0.972,
+   "top": [
+    "whisky_wd_0031 The Macallan 17 year old Fine Oak"
+   ],
+   "top1": true,
+   "top3": true
+  },
+  {
+   "file": "macallan_fineoak_17.png",
+   "round": 5,
+   "jpegKB": 17,
+   "size": "520x720",
+   "scanMs": 2005,
+   "lookupMs": 305,
+   "status": 200,
+   "verdict": "HIT",
+   "read": "The Macallan / Fine Oak 17 Years Old / 17 / 43% / 위스키 / Scotland",
+   "confidence": 0.95,
+   "score": 0.972,
+   "top": [
+    "whisky_wd_0031 The Macallan 17 year old Fine Oak"
+   ],
+   "top1": true,
+   "top3": true
+  },
+  {
+   "file": "macallan_fineoak_17.png",
+   "round": 6,
+   "jpegKB": 17,
+   "size": "520x720",
+   "scanMs": 2035,
+   "lookupMs": 246,
+   "status": 200,
+   "verdict": "HIT",
+   "read": "The Macallan / Fine Oak 17 Years Old / 17 / 43% / 위스키 / Scotland",
+   "confidence": 0.95,
+   "score": 0.975,
+   "top": [
+    "whisky_wd_0031 The Macallan 17 year old Fine Oak"
+   ],
+   "top1": true,
+   "top3": true
+  },
+  {
+   "file": "laphroaig_10.png",
+   "round": 1,
+   "jpegKB": 16,
+   "size": "520x720",
+   "scanMs": 2042,
+   "lookupMs": 611,
+   "status": 200,
+   "verdict": "HIT",
+   "read": "Laphroaig / Islay Single Malt / 10 / 40% / 위스키 / Scotland",
+   "confidence": 0.95,
+   "score": 0.781,
+   "top": [
+    "whisky_wd_0163 Laphroaig 10 year old"
+   ],
+   "top1": true,
+   "top3": true
+  },
+  {
+   "file": "laphroaig_10.png",
+   "round": 2,
+   "jpegKB": 16,
+   "size": "520x720",
+   "scanMs": 1903,
+   "lookupMs": 314,
+   "status": 200,
+   "verdict": "HIT",
+   "read": "Laphroaig / Islay Single Malt / 10 / 40% / 위스키 / Scotland",
+   "confidence": 0.95,
+   "score": 0.781,
+   "top": [
+    "whisky_wd_0163 Laphroaig 10 year old"
+   ],
+   "top1": true,
+   "top3": true
+  },
+  {
+   "file": "laphroaig_10.png",
+   "round": 3,
+   "jpegKB": 16,
+   "size": "520x720",
+   "scanMs": 1860,
+   "lookupMs": 330,
+   "status": 200,
+   "verdict": "HIT",
+   "read": "Laphroaig / Islay Single Malt / 10 / 40% / 위스키 / Scotland",
+   "confidence": 0.95,
+   "score": 0.781,
+   "top": [
+    "whisky_wd_0163 Laphroaig 10 year old"
+   ],
+   "top1": true,
+   "top3": true
+  },
+  {
+   "file": "laphroaig_10.png",
+   "round": 4,
+   "jpegKB": 16,
+   "size": "520x720",
+   "scanMs": 1903,
+   "lookupMs": 361,
+   "status": 200,
+   "verdict": "HIT",
+   "read": "Laphroaig / Islay Single Malt / 10 / 40% / 위스키 / Scotland",
+   "confidence": 0.95,
+   "score": 0.781,
+   "top": [
+    "whisky_wd_0163 Laphroaig 10 year old"
+   ],
+   "top1": true,
+   "top3": true
+  },
+  {
+   "file": "laphroaig_10.png",
+   "round": 5,
+   "jpegKB": 16,
+   "size": "520x720",
+   "scanMs": 1959,
+   "lookupMs": 331,
+   "status": 200,
+   "verdict": "HIT",
+   "read": "Laphroaig / Islay Single Malt / 10 / 40% / 위스키 / Scotland",
+   "confidence": 0.95,
+   "score": 0.781,
+   "top": [
+    "whisky_wd_0163 Laphroaig 10 year old"
+   ],
+   "top1": true,
+   "top3": true
+  },
+  {
+   "file": "laphroaig_10.png",
+   "round": 6,
+   "jpegKB": 16,
+   "size": "520x720",
+   "scanMs": 1854,
+   "lookupMs": 333,
+   "status": 200,
+   "verdict": "HIT",
+   "read": "Laphroaig / Islay Single Malt / 10 / 40% / 위스키 / Scotland",
+   "confidence": 0.95,
+   "score": 0.781,
+   "top": [
+    "whisky_wd_0163 Laphroaig 10 year old"
+   ],
+   "top1": true,
+   "top3": true
+  },
+  {
+   "file": "rainstorm_pinotgris.png",
+   "round": 1,
+   "jpegKB": 15,
+   "size": "520x720",
+   "scanMs": 3180,
+   "lookupMs": 522,
+   "status": 200,
+   "verdict": "HIT",
+   "read": "Rainstorm / 2013 Pinot Gris / 12.5% / 와인 / United States",
+   "confidence": 0.95,
+   "score": 0.932,
+   "top": [
+    "wine_000003 Rainstorm 2013 Pinot Gris (Willamette Valley)"
+   ],
+   "top1": true,
+   "top3": true
+  },
+  {
+   "file": "rainstorm_pinotgris.png",
+   "round": 2,
+   "jpegKB": 15,
+   "size": "520x720",
+   "scanMs": 2464,
+   "lookupMs": 573,
+   "status": 200,
+   "verdict": "HIT",
+   "read": "Rainstorm / 2013 Pinot Gris / 12.5% / 와인 / United States",
+   "confidence": 0.95,
+   "score": 0.932,
+   "top": [
+    "wine_000003 Rainstorm 2013 Pinot Gris (Willamette Valley)"
+   ],
+   "top1": true,
+   "top3": true
+  },
+  {
+   "file": "rainstorm_pinotgris.png",
+   "round": 3,
+   "jpegKB": 15,
+   "size": "520x720",
+   "scanMs": 2502,
+   "lookupMs": 524,
+   "status": 200,
+   "verdict": "HIT",
+   "read": "Rainstorm / 2013 Pinot Gris / 12.5% / 와인 / United States",
+   "confidence": 0.95,
+   "score": 0.932,
+   "top": [
+    "wine_000003 Rainstorm 2013 Pinot Gris (Willamette Valley)"
+   ],
+   "top1": true,
+   "top3": true
+  },
+  {
+   "file": "rainstorm_pinotgris.png",
+   "round": 4,
+   "jpegKB": 15,
+   "size": "520x720",
+   "scanMs": 2452,
+   "lookupMs": 716,
+   "status": 200,
+   "verdict": "HIT",
+   "read": "Rainstorm / 2013 Pinot Gris / 12.5% / 와인 / United States",
+   "confidence": 0.95,
+   "score": 0.932,
+   "top": [
+    "wine_000003 Rainstorm 2013 Pinot Gris (Willamette Valley)"
+   ],
+   "top1": true,
+   "top3": true
+  },
+  {
+   "file": "rainstorm_pinotgris.png",
+   "round": 5,
+   "jpegKB": 15,
+   "size": "520x720",
+   "scanMs": 2406,
+   "lookupMs": 512,
+   "status": 200,
+   "verdict": "HIT",
+   "read": "Rainstorm / 2013 Pinot Gris / 12.5% / 와인 / United States",
+   "confidence": 0.95,
+   "score": 0.932,
+   "top": [
+    "wine_000003 Rainstorm 2013 Pinot Gris (Willamette Valley)"
+   ],
+   "top1": true,
+   "top3": true
+  },
+  {
+   "file": "rainstorm_pinotgris.png",
+   "round": 6,
+   "jpegKB": 15,
+   "size": "520x720",
+   "scanMs": 2420,
+   "lookupMs": 479,
+   "status": 200,
+   "verdict": "HIT",
+   "read": "Rainstorm / 2013 Pinot Gris / 12.5% / 와인 / United States",
+   "confidence": 0.95,
+   "score": 0.932,
+   "top": [
+    "wine_000003 Rainstorm 2013 Pinot Gris (Willamette Valley)"
+   ],
+   "top1": true,
+   "top3": true
+  },
+  {
+   "file": "longtrail_ale.png",
+   "round": 1,
+   "jpegKB": 13,
+   "size": "520x720",
+   "scanMs": 3074,
+   "lookupMs": 635,
+   "status": 200,
+   "verdict": "AMBIGUOUS",
+   "read": "<UNKNOWN> / Long Trail Ale / 5% / 맥주 / United States",
+   "confidence": 0.85,
+   "score": null,
+   "top": [
+    "beer_0003 Long Trail Ale",
+    "beer_15826 Unknown Roots",
+    "beer_08333 Parts Unknown"
+   ],
+   "top1": true,
+   "top3": true
+  },
+  {
+   "file": "longtrail_ale.png",
+   "round": 2,
+   "jpegKB": 13,
+   "size": "520x720",
+   "scanMs": 2497,
+   "lookupMs": 679,
+   "status": 200,
+   "verdict": "HIT",
+   "read": "Long Trail / Long Trail Ale / 5% / 맥주 / United States",
+   "confidence": 0.95,
+   "score": 0.969,
+   "top": [
+    "beer_0003 Long Trail Ale"
+   ],
+   "top1": true,
+   "top3": true
+  },
+  {
+   "file": "longtrail_ale.png",
+   "round": 3,
+   "jpegKB": 13,
+   "size": "520x720",
+   "scanMs": 2565,
+   "lookupMs": 859,
+   "status": 200,
+   "verdict": "AMBIGUOUS",
+   "read": "<UNKNOWN> / Long Trail Ale / 5% / 맥주 / United States",
+   "confidence": 0.85,
+   "score": null,
+   "top": [
+    "beer_0003 Long Trail Ale",
+    "beer_15826 Unknown Roots",
+    "beer_08333 Parts Unknown"
+   ],
+   "top1": true,
+   "top3": true
+  },
+  {
+   "file": "longtrail_ale.png",
+   "round": 4,
+   "jpegKB": 13,
+   "size": "520x720",
+   "scanMs": 2617,
+   "lookupMs": 597,
+   "status": 200,
+   "verdict": "AMBIGUOUS",
+   "read": "<UNKNOWN> / Long Trail Ale / 5% / 맥주 / United States",
+   "confidence": 0.85,
+   "score": null,
+   "top": [
+    "beer_0003 Long Trail Ale",
+    "beer_15826 Unknown Roots",
+    "beer_08333 Parts Unknown"
+   ],
+   "top1": true,
+   "top3": true
+  },
+  {
+   "file": "longtrail_ale.png",
+   "round": 5,
+   "jpegKB": 13,
+   "size": "520x720",
+   "scanMs": 3011,
+   "lookupMs": 619,
+   "status": 200,
+   "verdict": "AMBIGUOUS",
+   "read": "Long Trail Brewery / Long Trail Ale / 5% / 맥주 / United States",
+   "confidence": 0.95,
+   "score": null,
+   "top": [
+    "beer_0003 Long Trail Ale",
+    "beer_05964 Long Trail India Pale Ale",
+    "beer_0489 Rugged Trail Nut Brown Ale"
+   ],
+   "top1": true,
+   "top3": true
+  },
+  {
+   "file": "longtrail_ale.png",
+   "round": 6,
+   "jpegKB": 13,
+   "size": "520x720",
+   "scanMs": 2450,
+   "lookupMs": 513,
+   "status": 200,
+   "verdict": "AMBIGUOUS",
+   "read": "<UNKNOWN> / Long Trail Ale / 5% / 맥주 / United States",
+   "confidence": 0.85,
+   "score": null,
+   "top": [
+    "beer_0003 Long Trail Ale",
+    "beer_15826 Unknown Roots",
+    "beer_08333 Parts Unknown"
+   ],
+   "top1": true,
+   "top3": true
+  },
+  {
+   "file": "images.jpeg",
+   "round": 1,
+   "jpegKB": 18,
+   "size": "447x447",
+   "scanMs": 1896,
+   "lookupMs": 115,
+   "status": 200,
+   "verdict": "HIT",
+   "read": "Jack Daniel's / Tennessee Whiskey / 40% / 위스키 / United States",
+   "confidence": 0.95,
+   "score": 0.71,
+   "top": [
+    "whisky_wp_0261 Jack Daniel's Single Barrel"
+   ],
+   "top1": false,
+   "top3": false
+  },
+  {
+   "file": "images.jpeg",
+   "round": 2,
+   "jpegKB": 18,
+   "size": "447x447",
+   "scanMs": 1789,
+   "lookupMs": 107,
+   "status": 200,
+   "verdict": "HIT",
+   "read": "Jack Daniel's / Tennessee Whiskey / 40% / 위스키 / United States",
+   "confidence": 0.95,
+   "score": 0.71,
+   "top": [
+    "whisky_wp_0261 Jack Daniel's Single Barrel"
+   ],
+   "top1": false,
+   "top3": false
+  },
+  {
+   "file": "images.jpeg",
+   "round": 3,
+   "jpegKB": 18,
+   "size": "447x447",
+   "scanMs": 1798,
+   "lookupMs": 83,
+   "status": 200,
+   "verdict": "HIT",
+   "read": "Jack Daniel's / Tennessee Whiskey / 40% / 위스키 / United States",
+   "confidence": 0.95,
+   "score": 0.71,
+   "top": [
+    "whisky_wp_0261 Jack Daniel's Single Barrel"
+   ],
+   "top1": false,
+   "top3": false
+  },
+  {
+   "file": "images.jpeg",
+   "round": 4,
+   "jpegKB": 18,
+   "size": "447x447",
+   "scanMs": 1820,
+   "lookupMs": 130,
+   "status": 200,
+   "verdict": "HIT",
+   "read": "Jack Daniel's / Tennessee Whiskey / 40% / 위스키 / United States",
+   "confidence": 0.95,
+   "score": 0.71,
+   "top": [
+    "whisky_wp_0261 Jack Daniel's Single Barrel"
+   ],
+   "top1": false,
+   "top3": false
+  },
+  {
+   "file": "images.jpeg",
+   "round": 5,
+   "jpegKB": 18,
+   "size": "447x447",
+   "scanMs": 1793,
+   "lookupMs": 91,
+   "status": 200,
+   "verdict": "HIT",
+   "read": "Jack Daniel's / Tennessee Whiskey / 40% / 위스키 / United States",
+   "confidence": 0.95,
+   "score": 0.71,
+   "top": [
+    "whisky_wp_0261 Jack Daniel's Single Barrel"
+   ],
+   "top1": false,
+   "top3": false
+  },
+  {
+   "file": "images.jpeg",
+   "round": 6,
+   "jpegKB": 18,
+   "size": "447x447",
+   "scanMs": 2206,
+   "lookupMs": 87,
+   "status": 200,
+   "verdict": "HIT",
+   "read": "Jack Daniel's / Tennessee Whiskey / 40% / 위스키 / United States",
+   "confidence": 0.95,
+   "score": 0.71,
+   "top": [
+    "whisky_wp_0261 Jack Daniel's Single Barrel"
+   ],
+   "top1": false,
+   "top3": false
+  }
+ ]
+}

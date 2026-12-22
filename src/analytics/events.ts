@@ -6,7 +6,7 @@ import { storage } from '../data/storage';
 // 요구명세 이벤트 스키마의 축소판 — MVP에서 실제로 계측 가능한 것들.
 export type EventType =
   | 'scan_start'    // 셔터/스캔 시작
-  | 'scan_result'   // 인식 결과 { outcome, path, candidates, confidence }
+  | 'scan_result'   // 인식 결과 { outcome, path, candidates, confidence } — 사용자가 취소하면 outcome=cancelled 만
   | 'register'      // 시음 등록 { id, cat, iso, cl }
   | 'unregister'    // 시음 취소 { id }
   | 'detail_view'   // 바틀 상세 열람 { id, cat, dataset }
@@ -44,9 +44,18 @@ export function track(t: EventType, props?: Record<string, unknown>): void {
 }
 
 export async function readEvents(): Promise<AnalyticsEvent[]> { await ensure(); return buf.slice(); }
-export async function clearEvents(): Promise<void> {
-  buf = []; loaded = true;
-  try { await storage.setItem(KEY, '[]'); } catch { /* noop */ }
+export async function clearEvents(opts?: { strict?: boolean }): Promise<void> {
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  buf = [];
+  loaded = true;
+  if (opts?.strict) {
+    await storage.removeItem(KEY);
+    return;
+  }
+  try { await storage.removeItem(KEY); } catch { /* noop */ }
 }
 
 // 데모용 샘플 이벤트 생성 — 콘솔에 보여줄 데이터가 없을 때 현실적인 퍼널/믹스를 시딩.

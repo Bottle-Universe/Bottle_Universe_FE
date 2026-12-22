@@ -331,6 +331,14 @@ routes['GET /v1/users/me/products'] = (_b, req) => {
   const p = page(all, q);
   return { status: 200, body: { ...p, items: p.items.map(([pid, e]) => ({ product: mockProduct(pid), is_favorite: e.favorite, tasted_at: e.tasted_at, created_at: e.created_at, updated_at: e.updated_at })) } };
 };
+// 시음 일괄 업로드 — 전부 적용 또는 전부 미적용(실서버 2026-11-29). 서버에 없는 상품이 섞이면 404 product_not_found.
+routes['POST /v1/users/me/products/tasted:batch'] = (b, req) => {
+  const u = currentUser(req);
+  const items = Array.isArray(b?.items) ? b.items : [];
+  if (!items.length || items.length > 100) fail(422, 'validation_error', [{ location: ['body', 'items'], type: 'length' }]);
+  for (const it of items) knownProduct(String(it.product_id)); // 하나라도 없으면 전체 거절
+  return { status: 200, body: { items: items.map((it) => putTasted(u, String(it.product_id), { tasted_at: it.tasted_at ?? null })) } };
+};
 routes['GET /v1/users/me/products/summary'] = (_b, req) => {
   const es = [...userShelf(currentUser(req)).values()];
   const tasted = es.filter((e) => e.tasted_at).length;
