@@ -189,9 +189,10 @@ function reasonText(r: Recommendations['items'][number]): string {
 
 export interface Neighbor { id: string; name: string; sub: string; cat: Cat; cross: boolean }
 
-// ── 비슷한 바틀: 가로로 넘겨 보는 카드(사진 또는 주종 병 그림). 서버 추천(개인화 아님)이 없으면 앱이 계산한 향미 이웃 ──
-export function SimilarBottles({ remote, neighbors, onOpen, onOpenLocal }: {
-  remote: Remote<Recommendations>; neighbors: Neighbor[]; onOpen: (p: ProductRef) => void; onOpenLocal: (id: string) => void;
+// ── 비슷한 바틀: 가로로 넘겨 보는 카드(사진 또는 주종 병 그림). 서버 추천(개인화 아님)이 없으면 앱이 고른 바틀 ──
+// neighborsTitle: 앱이 고른 바틀이 같은 스타일이 아닐 때 쓰는 제목(예: '다른 맥주')
+export function SimilarBottles({ remote, neighbors, neighborsTitle, onOpen, onOpenLocal }: {
+  remote: Remote<Recommendations>; neighbors: Neighbor[]; neighborsTitle?: string; onOpen: (p: ProductRef) => void; onOpenLocal: (id: string) => void;
 }) {
   const recs = remote.data?.items ?? [];
   const rows = recs.length
@@ -208,7 +209,7 @@ export function SimilarBottles({ remote, neighbors, onOpen, onOpenLocal }: {
   if (!rows.length) return null;
   return (
     <View>
-      <SectionHeader title={tr('Similar bottles', '비슷한 바틀')} />
+      <SectionHeader title={(!recs.length && neighborsTitle) || tr('Similar bottles', '비슷한 바틀')} />
       {/* 화면 양옆 여백(22)까지 넘겨 보이게 바깥으로 넓힌다 */}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -22 }} contentContainerStyle={{ paddingHorizontal: 22, gap: 10 }}>
         {rows.map((r) => (

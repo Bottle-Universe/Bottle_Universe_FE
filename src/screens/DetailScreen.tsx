@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Animated, BackHandler, Easing, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import type { ScrollViewInstance } from 'react-native';
 import { BU } from '../data/bottles';
+import { similarBottles } from '../data/similar';
 import { countryName, regionName } from '../data/dogam';
 import { getLang, locale, tr } from '../i18n';
 import { useBU, isDrunk } from '../state/store';
@@ -125,11 +126,16 @@ export default function DetailScreen() {
   const hero = d.hero;
   // 육각 레이더 값 — 데이터셋 바틀은 d.radar(정량 데이터셋), 시드는 hero.radar. 미시음은 숨김.
   const radar = masked ? null : (d.radar && d.radar.length === 6 ? d.radar : hero?.radar || null);
-  // 향미 이웃 — 시드 바틀만 관계 계산(데이터셋 바틀은 이웃 없음)
-  const neighbors = BU.near(d.id, 3).flatMap(({ id, cross }) => {
+  // 서버 추천이 없을 때 보여 줄 바틀 — 시드는 향미 이웃, 그 밖의 시음한 바틀은 같은 스타일에서 고른다. 미시음은 숨김.
+  const near = BU.near(d.id, 3).flatMap(({ id, cross }) => {
     const b = BU.get(id);
-    return b ? [{ id, cross, name: b.ko, sub: b.subKo, cat: b.cat }] : [];
+    return b ? [{ b, cross }] : [];
   });
+  const picked = near.length || masked ? null : similarBottles(d);
+  const neighbors = (picked ? picked.bottles.map((b) => ({ b, cross: false })) : near)
+    .map(({ b, cross }) => ({ id: b.id, cross, name: b.ko, sub: b.subKo, cat: b.cat }));
+  // 같은 스타일이 없어 같은 주종에서 골랐으면 '비슷한 바틀'이라고 하지 않는다
+  const neighborsTitle = picked && !picked.sameStyle ? tr(`More ${BU.cats[d.cat].ko.toLowerCase()}`, `다른 ${BU.cats[d.cat].ko}`) : undefined;
   // 소개 — 시드 본문 또는 데이터셋 설명(PRODUCT_DESCRIPTION_ENABLED 가 켜진 빌드에서만). 영어 화면에서는 한국어 원문을 숨긴다
   const desc = PRODUCT_DESCRIPTION_ENABLED && !masked && d.desc && (getLang() === 'ko' || !/[가-힣]/.test(d.desc)) ? d.desc : '';
   const drunk = isDrunk(d.id);
@@ -162,8 +168,6 @@ export default function DetailScreen() {
       : tr('✦ Tasted', '✦ 시음함'))
     : undefined;
   const photoUri = prod.data?.id === d.id ? prod.data.imageUrl : null;
-  // 서버 상품 정보를 아직 받는 중 — 사진이 올 수 있으니 큰 틀을 유지한다
-  const photoPending = !!serverId && prod.data?.id !== d.id && prod.error == null;
 
   return (
     <Animated.View
@@ -188,7 +192,6 @@ export default function DetailScreen() {
           bottle={d}
           masked={masked}
           uri={photoUri}
-          pending={photoPending}
           note={tastedNote}
           onCountry={masked || !d.country ? undefined : openGlobe}
         />
@@ -234,7 +237,7 @@ export default function DetailScreen() {
           shownAbove={[...d.en.split(' · '), ...d.subKo.split(' · ')]}
         />
 
-        <SimilarBottles key={`s:${d.id}`} remote={recs} neighbors={neighbors} onOpen={openRef} onOpenLocal={(id) => set({ detailId: id })} />
+        <SimilarBottles key={`s:${d.id}`} remote={recs} neighbors={neighbors} neighborsTitle={neighborsTitle} onOpen={openRef} onOpenLocal={(id) => set({ detailId: id })} />
 
         {/* 다른 사용자 리뷰 — PUBLIC_REVIEWS_ENABLED 가 켜진 빌드 + 서버 상품에서만 표시(1.0 에서는 가이드라인 1.2 대응으로 비노출) */}
         {PUBLIC_REVIEWS_ENABLED && !masked && syncable && (
