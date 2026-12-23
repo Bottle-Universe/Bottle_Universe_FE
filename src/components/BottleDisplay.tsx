@@ -100,7 +100,7 @@ function PhotoViewer({ visible, uri, name, onClose }: { visible: boolean; uri: s
   const box = { width: Math.min(width - 32, 520), height: Math.min(height * 0.68, 720) };
   return (
     <Modal visible={visible} transparent animationType={motionReduced() ? 'none' : 'fade'} onRequestClose={onClose}>
-      <View style={{ flex: 1, backgroundColor: paper(94) }} accessibilityViewIsModal>
+      <View style={{ flex: 1, backgroundColor: C.night }} accessibilityViewIsModal>
         <ScrollView
           style={{ flex: 1 }}
           contentContainerStyle={{ width, minHeight: height, alignItems: 'center', justifyContent: 'center' }}
