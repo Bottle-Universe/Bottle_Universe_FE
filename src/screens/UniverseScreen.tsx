@@ -28,7 +28,7 @@ import { isDrunk, useBU } from '../state/store';
 import { openAuthPatch } from '../state/authNav';
 import { C, GINK, NEON, font, ink, paper, shadow } from '../theme/tokens';
 import { Btn, Overline, T } from '../components/ui';
-import { FilterIcon, GlobeFabIcon, SearchIcon, StarFabIcon } from '../components/Icons';
+import { FilterIcon, GlobeFabIcon, PlayIcon, SearchIcon, StarFabIcon } from '../components/Icons';
 import DogamSheet from './DogamSheet';
 import { useMyReview } from '../reviews/useMyReview';
 import type { MyReviewState } from '../reviews/useMyReview';
@@ -37,6 +37,9 @@ import { ratedCount } from '../reviews/axes';
 import { getLang, locale, tr } from '../i18n';
 import { countryName } from '../data/dogam';
 import { PRODUCT_DESCRIPTION_ENABLED } from '../auth/features';
+import BuVideo from '../../modules/bu-video';
+
+const RECAP_MIN = 5; // 별이 이만큼 모이면 '영상으로 공유'가 나타난다
 
 // ── 로컬 헬퍼 ──────────────────────────────────────────────
 
@@ -442,6 +445,7 @@ export default function UniverseScreen() {
   };
 
   const filteredOut = dark && tastedCount > 0 && visCount === 0;
+  const canRecap = !!BuVideo && dark && tastedCount >= RECAP_MIN && !filteredOut;
   const hintText = !dark && catsCsv === 'none'
     ? tr('Select a category above to show pins', '위에서 주종을 선택하면 핀이 표시돼요')
     : dark
@@ -525,7 +529,17 @@ export default function UniverseScreen() {
 
       {showHint && (
         <View pointerEvents="box-none" style={{ position: 'absolute', bottom: insets.bottom + 82, alignSelf: 'center', alignItems: 'center', gap: 12 }}>
-          {!filteredOut && (!dark || tastedCount > 0) && (
+          {/* 별이 모이면 조작 안내 대신 영상 버튼을 둔다 */}
+          {canRecap ? (
+            <Animated.View style={{ opacity: Animated.subtract(1, veil) }}>
+              <Pressable onPress={() => set({ page: 'recap' })} hitSlop={6} accessibilityRole="button"
+                style={({ pressed }) => ({ minHeight: 36, paddingLeft: 13, paddingRight: 16, borderRadius: 18, flexDirection: 'row', alignItems: 'center', gap: 7,
+                  backgroundColor: paper(68), borderWidth: 1, borderColor: C.neutral300, transform: [{ scale: pressed ? 0.97 : 1 }] })}>
+                <PlayIcon size={13} color={C.gold} />
+                <T sb style={{ fontSize: 13 }}>{tr('Share as a video', '영상으로 공유')}</T>
+              </Pressable>
+            </Animated.View>
+          ) : !filteredOut && (!dark || tastedCount > 0) && (
             <Animated.View pointerEvents="none" style={{ opacity: Animated.subtract(1, veil), backgroundColor: paper(40), paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 }}>
               <T style={{ fontSize: 13, color: C.muted, textAlign: 'center' }}>{hintText}</T>
             </Animated.View>

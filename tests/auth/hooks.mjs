@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 const STUBS = {
+  expo: './stubs/expo.mjs',
   'react-native': './stubs/react-native.mjs',
   'react-native-svg': './stubs/ui-mocks.mjs',
   'react-native-safe-area-context': './stubs/ui-mocks.mjs',
@@ -76,7 +77,7 @@ export async function resolve(specifier, context, nextResolve) {
   }
   if (
     (specifier === '../data/atlas' && (context.parentURL?.includes('/src/state/store.tsx') || context.parentURL?.includes('/src/screens/') || context.parentURL?.endsWith('/src/analytics/insights.ts'))) ||
-    (specifier === '../data/dogam' && (context.parentURL?.includes('/src/screens/') || context.parentURL?.includes('/src/components/') || context.parentURL?.endsWith('/src/analytics/insights.ts'))) ||
+    (specifier === '../data/dogam' && (context.parentURL?.includes('/src/screens/') || context.parentURL?.includes('/src/components/') || context.parentURL?.includes('/src/recap/') || context.parentURL?.endsWith('/src/analytics/insights.ts'))) ||
     (specifier === './dogam' && context.parentURL?.includes('/src/data/demo.ts')) ||
     (specifier === '../components/Cosmos' && context.parentURL?.includes('/src/screens/')) ||
     (specifier === '../three/UniverseView' && context.parentURL?.includes('/src/screens/UniverseScreen.tsx'))

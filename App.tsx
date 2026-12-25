@@ -25,6 +25,7 @@ import ScanResult from './src/screens/ScanResult';
 import { ScanReadyToast, showScanReady } from './src/components/ScanReadyToast';
 import DetailScreen from './src/screens/DetailScreen';
 import InsightsScreen from './src/screens/InsightsScreen';
+import RecapScreen from './src/screens/RecapScreen';
 import ReportScreen from './src/screens/ReportScreen';
 import ScansScreen from './src/screens/ScansScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
@@ -128,6 +129,13 @@ function Shell() {
         <SheetIn style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 5 }}>
           <SettingsScreen />
         </SheetIn>
+      )}
+
+      {/* z5 — 내 우주 영상. 처음엔 우주가 비치는 아래 시트라, 등장 움직임은 화면이 직접 맡는다 */}
+      {st.page === 'recap' && (
+        <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 5 }}>
+          <RecapScreen />
+        </View>
       )}
 
       {/* z5 — 로그인·회원가입 전용 화면 (풀스크린 push) */}
