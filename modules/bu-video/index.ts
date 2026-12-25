@@ -1,0 +1,25 @@
+// BuVideo — WebGL 로 그린 장면에 글자를 얹어 MP4·PNG 로 저장하는 iOS 네이티브 모듈.
+// Android·웹과 이 모듈이 없는 예전 개발 빌드에서는 null 이다. 쓰는 쪽은 null 이면 기능을 숨긴다.
+import { requireOptionalNativeModule } from 'expo';
+
+// 좌표와 크기는 결과물의 픽셀. y 는 글자의 세로 가운데.
+export interface Txt {
+  text: string; x: number; y: number; size: number;
+  font: string; color: string; alpha: number; // color 는 '#' 없는 여섯 자리
+  align?: 'left' | 'center' | 'right'; tracking?: number;
+  maxWidth?: number; // 넘치면 자르지 않고 들어갈 때까지 줄인다
+}
+export interface Pic { uri: string; x: number; y: number; w: number; h: number; alpha: number }
+
+export interface BuVideo {
+  start(uri: string, width: number, height: number, fps: number, bitrate: number): void;
+  // pixels: gl.readPixels 결과(RGBA, 아래쪽 행부터)
+  append(pixels: Uint8Array, frame: number, texts: Txt[], pics: Pic[]): void;
+  finish(): Promise<void>;
+  cancel(): void;
+  still(uri: string, pixels: Uint8Array, width: number, height: number, texts: Txt[], pics: Pic[]): void;
+  measure(texts: string[], font: string): number[]; // 글자 크기 100 일 때의 폭
+  save(uri: string, video: boolean): Promise<void>; // 사진 앱에 추가. 거부되면 ERR_PHOTOS_DENIED
+}
+
+export default requireOptionalNativeModule<BuVideo>('BuVideo');
