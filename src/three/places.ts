@@ -1,0 +1,131 @@
+// 별과 핀의 자리 — 우주·지구본 화면(UniverseEngine)과 내 우주 영상(recap)이 같은 계산을 써서 별이 같은 곳에 뜬다.
+import { feature as topoFeature } from 'topojson-client';
+import { BU } from '../data/bottles';
+import type { Feature, Ring } from './textures';
+
+export const GLOBE_R = 2.2; // 지구본 반지름
+
+// 원산지 지역 → 좌표 가제티어 (scripts/geocode-regions.js 생성). "<iso>|<region>" → [lat, lon].
+function regions(): Record<string, [number, number]> {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const json = require('../../assets/dogam/regions.json');
+  return json.default || json;
+}
+
+interface RawFeature {
+  id: string | number;
+  properties?: { name?: string };
+  geometry: { type: 'Polygon'; coordinates: number[][][] } | { type: 'MultiPolygon'; coordinates: number[][][][] } | null;
+}
+
+// 국가 경계 — world-atlas countries-50m (오프라인 번들). 한 번 푼 결과를 함께 쓴다.
+let features: Feature[] | null = null;
+export function countryFeatures(): Feature[] {
+  if (features) return features;
+  // 웹 Metro는 JSON을 { default } 로 감쌀 수 있음 — 양쪽 대응
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const world = require('../../assets/countries-50m.json');
+  const topo = (world.default || world) as { objects: { countries: unknown } };
+  const fc = topoFeature(topo as never, topo.objects.countries as never) as unknown as { features: RawFeature[] };
+  const unwrap = (ring: number[][]): Ring => {
+    const out: [number, number][] = [];
+    let shift = 0; let prev: number | null = null;
+    for (let i = 0; i < ring.length; i++) {
+      const lon = ring[i][0];
+      if (prev !== null) { const dd = lon + shift - prev; if (dd > 180) shift -= 360; else if (dd < -180) shift += 360; }
+      const L = lon + shift; out.push([L, ring[i][1]]); prev = L;
+    }
+    let mean = 0; for (let m = 0; m < out.length; m++) mean += out[m][0]; mean /= out.length || 1;
+    let k = 0; while (mean + k * 360 >= 180) k -= 1; while (mean + k * 360 < -180) k += 1;
+    if (k) for (let n = 0; n < out.length; n++) out[n][0] += k * 360;
+    return out;
+  };
+  features = fc.features.map((f, idx): Feature | null => {
+    const geom = f.geometry;
+    if (!geom) return null;
+    const polys: Ring[][] = (geom.type === 'Polygon' ? [geom.coordinates] : geom.coordinates).map((poly: number[][][]) => poly.map(unwrap));
+    // 최대 폴리곤(본토) 기준 중심·범위
+    let best: Ring | null = null, bestA = -1;
+    polys.forEach((rings) => {
+      const r0 = rings[0]; let a = 0;
+      for (let i = 0; i < r0.length; i++) { const p = r0[i], q = r0[(i + 1) % r0.length]; a += p[0] * q[1] - q[0] * p[1]; }
+      a = Math.abs(a);
+      if (a > bestA) { bestA = a; best = r0; }
+    });
+    let mnLo = 999, mxLo = -999, mnLa = 999, mxLa = -999;
+    (best || [[0, 0]] as Ring).forEach((p) => {
+      if (p[0] < mnLo) mnLo = p[0]; if (p[0] > mxLo) mxLo = p[0];
+      if (p[1] < mnLa) mnLa = p[1]; if (p[1] > mxLa) mxLa = p[1];
+    });
+    let cLat = (mnLa + mxLa) / 2, cLon = (mnLo + mxLo) / 2;
+    while (cLon >= 180) cLon -= 360; while (cLon < -180) cLon += 360;
+    const ext = Math.max((mxLo - mnLo) * Math.cos((cLat * Math.PI) / 180), mxLa - mnLa, 4);
+    return { i: idx, id: String(f.id), name: (f.properties && f.properties.name) || '', polys, cLat, cLon, fit: Math.min(7.2, Math.max(3.7, 2.9 + ext * 0.052)), bbox: [mnLo, mnLa, mxLo, mxLa] };
+  }).filter((x): x is Feature => !!x);
+  return features;
+}
+
+// 점이 고리 안에 있는지 — 구멍(내륙국)은 even-odd 로 자동 배제
+export function pointInRings(rings: Ring[], lon: number, lat: number): boolean {
+  let inside = false;
+  for (const r of rings) {
+    for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+      const xi = r[i][0], yi = r[i][1], xj = r[j][0], yj = r[j][1];
+      if ((yi > lat) !== (yj > lat) && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+  }
+  return inside;
+}
+
+// 향미 좌표 — 백엔드 명시 좌표(explicit)가 있으면 그걸 쓰고, 없으면 계열 중심 + 결정적 지터 폴백.
+export function flavorPos(id: string, cl: string, explicit?: number[] | null): number[] {
+  if (explicit && explicit.length === 3 && explicit.every((n) => typeof n === 'number' && isFinite(n))) {
+    return explicit.map((v) => Math.max(-4.4, Math.min(4.4, v)));
+  }
+  const c = BU.clusters[cl];
+  return [0, 1, 2].map((ax) => {
+    const v = (c ? c.c[ax] * 1.25 : 0) + BU.hash(id, 3 + ax) * 2.3 * (c ? c.s : 1);
+    return Math.max(-4.4, Math.min(4.4, v));
+  });
+}
+// 위경도 → 지구본 표면에 밀착된 3D 좌표. 기존 BU.ll(반경 2.27)은 globe(GR=2.2)보다 0.07 떠서
+// 회전 시 핀이 지도에서 떨어져 보이는 시차가 생겼음 → 표면 바로 위(GR+0.015)로 스냅해 붙인다.
+function surface(lat: number, lon: number): number[] {
+  const v = BU.ll(lat, lon);
+  const len = Math.hypot(v[0], v[1], v[2]) || 1;
+  const s = (GLOBE_R + 0.015) / len;
+  return [v[0] * s, v[1] * s, v[2] * s];
+}
+
+// 지구본 좌표 — 실제 산지(원산지_지역) 좌표의 표면 위치. 지역 미상이면 국경 안 랜덤 분포로 폴백.
+export function globePos(id: string, f: Feature, rg?: string | null): number[] {
+  // 1) 지역 좌표(가제티어)가 있으면 그 산지에 배치 + 소량 결정적 지터(국경 내 검증)
+  const rl = rg ? regions()[f.id + '|' + rg] : undefined;
+  if (rl) {
+    for (let k = 0; k < 3; k++) {
+      const j = 0.5 * (1 - k * 0.3); // 지터 점점 축소 — 국경 밖이면 더 좁혀 재시도
+      const lat = rl[0] + BU.hash(id, k) * 2 * j;
+      const lon = rl[1] + BU.hash(id, 10 + k) * 2 * j;
+      if (inFeature(f, lon, lat)) return surface(lat, lon);
+    }
+    return surface(rl[0], rl[1]); // 지터가 다 국경 밖이면 산지 중심
+  }
+  // 2) 지역 미상 → 국경 안 랜덤 분포(bbox 후보를 point-in-polygon으로 채택, 내륙국 구멍 배제)
+  const [mnLo, mnLa, mxLo, mxLa] = f.bbox;
+  const wLo = mxLo - mnLo, wLa = mxLa - mnLa;
+  if (wLo > 0 && wLa > 0) {
+    for (let k = 0; k < 12; k++) {
+      const lon = mnLo + (BU.hash(id, k * 2) + 0.5) * wLo;
+      const lat = mnLa + (BU.hash(id, k * 2 + 1) + 0.5) * wLa;
+      if (inFeature(f, lon, lat)) return surface(lat, lon);
+    }
+  }
+  // 폴백(폴리곤이 매우 얇아 12회 모두 놓친 경우): 중심 + 소량 지터
+  return surface(f.cLat + BU.hash(id, 30) * 1.2, f.cLon + BU.hash(id, 31) * 1.2);
+}
+
+// 점이 국가(어느 폴리곤이든) 내부인지 — 구멍(내륙국) 은 even-odd로 자동 배제
+function inFeature(f: Feature, lon: number, lat: number): boolean {
+  for (const rings of f.polys) if (pointInRings(rings, lon, lat)) return true;
+  return false;
+}
