@@ -53,3 +53,11 @@ export function timeline(plan: Plan) {
     card: 16.9 - card, end: 19.6 - card,
   };
 }
+
+// 별마다 태어나는 시각 — 처음엔 하나씩, 뒤로 갈수록 빠르게.
+// 별이 몇 개뿐이면 카메라가 조금 물러난 뒤 하나씩 태어나고, 마지막 별의 이름까지 읽을 틈을 남긴다.
+export const FEW = 6;
+export function birthTimes(n: number, time: Timeline): number[] {
+  const last = n > FEW ? time.grown : Math.min(time.grown - 0.8, time.grow + 1.3 + 0.9 * (n - 1));
+  return Array.from({ length: n }, (_, i) => (i === 0 ? time.born : time.grow + (last - time.grow) * (i / (n - 1)) ** (1 / 1.4)));
+}

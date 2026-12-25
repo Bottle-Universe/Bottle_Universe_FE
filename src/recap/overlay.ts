@@ -10,7 +10,7 @@ import { getLang, locale, tr } from '../i18n';
 import type { Pic, Txt } from '../../modules/bu-video';
 import { kind } from './names';
 import type { Star } from './stars';
-import { H, out, ROW, seg, W } from './timeline';
+import { FEW, H, out, ROW, seg, W } from './timeline';
 import type { Timeline } from './timeline';
 
 // 글자를 놓을 때 필요한 장면 정보 — RecapScene 이 이 모양을 갖춘다
@@ -138,9 +138,16 @@ export function makeOverlay(stage: Stage, o: Options): (t: number) => { texts: T
 
   const everyone = new Set(list.map((_, i) => i));
   const byName = (ids: number[]) => ids.sort((a, b) => rank(list[a], list[b]));
-  // 커지는 우주 — 0.4초마다 한 별씩 이름이 켜진다
-  const born: Tag[] = [];
-  for (let slot = T.grow + 0.45; o.names && slot < T.grown - 0.3; slot += 0.4) {
+  // 커지는 우주 — 0.4초마다 한 별씩 이름이 켜진다. 별이 몇 개뿐이면 모두 이름을 달고 장면이 끝날 때까지 둔다
+  const born: Tag[] = [], few = n <= FEW;
+  if (o.names && few) for (const i of byName([...everyone])) {
+    // 태어날 때 화면 밖이면, 카메라가 물러나 별이 들어오는 때부터 단다
+    for (let from = Math.max(births[i] + 0.08, T.grow + 0.45); from < T.grown - 0.5; from += 0.2) {
+      const tag = place(stage, width, born, i, from, T.grown + 0.15, 600, 1640, everyone);
+      if (tag && tag.cost < TOO_MESSY) { born.push(tag); break; }
+    }
+  }
+  for (let slot = T.grow + 0.45; o.names && !few && slot < T.grown - 0.3; slot += 0.4) {
     const near = byName([...everyone].filter((i) => i > 0 && Math.abs(births[i] - slot) < 0.36 && births[i] < T.grown - 0.7 && !born.some((g) => g.i === i))).slice(0, 12);
     let pick: Tag | null = null;
     for (const i of near) {

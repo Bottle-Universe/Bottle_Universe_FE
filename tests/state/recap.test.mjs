@@ -2,7 +2,7 @@
 import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { byCare, short } from '../../src/recap/names.ts';
-import { H, timeline, W } from '../../src/recap/timeline.ts';
+import { birthTimes, H, timeline, W } from '../../src/recap/timeline.ts';
 import { fitLines, flow, inside, makeOverlay, makePosters, PAGE, pages } from '../../src/recap/overlay.ts';
 import { clearFavorites, markFavorite } from '../../src/collection/favorites.ts';
 import { setLang } from '../../src/i18n/index.ts';
@@ -25,11 +25,11 @@ const sample = (n) => Array.from({ length: n }, (_, i) => ({
 function stageOf(records, loved) {
   const stars = records.slice().sort((a, b) => a.at - b.at).map((r) => ({ id: r.id, name: short(r.n, r.cat), cat: r.cat, cl: r.cl, iso: r.iso, at: r.at, sky: [0, 0, 0], globe: r.iso ? [1, 0, 0] : null }));
   const time = timeline({ chart: true, globe: true, loved: loved.length > 0 });
-  const births = stars.map((_, i) => (i ? time.grow + (time.grown - time.grow) * (i / (stars.length - 1)) ** (1 / 1.4) : time.born));
+  const births = birthTimes(stars.length, time);
   const whisky = stars.flatMap((s, i) => (s.cat === 'whisky' ? [i] : []));
   return {
     stars, births, topCat: 'whisky', time,
-    homes: [{ iso: '392', t: time.land + 0.1 }, { iso: '826', t: time.land + 1.2 }],
+    homes: [{ iso: '392', t: time.land + 0.1 }, { iso: '826', t: time.land + 1.2 }].filter((c) => stars.some((s) => s.iso === c.iso)),
     edges: whisky.slice(1).map((b, k) => ({ a: whisky[k], b, t: Math.max(births[whisky[k]], births[b]) })),
     screens: (t) => new Float32Array(stars.flatMap((_, i) => { const a = i * 2.4 + t * 0.1, r = 90 + 330 * Math.sqrt((i + 1) / stars.length); return [W / 2 + Math.cos(a) * r, 1080 + Math.sin(a) * r * 1.3]; })),
   };
@@ -92,7 +92,7 @@ test('선분이 상자 안을 지나는 길이', () => {
   assert.equal(inside(5, 5, 9, 8, [0, 0, 20, 10]), 5);
 });
 
-for (const [lang, n] of [['ko', 8], ['ko', 42], ['en', 42], ['ko', 300]]) {
+for (const [lang, n] of [['ko', 1], ['ko', 3], ['ko', 8], ['ko', 42], ['en', 42], ['ko', 300]]) {
   test(`이름표는 화면 안에 있고 서로 겹치지 않는다 — ${lang}, 기록 ${n}개`, () => {
     setLang(lang);
     const s = setup(n), names = new Set(s.stage.stars.map((x) => x.name)), shown = new Set();
@@ -111,6 +111,17 @@ for (const [lang, n] of [['ko', 8], ['ko', 42], ['en', 42], ['ko', 300]]) {
     if (n >= 42) assert.ok(shown.size >= 8, `${shown.size}`);
   });
 }
+
+test('별이 몇 개뿐이면 모두 이름을 달고 장면 끝까지 남는다', () => {
+  setLang('ko');
+  for (const n of [1, 2, 3, 4, 6]) {
+    const s = setup(n), { births, time, stars } = s.stage;
+    births.forEach((t, i) => assert.ok(Number.isFinite(t) && (!i || t > births[i - 1]) && t < time.grown - 0.79, `${n} ${births}`));
+    const last = s.overlay(time.grown - 0.2).texts.filter((x) => x.size === 38).map((x) => x.text);
+    if (n <= 4) assert.deepEqual(last.sort(), stars.map((x) => x.name).sort());
+    else assert.ok(last.length >= n - 1, `${n} ${last}`); // 여섯쯤 되면 긴 이름 하나는 자리가 없을 수 있다
+  }
+});
 
 test('이름을 숨기면 어느 장면에도 이름이 나오지 않는다', () => {
   for (const lang of ['ko', 'en']) {
@@ -152,7 +163,7 @@ test('기록한 때를 모르면 날짜를 지어내지 않는다', () => {
 
 test('별 지도는 모든 이름을 한 번씩 담고, 많으면 여러 장으로 나눈다', () => {
   setLang('ko');
-  for (const [n, sheets] of [[5, 1], [42, 1], [60, 1], [61, 2], [300, 5]]) {
+  for (const [n, sheets] of [[1, 1], [5, 1], [42, 1], [60, 1], [61, 2], [300, 5]]) {
     const s = setup(n), posters = makePosters(s.stage, s.options);
     assert.equal(posters.length, sheets, `${n}`);
     const split = pages(s.stage.stars);

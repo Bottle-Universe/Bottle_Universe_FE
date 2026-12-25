@@ -11,7 +11,7 @@ import { dogamIndex } from '../data/dogam';
 import type { Cat } from '../data/bottles';
 import { C, CAT_INK } from '../theme/tokens';
 import type { Star } from './stars';
-import { H, out, ROW, seg, smooth, W } from './timeline';
+import { birthTimes, H, out, ROW, seg, smooth, W } from './timeline';
 import type { Timeline } from './timeline';
 
 const NOWHERE = 1e6; // 원산지를 모르는 별은 지구본에 내려앉지 않는다
@@ -102,8 +102,7 @@ export class RecapScene {
     this.sky = makeSky(dot, W / 402, this.skyTime); // 402pt 화면에서 보는 별 크기
     this.scene.add(...this.sky.objects);
 
-    // 별이 태어나는 시각 — 처음엔 하나씩, 뒤로 갈수록 빠르게
-    this.births = stars.map((_, i) => (i === 0 ? time.born : time.grow + (time.grown - time.grow) * (i / (stars.length - 1)) ** (1 / 1.4)));
+    this.births = birthTimes(stars.length, time);
     const count: Record<string, number> = {};
     stars.forEach((s) => { count[s.cat] = (count[s.cat] || 0) + 1; });
     this.topCat = Object.entries(count).sort((a, b) => b[1] - a[1])[0][0] as Cat;
