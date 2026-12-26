@@ -5,8 +5,10 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { useBU } from '../state/store';
 import { C, ink } from '../theme/tokens';
+import { BottleName } from '../components/BottleName';
 import { Btn, CLOSE_BAR_H, CloseBar, FormNotice, NewsRule, Overline, T, useBarScroll } from '../components/ui';
 import { ScanItem, canSync, collectionErrorMessage, deleteScan, listScans } from '../collection/api';
+import { displayName } from '../data/names';
 import { locale, tr } from '../i18n';
 
 const STATUS: Record<string, () => string> = {
@@ -22,13 +24,13 @@ function when(t: number | null): string {
 function ScanRow({ s, onOpen, onDelete }: { s: ScanItem; onOpen: (() => void) | null; onDelete: () => Promise<void> }) {
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
-  const title = s.product?.name || s.label || tr('Unreadable label', '읽을 수 없는 라벨');
+  const names = s.product && displayName(s.product.names) ? s.product.names : { n: s.label || tr('Unreadable label', '읽을 수 없는 라벨') };
   const meta = [STATUS[s.status]?.() || s.status, when(s.createdAt)].filter(Boolean).join(' · ');
   return (
     <View style={{ paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: ink(8) }}>
       <Pressable disabled={!onOpen} onPress={onOpen || undefined} style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 10 }, pressed && { opacity: 0.6 }]}>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <T sb style={{ fontSize: 13, color: s.product ? C.text : ink(70) }} numberOfLines={1}>{title}</T>
+          <BottleName of={names} style={{ fontSize: 13, color: s.product ? C.text : ink(70) }} numberOfLines={1} />
           <T style={{ fontSize: 10.5, color: ink(55) }} numberOfLines={1}>{meta}</T>
         </View>
         {onOpen && <T style={{ fontSize: 11, color: C.accent700 }}>{tr('View →', '보기 →')}</T>}

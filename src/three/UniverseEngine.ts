@@ -13,6 +13,7 @@ import { C, CAT_INK } from '../theme/tokens';
 import { BU } from '../data/bottles';
 import { bus, CountryInfo } from '../lib/events';
 import { countryEn, DogamBottle } from '../data/dogam';
+import { displayName } from '../data/names';
 import { atlasIndex, atlasTotal, countryPins } from '../data/atlas';
 import { dotTexture, glowTexture, ringTexture, MapTexture, Feature, Ring } from './textures';
 // world-atlas countries-50m (오프라인 번들)
@@ -767,7 +768,7 @@ export class UniverseEngine {
       const feat = r.iso ? this._featById[r.iso] : null;
       const pos = feat ? this.globePos(r.id, feat, r.rg) : fpos;
       this._byId[r.id] = {
-        id: r.id, ko: r.n, en: r.n, cat: r.cat, cl: r.cl, abv: r.abv ?? 0,
+        id: r.id, names: r, get ko() { return displayName(r); }, en: '', cat: r.cat, cl: r.cl, abv: r.abv ?? 0,
         price: 0, notes: [], lbl: true, pos, fpos, country: r.iso,
         subKo: '', hero: null, delta: 0,
       } as Bottle;
@@ -1325,10 +1326,11 @@ export class UniverseEngine {
       for (const p of placed) { if (Math.abs(p[0] - lx) < 52 && Math.abs(p[1] - ly) < 15) { clash = true; break; } }
       if (clash) continue;
       placed.push([lx, ly]);
-      const text = (!spaceNow && !BU.drunk.has(b.id)) ? '???' : b.ko;
+      const text = (!spaceNow && !BU.drunk.has(b.id)) ? '???' : displayName(BU.getTasted(b.id) ?? { n: b.ko });
       out.push({ id: b.id, text, x: lx, y: ly });
     }
-    const key = (spaceNow ? 'S' : 'G') + out.map((o) => o.id + Math.round(o.x) + ',' + Math.round(o.y)).join('|');
+    // 글자도 넣는다 — 별이 멈춰 있을 때 앱 언어를 바꿔도 라벨이 바뀌게
+    const key = (spaceNow ? 'S' : 'G') + out.map((o) => o.id + o.text + Math.round(o.x) + ',' + Math.round(o.y)).join('|');
     if (key !== this._labelKey) {
       this._labelKey = key;
       this.cb.onLabels(out, spaceNow);

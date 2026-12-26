@@ -1,5 +1,5 @@
 // 앱 표시 언어(영어/한국어). 화면 문구는 tr('영어', '한국어')로 두 언어를 함께 적는다.
-// 서버가 내려주는 정보(상품명·설명·리뷰 본문 등)는 번역하지 않는다.
+// 서버가 내려주는 설명·리뷰 본문 등은 번역하지 않는다. 상품명은 서버의 한국어·영어 이름 중 앱 언어 것을 쓴다(data/names.ts).
 // 언어를 바꾸면 구독자(App의 Shell)가 다시 그려져 모든 화면 문구가 바뀐다.
 import { useSyncExternalStore } from 'react';
 import { storage } from '../data/storage';

@@ -1,20 +1,24 @@
 // bottles.ts — Bottle Universe 시드(데모) 데이터. price/delta/hero.delta 등은 비활성 필드로 UI에 표시하지 않음(가짜 시세·감정 제거).
 import { CAT_INK } from '../theme/tokens';
 import { getLang, tr } from '../i18n';
+import { displayName, matchesName } from './names';
+import type { Names, Rename } from './names';
 export type Cat = 'sake' | 'wine' | 'beer' | 'whisky';
 
 export interface Hero { delta: number; radar: number[]; body: string }
 // 시음 레코드 — 시드/데이터셋 공통. iso=원산지 국가(world-atlas 숫자 id). 지구본 집계·별자리·과제에 사용.
 // at = 시음 기록 시각(ms) — 일일 과제 판정용.
 // sub(주종_원문)·rg(원산지_지역)·desc(설명=소개)·src(출처)는 CSV 실데이터 — 도감 바틀 소개 구성용(등록 시 저장)
-export interface TastedRecord {
-  id: string; iso: string | null; cat: Cat; cl: string; abv: number | null; n: string; at?: number;
+// 이름은 n(라벨 원래 이름)·nk(한국어)·ne(영어) — 화면에는 displayName() 으로 앱 언어에 맞는 것을 쓴다(names.ts)
+export interface TastedRecord extends Names {
+  id: string; iso: string | null; cat: Cat; cl: string; abv: number | null; at?: number;
   sub?: string | null; rg?: string | null; desc?: string | null; src?: string | null;
   fpos?: number[] | null; // 백엔드 향미 좌표(있으면). 별자리 배치에 사용, 없으면 계열 중심 폴백
   radar?: number[] | null; // 향미 육각 레이더 (main)
 }
 export interface Bottle {
-  id: string; ko: string; en: string; cat: Cat; cl: string;
+  id: string; ko: string; en: string; cat: Cat; cl: string; // ko = 현재 언어의 표시 이름(필드 이름은 예전 그대로)
+  names: Names; // 원래 이름과 한국어·영어 이름 — 원래 이름을 작게 붙일 때, 시음 기록으로 저장할 때
   abv: number; price: number; notes: string[]; lbl: boolean;
   pos: number[]; fpos: number[]; country: string | null;
   subKo: string; hero: Hero | null; delta: number;
@@ -56,36 +60,36 @@ const CL: Record<string, { c: number[]; s: number; readonly ko: string }> = {
   brandy: { c: [2.8, -0.4, -0.6], s: 0.8, get ko() { return tr('Brandy · Cognac', CL_KR.brandy); } },
 };
 
-// [id, ko, en, cat, cluster, abv, price(KRW), notes, label3D?]
+// [id, ko, en, cat, cluster, abv, price(KRW), notes, label3D?] — ko 가 en 과 같으면 아직 한국어 이름이 없는 바틀
 type Row = [string, string, string, Cat, string, number, number, string, number?];
 const ROWS: Row[] = [
-  ['whisky_wp_0281', 'Kavalan Solist Vinho Barrique', 'Kavalan Solist Vinho Barrique', 'whisky', 'sherry', 58.6, 385000, 'Sherry·dried plum·dark chocolate', 1],
-  ['whisky_wp_0280', 'Kavalan Solist Sherry', 'Kavalan Solist Sherry', 'whisky', 'sherry', 57.8, 428000, 'Sherry·raisin·walnut'],
-  ['whisky_wd_0695', 'Macallan 12 year old Sherry Oak', 'Macallan 12 year old Sherry Oak', 'whisky', 'sherry', 43, 118000, 'Sherry·vanilla·ginger'],
-  ['whisky_wd_0230', 'The Macallan 18 year old Sherry Oak', 'The Macallan 18 year old Sherry Oak', 'whisky', 'sherry', 43, 549000, 'Sherry·orange peel·cinnamon'],
-  ['whisky_wp_0197', 'Glendronach 12', 'Glendronach 12', 'whisky', 'sherry', 43, 89000, 'Sherry·plum·cocoa'],
-  ['whisky_wp_0204', 'Glenfarclas 105 Cask Strength', 'Glenfarclas 105 Cask Strength', 'whisky', 'sherry', 60, 112000, 'Sherry·spice·caramel'],
-  ['whisky_0396', "Aberlour a'bunadh", "Aberlour a'bunadh", 'whisky', 'sherry', 59.9, 135000, 'Sherry·cherry·dark chocolate'],
-  ['whisky_wp_0049', 'Balvenie 12 Doublewood', 'Balvenie 12 Doublewood', 'whisky', 'sherry', 40, 98000, 'Honey·vanilla·sherry finish'],
-  ['whisky_wd_0467', 'GlenAllachie 12 year old', 'GlenAllachie 12 year old', 'whisky', 'sherry', 46, 96000, 'Sherry·butterscotch·prune'],
-  ['whisky_wp_0029', 'Ardbeg 10', 'Ardbeg 10', 'whisky', 'peat', 46, 95000, 'Peat·tar·lemon', 1],
-  ['whisky_wp_0297', 'Laphroaig 10 Cask Strength', 'Laphroaig 10 Cask Strength', 'whisky', 'peat', 43, 92000, 'Peat·iodine·vanilla'],
-  ['whisky_wp_0293', 'Lagavulin 16', 'Lagavulin 16', 'whisky', 'peat', 43, 158000, 'Peat·sherry·seaweed'],
-  ['whisky_wp_0395', 'Talisker 10', 'Talisker 10', 'whisky', 'peat', 45.8, 99000, 'Peat·pepper·sea salt'],
-  ['whisky_wd_0273', 'Bowmore 12 year old', 'Bowmore 12 year old', 'whisky', 'peat', 40, 78000, 'Peat·honey·lemon'],
-  ['whisky_wp_0124', 'Caol Ila 12', 'Caol Ila 12', 'whisky', 'peat', 43, 105000, 'Peat·fruit·olive'],
-  ['whisky_wp_0441', 'Yamazaki 12', 'Yamazaki 12', 'whisky', 'light', 43, 249000, 'Mizunara·honey·citrus', 1],
-  ['jpwhisky_001', 'Hibiki Japanese Harmony', 'Hibiki Japanese Harmony', 'whisky', 'light', 43, 139000, 'Honey·orange·sandalwood'],
-  ['whisky_wp_0237', 'Hakushu 12', 'Hakushu 12', 'whisky', 'light', 43, 225000, 'Herbs·mint·light peat'],
-  ['whisky_wp_0212', 'Glenfiddich 12', 'Glenfiddich 12', 'whisky', 'light', 40, 65000, 'Pear·apple·oak'],
-  ['whisky_wp_0223', 'Glenlivet 12', 'Glenlivet 12', 'whisky', 'light', 40, 62000, 'Apple·honey·floral'],
-  ['whisky_wp_0274', 'Johnnie Walker Black Label', 'Johnnie Walker Black Label', 'whisky', 'light', 40, 42000, 'Smoke·vanilla·dried fruit'],
-  ['whisky_0731', 'Ballantine’s 17 year old', 'Ballantine’s 17 year old', 'whisky', 'light', 40, 98000, 'Cream·oak·floral'],
-  ['whisky_wp_0113', 'Buffalo Trace', 'Buffalo Trace', 'whisky', 'bourbon', 45, 55000, 'Vanilla·caramel·mint'],
-  ['whisky_wp_0329', "Maker's Mark", "Maker's Mark", 'whisky', 'bourbon', 45, 52000, 'Caramel·wheat·vanilla'],
-  ['whisky_wp_0429', 'Wild Turkey 101', 'Wild Turkey 101', 'whisky', 'bourbon', 50.5, 58000, 'Oak·honey·spice'],
-  ['whisky_wp_0438', 'Woodford Reserve', 'Woodford Reserve', 'whisky', 'bourbon', 43.2, 68000, 'Toffee·nuts·spice'],
-  ['whisky_wp_0152', 'Eagle Rare 10', 'Eagle Rare 10', 'whisky', 'bourbon', 45, 89000, 'Oak·cocoa·orange'],
+  ['whisky_wp_0281', '카발란 솔리스트 비노 바리끄', 'Kavalan Solist Vinho Barrique', 'whisky', 'sherry', 58.6, 385000, 'Sherry·dried plum·dark chocolate', 1],
+  ['whisky_wp_0280', '카발란 솔리스트 셰리', 'Kavalan Solist Sherry', 'whisky', 'sherry', 57.8, 428000, 'Sherry·raisin·walnut'],
+  ['whisky_wd_0695', '맥캘란 12년 셰리 오크', 'Macallan 12 Year Old Sherry Oak', 'whisky', 'sherry', 43, 118000, 'Sherry·vanilla·ginger'],
+  ['whisky_wd_0230', '맥캘란 18년 셰리 오크', 'Macallan 18 Year Old Sherry Oak', 'whisky', 'sherry', 43, 549000, 'Sherry·orange peel·cinnamon'],
+  ['whisky_wp_0197', '글렌드로낙 12년', 'Glendronach 12 Year Old', 'whisky', 'sherry', 43, 89000, 'Sherry·plum·cocoa'],
+  ['whisky_wp_0204', '글렌파클라스 105 캐스크 스트렝스', 'Glenfarclas 105 Cask Strength', 'whisky', 'sherry', 60, 112000, 'Sherry·spice·caramel'],
+  ['whisky_0396', '아벨라워 아부나흐', "Aberlour A'bunadh", 'whisky', 'sherry', 59.9, 135000, 'Sherry·cherry·dark chocolate'],
+  ['whisky_wp_0049', '발베니 12년 더블우드', 'Balvenie 12 Year Old DoubleWood', 'whisky', 'sherry', 40, 98000, 'Honey·vanilla·sherry finish'],
+  ['whisky_wd_0467', '글렌알라키 12년', 'GlenAllachie 12 Year Old', 'whisky', 'sherry', 46, 96000, 'Sherry·butterscotch·prune'],
+  ['whisky_wp_0029', '아드벡 10년', 'Ardbeg 10 Year Old', 'whisky', 'peat', 46, 95000, 'Peat·tar·lemon', 1],
+  ['whisky_wp_0297', '라프로익 10년 캐스크 스트렝스', 'Laphroaig 10 Year Old Cask Strength', 'whisky', 'peat', 43, 92000, 'Peat·iodine·vanilla'],
+  ['whisky_wp_0293', '라가불린 16년', 'Lagavulin 16 Year Old', 'whisky', 'peat', 43, 158000, 'Peat·sherry·seaweed'],
+  ['whisky_wp_0395', '탈리스커 10년', 'Talisker 10 Year Old', 'whisky', 'peat', 45.8, 99000, 'Peat·pepper·sea salt'],
+  ['whisky_wd_0273', '보모어 12년', 'Bowmore 12 Year Old', 'whisky', 'peat', 40, 78000, 'Peat·honey·lemon'],
+  ['whisky_wp_0124', '쿨일라 12년', 'Caol Ila 12 Year Old', 'whisky', 'peat', 43, 105000, 'Peat·fruit·olive'],
+  ['whisky_wp_0441', '야마자키 12년', 'Yamazaki 12 Year Old', 'whisky', 'light', 43, 249000, 'Mizunara·honey·citrus', 1],
+  ['jpwhisky_001', '히비키 하모니', 'Hibiki Japanese Harmony', 'whisky', 'light', 43, 139000, 'Honey·orange·sandalwood'],
+  ['whisky_wp_0237', '하쿠슈 12년', 'Hakushu 12 Year Old', 'whisky', 'light', 43, 225000, 'Herbs·mint·light peat'],
+  ['whisky_wp_0212', '글렌피딕 12년', 'Glenfiddich 12 Year Old', 'whisky', 'light', 40, 65000, 'Pear·apple·oak'],
+  ['whisky_wp_0223', '글렌리벳 12년', 'Glenlivet 12 Year Old', 'whisky', 'light', 40, 62000, 'Apple·honey·floral'],
+  ['whisky_wp_0274', '조니워커 블랙 라벨', 'Johnnie Walker Black Label', 'whisky', 'light', 40, 42000, 'Smoke·vanilla·dried fruit'],
+  ['whisky_0731', '발렌타인 17년', "Ballantine's 17 Year Old", 'whisky', 'light', 40, 98000, 'Cream·oak·floral'],
+  ['whisky_wp_0113', '버팔로 트레이스', 'Buffalo Trace', 'whisky', 'bourbon', 45, 55000, 'Vanilla·caramel·mint'],
+  ['whisky_wp_0329', '메이커스 마크', "Maker's Mark", 'whisky', 'bourbon', 45, 52000, 'Caramel·wheat·vanilla'],
+  ['whisky_wp_0429', '와일드 터키 101', 'Wild Turkey 101', 'whisky', 'bourbon', 50.5, 58000, 'Oak·honey·spice'],
+  ['whisky_wp_0438', '우드포드 리저브', 'Woodford Reserve', 'whisky', 'bourbon', 43.2, 68000, 'Toffee·nuts·spice'],
+  ['whisky_wp_0152', '이글레어 10년', 'Eagle Rare 10 Year Old', 'whisky', 'bourbon', 45, 89000, 'Oak·cocoa·orange'],
   ['beer_2818', 'Delirium Tremens', 'Delirium Tremens', 'beer', 'belgian', 8.5, 6900, 'Esters·pear·spicy yeast', 1],
   ['beer_2817', 'Duvel', 'Duvel', 'beer', 'belgian', 8.5, 5500, 'Esters·pear·dry'],
   ['beer_18363', 'Chimay Grande Réserve (Blue)', 'Chimay Grande Réserve (Blue)', 'beer', 'belgian', 9, 6800, 'Raisin·caramel·yeast'],
@@ -97,13 +101,13 @@ const ROWS: Row[] = [
   ['beer_2618', 'Guinness Extra Stout (Original)', 'Guinness Extra Stout (Original)', 'beer', 'stout', 5.6, 4200, 'Roasted malt·coffee·cream', 1],
   ['beer_2491', 'Bourbon County Brand Stout', 'Bourbon County Brand Stout', 'beer', 'stout', 14.7, 19000, 'Bourbon barrel·fudge·vanilla'],
   ['beer_2490', 'KBS (Kentucky Breakfast Stout)', 'KBS (Kentucky Breakfast Stout)', 'beer', 'stout', 12.3, 15000, 'Coffee·chocolate·barrel'],
-  ['sake_0474', 'Dassai', 'Dassai', 'sake', 'ginjo', 16, 118000, 'Melon·pear·clean finish', 1],
-  ['sake_0081', 'Juyondai', 'Juyondai', 'sake', 'ginjo', 15, 320000, 'White peach·umami·silky'],
-  ['sake_0232', 'Kubota', 'Kubota', 'sake', 'ginjo', 15.6, 98000, 'Subtle melon·dry·smooth'],
-  ['sake_0010', 'Denshu', 'Denshu', 'sake', 'ginjo', 16, 89000, 'Green apple·mineral·clean'],
-  ['sake_0527', 'Nabeshima', 'Nabeshima', 'sake', 'junmai', 15, 68000, 'Umami·grain·acidity'],
-  ['sake_0068', 'Tatenokawa', 'Tatenokawa', 'sake', 'junmai', 15, 72000, 'Rice·quiet sweetness·clean'],
-  ['sake_0149', 'Mizubasho', 'Mizubasho', 'sake', 'junmai', 15, 58000, 'Rice·creamy·light'],
+  ['sake_0474', '닷사이', 'Dassai', 'sake', 'ginjo', 16, 118000, 'Melon·pear·clean finish', 1],
+  ['sake_0081', '쥬욘다이', 'Juyondai', 'sake', 'ginjo', 15, 320000, 'White peach·umami·silky'],
+  ['sake_0232', '쿠보타', 'Kubota', 'sake', 'ginjo', 15.6, 98000, 'Subtle melon·dry·smooth'],
+  ['sake_0010', '덴슈', 'Denshu', 'sake', 'ginjo', 16, 89000, 'Green apple·mineral·clean'],
+  ['sake_0527', '나베시마', 'Nabeshima', 'sake', 'junmai', 15, 68000, 'Umami·grain·acidity'],
+  ['sake_0068', '타테노카와', 'Tatenokawa', 'sake', 'junmai', 15, 72000, 'Rice·quiet sweetness·clean'],
+  ['sake_0149', '미즈바쇼', 'Mizubasho', 'sake', 'junmai', 15, 58000, 'Rice·creamy·light'],
   ['wine_031782', 'Cloudy Bay 2016 Sauvignon Blanc (Marlborough)', 'Cloudy Bay 2016 Sauvignon Blanc (Marlborough)', 'wine', 'white', 12.5, 45000, 'Gooseberry·lime·herbs', 1],
   ['wine_085368', 'William Fèvre 2006 Chablis', 'William Fèvre 2006 Chablis', 'wine', 'white', 13.5, 52000, 'Mineral·lemon·oyster shell'],
   ['wine_005194', 'Dr. Loosen 2009 Eiswein Riesling (Mosel)', 'Dr. Loosen 2009 Eiswein Riesling (Mosel)', 'wine', 'white', 11.5, 38000, 'Apricot·honey·lime'],
@@ -115,6 +119,16 @@ const ROWS: Row[] = [
   ['wine_095065', 'Moët & Chandon 2005 Dom Pérignon Brut (Champagne)', 'Moët & Chandon 2005 Dom Pérignon Brut (Champagne)', 'wine', 'spark', 12, 320000, 'Brioche·citrus·mineral'],
   ['wine_124788', "Gancia NV Moscato d'Asti", "Gancia NV Moscato d'Asti", 'wine', 'spark', 8, 25000, 'Peach·honey·crisp bubbles'],
 ];
+
+// 서버의 원래 이름(name)이 영어 이름과 다른 시드 — 사케는 라벨 글자, 위스키는 출처에 적힌 그대로.
+// 도감 데이터(assets/dogam)와 어긋나면 tests/collection/names.test.mjs 가 알려 준다.
+const LABEL: Record<string, string> = {
+  'sake_0474': '獺祭', 'sake_0081': '十四代', 'sake_0232': '久保田', 'sake_0010': '田酒', 'sake_0527': '鍋島', 'sake_0068': '楯野川', 'sake_0149': '水芭蕉',
+  'whisky_wd_0695': 'Macallan 12 year old Sherry Oak', 'whisky_wd_0230': 'The Macallan 18 year old Sherry Oak', 'whisky_wp_0197': 'Glendronach 12', 'whisky_0396': "Aberlour a'bunadh",
+  'whisky_wp_0049': 'Balvenie 12 Doublewood', 'whisky_wd_0467': 'GlenAllachie 12 year old', 'whisky_wp_0029': 'Ardbeg 10', 'whisky_wp_0297': 'Laphroaig 10 Cask Strength',
+  'whisky_wp_0293': 'Lagavulin 16', 'whisky_wp_0395': 'Talisker 10', 'whisky_wd_0273': 'Bowmore 12 year old', 'whisky_wp_0124': 'Caol Ila 12', 'whisky_wp_0441': 'Yamazaki 12',
+  'whisky_wp_0237': 'Hakushu 12', 'whisky_wp_0212': 'Glenfiddich 12', 'whisky_wp_0223': 'Glenlivet 12', 'whisky_0731': 'Ballantine’s 17 year old', 'whisky_wp_0152': 'Eagle Rare 10',
+};
 
 // 시드 노트 한국어 — 한국어 화면에서 노트 태그·검색에 쓴다
 const NOTE_KO: Record<string, string> = {'sherry': '셰리', 'dried plum': '말린 자두', 'dark chocolate': '다크 초콜릿', 'raisin': '건포도', 'walnut': '호두', 'vanilla': '바닐라', 'ginger': '생강', 'orange peel': '오렌지 껍질', 'cinnamon': '시나몬', 'plum': '자두', 'cocoa': '코코아', 'spice': '스파이스', 'caramel': '캐러멜', 'cherry': '체리', 'honey': '꿀', 'sherry finish': '셰리 피니시', 'butterscotch': '버터스카치', 'prune': '프룬', 'peat': '피트', 'tar': '타르', 'lemon': '레몬', 'iodine': '요오드', 'seaweed': '해초', 'pepper': '후추', 'sea salt': '바다 소금', 'fruit': '과일', 'olive': '올리브', 'mizunara': '미즈나라', 'citrus': '시트러스', 'orange': '오렌지', 'sandalwood': '백단향', 'herbs': '허브', 'mint': '민트', 'light peat': '은은한 피트', 'pear': '배', 'apple': '사과', 'oak': '오크', 'floral': '꽃향', 'smoke': '스모크', 'dried fruit': '말린 과일', 'cream': '크림', 'wheat': '밀', 'toffee': '토피', 'nuts': '견과', 'esters': '에스테르', 'spicy yeast': '스파이시한 효모', 'dry': '드라이', 'yeast': '효모', 'dark fruit': '검은 과일', 'coriander': '고수 씨', 'peach': '복숭아', 'citrus hops': '시트러스 홉', 'caramel malt': '캐러멜 몰트', 'grapefruit': '자몽', 'mango': '망고', 'piney hops': '솔향 홉', 'tropical fruit': '열대 과일', 'hazy': '헤이지', 'juicy': '쥬시', 'roasted malt': '로스팅 몰트', 'coffee': '커피', 'bourbon barrel': '버번 배럴', 'fudge': '퍼지', 'chocolate': '초콜릿', 'barrel': '배럴', 'melon': '멜론', 'clean finish': '깔끔한 피니시', 'white peach': '백도', 'umami': '감칠맛', 'silky': '실키', 'subtle melon': '은은한 멜론', 'smooth': '부드러움', 'green apple': '청사과', 'mineral': '미네랄', 'clean': '깔끔함', 'grain': '곡물', 'acidity': '산미', 'rice': '쌀', 'quiet sweetness': '잔잔한 단맛', 'creamy': '크리미', 'light': '가벼움', 'gooseberry': '구스베리', 'lime': '라임', 'oyster shell': '굴 껍데기', 'apricot': '살구', 'flint': '부싯돌', 'cassis': '카시스', 'cedar': '삼나무', 'velvet tannin': '벨벳 같은 타닌', 'dark berry': '검은 베리', 'rose': '장미', 'blackberry': '블랙베리', 'mocha': '모카', 'brioche': '브리오슈', 'crisp bubbles': '산뜻한 기포'};
@@ -209,8 +223,10 @@ const list: Bottle[] = ROWS.map((r) => {
   const h = HERO[r[0]];
   const hero: Hero | null = h ? { delta: h.delta, radar: h.radar, get body() { return tr(h.body, HERO_KO[r[0]] || h.body); } } : null;
   const notes = r[7].split('·');
+  const named = r[1] !== r[2];
+  const names: Names = { n: LABEL[r[0]] ?? r[2], nk: named ? r[1] : null, ne: named ? r[2] : null };
   return {
-    id: r[0], ko: r[1], en: r[2], cat: r[3], cl: r[4], abv: r[5], price: r[6],
+    id: r[0], names, get ko() { return displayName(names); }, en: r[2], cat: r[3], cl: r[4], abv: r[5], price: r[6],
     get notes() { return notes.map(noteText); }, lbl: !!r[8], pos, fpos: fp, country: CBY[r[0]] || null,
     get subKo() { return CATS[r[3]].ko + ' · ' + cl.ko; }, hero,
     delta: hero ? hero.delta : +(hash(r[0], 9) * 7).toFixed(1),
@@ -220,19 +236,30 @@ const list: Bottle[] = ROWS.map((r) => {
 const byId: Record<string, Bottle> = {};
 list.forEach((b) => { byId[b.id] = b; });
 
+// 시드 바틀의 기록은 이름을 시드에 맞춘다 — 카드·검색은 시드의 이름을, 목록·별자리는 기록의 이름을 보여 주므로 다르면
+// 같은 술이 두 이름으로 나온다. 예전 기록에는 로마자나 상품 ID가 이름으로 들어 있다.
+const withSeedNames = (r: TastedRecord): TastedRecord => {
+  const seed = byId[r.id];
+  return seed && !seed.src ? { ...r, ...seed.names } : r;
+};
+
 // 시음 레코드 → 표시용 Bottle. 데이터셋(도감) 바틀은 seed 목록에 없어 카드·상세에서 이걸로 폴백.
 // pos/fpos는 UI에서 쓰지 않아 더미 — 3D 엔진은 자체 _byId로 실제 좌표를 계산한다.
 function recordToBottle(r: TastedRecord): Bottle {
   const cl = CL[r.cl];
+  const names: Names = { n: r.n, nk: r.nk, ne: r.ne };
   return {
     // sub(서버 주종 원문)는 한국어일 때가 있다("테네시 위스키") — 영어 화면에서는 카드·상세 부제에 쓰지 않는다
-    id: r.id, ko: r.n, en: r.sub && (getLang() === 'ko' || !/[가-힣]/.test(r.sub)) ? r.sub : '', cat: r.cat, cl: r.cl, abv: r.abv ?? 0,
+    id: r.id, names, get ko() { return displayName(names); }, en: r.sub && (getLang() === 'ko' || !/[가-힣]/.test(r.sub)) ? r.sub : '', cat: r.cat, cl: r.cl, abv: r.abv ?? 0,
     price: 0, notes: [], lbl: true, pos: [0, 0, 0], fpos: [0, 0, 0],
     country: r.iso, get subKo() { return CATS[r.cat].ko + (cl ? ' · ' + cl.ko : ''); }, hero: null, delta: 0, src: 'dataset',
     desc: r.desc || undefined, region: r.rg || undefined, source: r.src || undefined,
     radar: r.radar && r.radar.length === 6 ? r.radar : undefined,
   };
 }
+
+// en 자리에는 시드면 영어 이름, 시음 기록이면 서버의 세부 종류가 들어 있다 — 이름이 아닐 때만 부제로 쓴다
+export const subtitleOf = (b: Bottle): string => (b.en === b.names.n || b.en === b.names.ne ? '' : b.en);
 
 export interface Neighbor { id: string; dist: number; cross: boolean }
 
@@ -282,8 +309,8 @@ export const BU = {
     return r ? recordToBottle(r) : undefined;
   },
   // 도감 시트의 바틀(DogamBottle+iso, 시음 여부 무관)을 표시용 Bottle로 — 미시음 상세 접속용.
-  dogamToBottle(b: { id: string; n: string; cat: Cat; cl: string; abv: number | null; rg?: string | null; sub?: string | null; desc?: string | null; src?: string | null; radar?: number[] | null }, iso: string): Bottle {
-    return recordToBottle({ id: b.id, iso, cat: b.cat, cl: b.cl, abv: b.abv, n: b.n, sub: b.sub ?? null, rg: b.rg ?? null, desc: b.desc ?? null, src: b.src ?? null, radar: b.radar ?? null });
+  dogamToBottle(b: Names & { id: string; cat: Cat; cl: string; abv: number | null; rg?: string | null; sub?: string | null; desc?: string | null; src?: string | null; radar?: number[] | null }, iso: string): Bottle {
+    return recordToBottle({ id: b.id, iso, cat: b.cat, cl: b.cl, abv: b.abv, n: b.n, nk: b.nk, ne: b.ne, sub: b.sub ?? null, rg: b.rg ?? null, desc: b.desc ?? null, src: b.src ?? null, radar: b.radar ?? null });
   },
   add(rec: Bottle) {
     if (!rec.fpos) {
@@ -305,9 +332,15 @@ export const BU = {
   // 시음 레코드 교체/추가 — drunk Set과 국가별 집계를 함께 갱신
   resetTasted(recs: TastedRecord[]) {
     drunkSet.clear(); tastedRecs.clear();
-    recs.forEach((r) => { drunkSet.add(r.id); tastedRecs.set(r.id, r); });
+    recs.forEach((r) => BU.addTastedRec(r));
   },
-  addTastedRec(r: TastedRecord) { drunkSet.add(r.id); tastedRecs.set(r.id, r); },
+  addTastedRec(r: TastedRecord) { drunkSet.add(r.id); tastedRecs.set(r.id, withSeedNames(r)); },
+  // 시음 기록의 이름만 바꾼다. 그사이 취소한 기록은 되살리지 않고, 다시 등록한 기록의 날짜는 그대로 둔다. 바꾼 것이 있으면 true
+  renameTasted(renames: Rename[]): boolean {
+    const mine = renames.filter((x) => tastedRecs.has(x.id));
+    mine.forEach(({ id, n, nk, ne }) => BU.addTastedRec({ ...tastedRecs.get(id)!, n, nk, ne }));
+    return mine.length > 0;
+  },
   removeTastedRec(id: string) { drunkSet.delete(id); tastedRecs.delete(id); },
   tastedList(): TastedRecord[] { return Array.from(tastedRecs.values()); },
   // 우주 화면 검색 — 시음한 바틀(스캔·도감 등록 포함) 먼저, 그다음 기본 바틀. 이름·부제·노트·주종 원문·지역에서 찾는다.
@@ -316,8 +349,7 @@ export const BU = {
     if (!qt) return [];
     const seen = new Set<string>();
     const out: Bottle[] = [];
-    const hit = (b: Bottle, r?: TastedRecord) =>
-      [b.ko, b.en, b.notes.join(' '), r?.sub, r?.rg].filter(Boolean).join(' ').toLowerCase().includes(qt);
+    const hit = (b: Bottle, r?: TastedRecord) => matchesName(b.names, qt, b.en, b.notes.join(' '), r?.sub, r?.rg);
     const push = (b: Bottle | undefined, r?: TastedRecord) => {
       if (!b || out.length >= limit || seen.has(b.id) || b.id === exclude || !hit(b, r)) return;
       seen.add(b.id); out.push(b);

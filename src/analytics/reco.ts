@@ -3,16 +3,17 @@
 // "Not for me" 로 숨긴 바틀(hidden)은 추천에서 뺀다 — RecoScreen 이 계정별로 기기에 저장한 값.
 import { BU } from '../data/bottles';
 import type { Bottle, TastedRecord } from '../data/bottles';
+import type { Names } from '../data/names';
 import { tr } from '../i18n';
 
 // taste = 시음 계열 기반, starter = 시음 0개일 때 대표 시드, explore = 안 마셔본 주종/계열
 export type RecoKind = 'taste' | 'starter' | 'explore';
-export interface RecoItem { id: string; ko: string; subKo: string; notes: string; cl: string; cat: string; sw: string; reason: string; cross: boolean; kind: RecoKind }
+export interface RecoItem { id: string; ko: string; names: Names; subKo: string; notes: string; cl: string; cat: string; sw: string; reason: string; cross: boolean; kind: RecoKind }
 
 export const TODAY_MAX = 4;
 
 function toItem(b: Bottle, reason: string, kind: RecoKind): RecoItem {
-  return { id: b.id, ko: b.ko, subKo: b.subKo, notes: b.notes.join(' · '), cl: b.cl, cat: b.cat, sw: BU.cats[b.cat].color, reason, cross: kind === 'explore', kind };
+  return { id: b.id, ko: b.ko, names: b.names, subKo: b.subKo, notes: b.notes.join(' · '), cl: b.cl, cat: b.cat, sw: BU.cats[b.cat].color, reason, cross: kind === 'explore', kind };
 }
 
 const clLabel = (cl: string) => (BU.clusters[cl] && BU.clusters[cl].ko) || cl;

@@ -87,10 +87,17 @@ export async function resolve(specifier, context, nextResolve) {
   if (specifier === '../collection/records' && context.parentURL?.includes('/src/state/store.tsx')) {
     return { url: new URL('./stubs/collection-records.mjs', import.meta.url).href, shortCircuit: true };
   }
+  // records.ts(시음 기록 이름 채우기)·atlas.ts(오프라인 목록) — 이름이 붙은 작은 도감 데이터로 대체
+  if (
+    (specifier === '../data/dogam' && context.parentURL?.endsWith('/src/collection/records.ts')) ||
+    (specifier === './dogam' && context.parentURL?.endsWith('/src/data/atlas.ts'))
+  ) {
+    return { url: new URL('./stubs/dogam-names.mjs', import.meta.url).href, shortCircuit: true };
+  }
   // recognizer.ts / store.tsx 는 `countryToIso` 만 사용 — match.ts 의 expo-asset/require(json) 의존을 스텁으로 대체
   if (
     (specifier === './match' && context.parentURL?.endsWith('/src/scan/recognizer.ts')) ||
-    (specifier === '../scan/match' && context.parentURL?.includes('/src/state/store.tsx'))
+    (specifier === '../scan/match' && (context.parentURL?.includes('/src/state/store.tsx') || context.parentURL?.endsWith('/src/collection/records.ts')))
   ) {
     return { url: new URL('./stubs/scan-match.mjs', import.meta.url).href, shortCircuit: true };
   }

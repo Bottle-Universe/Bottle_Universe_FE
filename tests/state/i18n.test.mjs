@@ -50,6 +50,7 @@ test('앱 데이터 이름: 주종·향미 계열·향미 축·시드 노트·�
   assert.equal(AXIS_INFO.sweet.label, 'Sweetness');
   assert.deepEqual(seed.notes, ['Sherry', 'dried plum', 'dark chocolate']);
   assert.equal(seed.subKo, 'Whisky · Sherry cask');
+  assert.equal(seed.ko, 'Kavalan Solist Vinho Barrique');
   setLang('ko');
   assert.equal(BU.cats.whisky.ko, '위스키');
   assert.equal(BU.clusters.sherry.ko, '셰리 캐스크');
@@ -58,7 +59,7 @@ test('앱 데이터 이름: 주종·향미 계열·향미 축·시드 노트·�
   assert.deepEqual(seed.notes, ['셰리', '말린 자두', '다크 초콜릿']);
   assert.equal(seed.subKo, '위스키 · 셰리 캐스크');
   assert.match(seed.hero.body, /캐스크 스트렝스/);
-  assert.equal(seed.ko, 'Kavalan Solist Vinho Barrique', '바틀 이름은 번역하지 않는다');
+  assert.equal(seed.ko, '카발란 솔리스트 비노 바리끄');
   // 모든 향미 계열·축에 한국어 이름이 있다
   for (const k of Object.keys(BU.clusters)) assert.match(BU.clusters[k].ko, /[가-힣]/, k);
   for (const k of Object.keys(AXIS_INFO)) assert.match(AXIS_INFO[k].label, /[가-힣]/, k);

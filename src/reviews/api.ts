@@ -14,6 +14,8 @@ import { PUBLIC_REVIEWS_ENABLED } from '../auth/features';
 import { tr } from '../i18n';
 import { AuthError, authorizedFetch, getSession } from '../auth';
 import { isSyncableId } from '../collection/api';
+import { toNames } from '../data/names';
+import type { Names } from '../data/names';
 import { getAiConsentScope, hasAiConsent, hasAiConsentForSession } from '../legal/aiConsent';
 import { normalizeScores } from './axes';
 import type { FlavorScores } from './axes';
@@ -36,7 +38,7 @@ export interface Review {
   updatedAt: number | null;
   createdAt?: number | null;
   author?: string | null; // 작성자 닉네임(목록 응답)
-  product?: { id: string; name: string; category: string; isActive: boolean } | null; // 내 리뷰 목록 응답
+  product?: { id: string; name: string; names: Names; category: string; isActive: boolean } | null; // 내 리뷰 목록 응답
 }
 
 export interface ReviewPage { items: Review[]; nextCursor: string | null }
@@ -95,7 +97,7 @@ interface RawReview {
   updated_at?: string | null;
   created_at?: string | null;
   author?: { nickname?: string | null } | null;
-  product?: { id?: string | number; name?: string; category?: string; is_active?: boolean } | null;
+  product?: { id?: string | number; name?: string; name_ko?: string | null; name_en?: string | null; category?: string; is_active?: boolean } | null;
 }
 
 function toReview(r: RawReview, productId: string): Review {
@@ -108,7 +110,7 @@ function toReview(r: RawReview, productId: string): Review {
   if (r.author !== undefined) extra.author = r.author?.nickname ?? null;
   if (r.product !== undefined) {
     extra.product = r.product && r.product.id != null
-      ? { id: String(r.product.id), name: String(r.product.name ?? ''), category: String(r.product.category ?? ''), isActive: r.product.is_active !== false }
+      ? { id: String(r.product.id), name: String(r.product.name ?? ''), names: toNames(r.product), category: String(r.product.category ?? ''), isActive: r.product.is_active !== false }
       : null;
   }
   return {

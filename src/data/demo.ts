@@ -22,25 +22,24 @@ const PLAN: { iso: string; cat: Cat; n: number }[] = [
   { iso: '404', cat: 'beer', n: 1 }, { iso: '428', cat: 'beer', n: 1 }, { iso: '704', cat: 'beer', n: 1 },
 ];
 
-// 사케는 데이터셋 이름이 일본어 한자라 영어 표준 표시를 위해 유명 브랜드 10종을 지정하고
-// 로마자 표기로 이름을 오버라이드한다(실존 id — 지역·주종·도수 등 나머지는 실데이터 그대로).
-const SAKE_PICKS: { id: string; en: string }[] = [
-  { id: 'sake_0474', en: 'Dassai' },      // 獺祭 (야마구치)
-  { id: 'sake_0209', en: 'Hakkaisan' },   // 八海山 (니가타)
-  { id: 'sake_0232', en: 'Kubota' },      // 久保田 (니가타)
-  { id: 'sake_0081', en: 'Juyondai' },    // 十四代 (야마가타)
-  { id: 'sake_0001', en: 'Otokoyama' },   // 男山 (홋카이도)
-  { id: 'sake_0061', en: 'Aramasa' },     // 新政 (아키타)
-  { id: 'sake_0364', en: 'Jikon' },       // 而今 (미에)
-  { id: 'sake_0527', en: 'Nabeshima' },   // 鍋島 (사가)
-  { id: 'sake_0010', en: 'Denshu' },      // 田酒 (아오모리)
-  { id: 'sake_0287', en: 'Kokuryu' },     // 黒龍 (후쿠이)
+// 사케는 유명 브랜드 10종을 지정한다(실존 id — 이름·지역·주종·도수 모두 실데이터). 화면에는 앱 언어 이름이 나온다.
+const SAKE_PICKS = [
+  'sake_0474', // 獺祭 닷사이 (야마구치)
+  'sake_0209', // 八海山 핫카이산 (니가타)
+  'sake_0232', // 久保田 쿠보타 (니가타)
+  'sake_0081', // 十四代 쥬욘다이 (야마가타)
+  'sake_0001', // 男山 오토코야마 (홋카이도)
+  'sake_0061', // 新政 아라마사 (아키타)
+  'sake_0364', // 而今 지콘 (미에)
+  'sake_0527', // 鍋島 나베시마 (사가)
+  'sake_0010', // 田酒 덴슈 (아오모리)
+  'sake_0287', // 黒龍 코쿠류 (후쿠이)
 ];
 
 // 앱에 든 도감 데이터 → TastedRecord[]. 데모는 고정 시연 세트라 앱 데이터에서 바로 뽑는다(서버와 같은 상품 id).
 // 서버 국가별 목록(GET /v1/dogam/countries/{iso}/products)은 한 번에 약 7초라 22번 연속 부르면 몇 분이 걸린다(2026-11-28 측정).
 // 소개(desc) 있는 바틀 우선, 최근 3주에 걸친 시음처럼 시간 분산.
-// 영어 표준 — 이름이 비ASCII(한자 등)인 바틀은 제외하고, 사케는 SAKE_PICKS 로마자 이름 사용.
+// 이름이 한자·한글인 위스키·와인·맥주는 뽑지 않는다(아직 한국어·영어 이름이 없다).
 export async function buildDemoRecords(): Promise<TastedRecord[]> {
   const cache: Record<string, DogamBottle[]> = {};
   const loadAll = async (iso: string) => {
@@ -54,9 +53,9 @@ export async function buildDemoRecords(): Promise<TastedRecord[]> {
   const total = PLAN.reduce((s, p) => s + p.n, 0) + SAKE_PICKS.length;
   const STEP = 1000 * 60 * 60 * 13; // 13시간 간격 × 40개 ≈ 3주
   let i = 0;
-  const push = (b: { id: string; cat: Cat; cl: string; abv: number | null; n: string; sub?: string | null; rg?: string | null; desc?: string | null; src?: string | null; radar?: number[] | null }, iso: string, name?: string) => {
+  const push = (b: DogamBottle, iso: string) => {
     out.push({
-      id: b.id, iso, cat: b.cat, cl: b.cl, abv: b.abv, n: name || b.n,
+      id: b.id, iso, cat: b.cat, cl: b.cl, abv: b.abv, n: b.n, nk: b.nk ?? null, ne: b.ne ?? null,
       at: now - (total - i) * STEP,
       sub: b.sub ?? null, rg: b.rg ?? null, desc: b.desc ?? null, src: b.src ?? null,
       radar: b.radar ?? null,
@@ -64,15 +63,15 @@ export async function buildDemoRecords(): Promise<TastedRecord[]> {
     i++;
   };
   for (const p of PLAN) {
-    // CJK(한자·가나)·한글 이름 제외, 라틴 발음기호는 허용 — 영어 표준 표시
+    // CJK(한자·가나)·한글 이름 제외, 라틴 발음기호는 허용
     const cjk = /[ᄀ-ᇿ぀-ヿ㄰-㆏一-鿿가-힯]/;
     const all = (await load(p.iso, p.cat)).filter((b) => b.cat === p.cat && !cjk.test(b.n) && /[a-z]/i.test(b.n));
     const cand = all.filter((b) => b.desc).concat(all.filter((b) => !b.desc)); // 소개 있는 것 우선
     for (const b of cand.slice(0, p.n)) push(b, p.iso);
   }
-  for (const s of SAKE_PICKS) {
-    const b = await sake(s.id);
-    if (b) push(b, '392', s.en);
+  for (const id of SAKE_PICKS) {
+    const b = await sake(id);
+    if (b) push(b, '392');
   }
   return out;
 }
