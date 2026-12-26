@@ -8,21 +8,15 @@ import { Platform } from 'react-native';
 import { coast, sampleVelocity } from './globeMotion';
 import { backdropScale, clampZoom, fogRange, START_R } from './zoom';
 import { ExpoWebGLRenderingContext } from 'expo-gl';
-import { feature as topoFeature } from 'topojson-client';
 import { C, CAT_INK } from '../theme/tokens';
 import { BU } from '../data/bottles';
 import { bus, CountryInfo } from '../lib/events';
 import { countryEn, DogamBottle } from '../data/dogam';
 import { displayName } from '../data/names';
 import { atlasIndex, atlasTotal, countryPins } from '../data/atlas';
-import { dotTexture, glowTexture, ringTexture, MapTexture, Feature, Ring } from './textures';
-// world-atlas countries-50m (오프라인 번들)
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const WORLD = require('../../assets/countries-50m.json');
-// 원산지 지역 → 좌표 가제티어 (scripts/geocode-regions.js 생성). "<iso>|<region>" → [lat, lon].
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const _REG = require('../../assets/dogam/regions.json');
-const REGIONS = ((_REG && _REG.default) || _REG) as Record<string, [number, number]>;
+import { dotTexture, glowTexture, ringTexture, MapTexture, Feature } from './textures';
+import { countryFeatures, flavorPos, globePos, GLOBE_R, pointInRings } from './places';
+import { makeSky } from './sky';
 
 const NEON: Record<string, string> = CAT_INK;
 const GINK: Record<string, string> = CAT_INK;
@@ -82,8 +76,7 @@ export class UniverseEngine {
   private pointMaterials = new Map<string, { core: THREE.PointsMaterial; glow: THREE.PointsMaterial }>();
   // 우주 배경(잔별·은하수·성운)의 반짝임 셰이더가 공유하는 시간 — 프레임마다 값 하나만 바꾼다.
   private _time = { value: 0 };
-  private _nebula?: THREE.Mesh;
-  private _starfield: THREE.Points[] = [];
+  private _sky?: ReturnType<typeof makeSky>;
   private _points: Record<string, PointGroup> = {};
 
   private _byId: Record<string, Bottle> = {};
@@ -91,7 +84,7 @@ export class UniverseEngine {
   private _globeMesh!: THREE.Mesh;
   private _outline!: THREE.Mesh;
   private _backing!: THREE.Mesh;
-  private _GR = 2.2;
+  private _GR = GLOBE_R;
   private _map?: MapTexture;
   private warmup?: number;
   private _marker!: THREE.Sprite;
@@ -222,7 +215,8 @@ export class UniverseEngine {
     scene.add(globe); this._globe = globe;
 
     // 우주 배경 — 잔별·은하수 띠·성운. 별자리와 지구본 두 모드가 같은 밤하늘을 쓴다.
-    this.addStarfield(scene);
+    this._sky = makeSky(this._dotTex, Math.max(1, (gl.drawingBufferWidth || ptW) / Math.max(1, ptW)), this._time);
+    scene.add(...this._sky.objects);
 
     // 선택 마커 (링 스프라이트)
     this._marker = new T.Sprite(new T.SpriteMaterial({ map: this._ringTex, color: C.text, transparent: true, opacity: 0.95, depthTest: false }));
@@ -290,153 +284,6 @@ export class UniverseEngine {
     }
   };
 
-
-  // 점 재질에 위치 기반 위상으로 크기·밝기 반짝임을 더한다. 계산은 GPU에서만 하고 CPU는 시간 값 하나만 넘긴다.
-  private twinkle(mat: THREE.PointsMaterial, sizeAmp: number, alphaAmp: number, speed: number) {
-    const time = this._time;
-    mat.customProgramCacheKey = () => `tw${sizeAmp}_${alphaAmp}_${speed}`;
-    mat.onBeforeCompile = shader => {
-      shader.uniforms.uTime = time;
-      shader.vertexShader = 'uniform float uTime;\nvarying float vTw;\n' + shader.vertexShader.replace(
-        'gl_PointSize = size;',
-        `float twPh = fract(sin(dot(position.xyz, vec3(12.9898, 78.233, 37.719))) * 43758.5453) * 6.2832;
-        float twS = sin(uTime * ${speed.toFixed(3)} * (0.6 + 0.8 * fract(twPh * 1.37)) + twPh);
-        vTw = 1.0 - ${alphaAmp.toFixed(3)} * (0.5 - 0.5 * twS);
-        gl_PointSize = size * (1.0 + ${sizeAmp.toFixed(3)} * twS);`);
-      shader.fragmentShader = 'varying float vTw;\n' + shader.fragmentShader.replace(
-        '#include <alphatest_fragment>',
-        'diffuseColor.a *= vTw;\n#include <alphatest_fragment>');
-    };
-  }
-
-  private addStarfield(scene: THREE.Scene) {
-    const T = THREE;
-    let seed = 0x2f6b1d3;
-    const rnd = () => { // mulberry32 — 매 실행 같은 하늘
-      seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
-      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-    const gauss = () => (rnd() + rnd() + rnd() - 1.5) / 1.5; // -1..1 근사 정규분포
-    const px = Math.max(1, (this.gl?.drawingBufferWidth || this.ptW) / Math.max(1, this.ptW));
-    // 은하수 띠 — 기울어진 대원(大圓). 띠 위의 점은 이 좌표계에서 만든 뒤 회전한다.
-    const band = new T.Quaternion().setFromEuler(new T.Euler(0.42, 0.3, 0.62));
-    const v = new T.Vector3();
-    const onBand = (spread: number) => {
-      const a = rnd() * Math.PI * 2, lat = gauss() * spread;
-      v.set(Math.cos(a) * Math.cos(lat), Math.sin(lat), Math.sin(a) * Math.cos(lat)).applyQuaternion(band);
-      return v;
-    };
-    const onSphere = () => {
-      const z = rnd() * 2 - 1, a = rnd() * Math.PI * 2, r = Math.sqrt(1 - z * z);
-      return v.set(r * Math.cos(a), z, r * Math.sin(a));
-    };
-    const tints = [[1, 1, 1], [1, 0.94, 0.86], [1, 0.86, 0.72], [0.8, 0.88, 1], [0.86, 0.82, 1]];
-    const layer = (count: number, dir: () => THREE.Vector3, sizePt: number, opacity: number, tw?: [number, number, number]) => {
-      const pos = new Float32Array(count * 3), col = new Float32Array(count * 3);
-      for (let i = 0; i < count; i++) {
-        const d = 18 + rnd() * 12;
-        dir().multiplyScalar(d).toArray(pos, i * 3);
-        const c = tints[Math.floor(rnd() * tints.length)], k = 0.45 + rnd() * 0.55;
-        col.set([c[0] * k, c[1] * k, c[2] * k], i * 3);
-      }
-      const g = new T.BufferGeometry();
-      g.setAttribute('position', new T.BufferAttribute(pos, 3));
-      g.setAttribute('color', new T.BufferAttribute(col, 3));
-      const m = new T.PointsMaterial({ map: this._dotTex, size: sizePt * px, sizeAttenuation: false, vertexColors: true,
-        transparent: true, opacity, depthWrite: false, fog: false, blending: T.AdditiveBlending });
-      if (tw) this.twinkle(m, tw[0], tw[1], tw[2]);
-      const p = new T.Points(g, m); p.frustumCulled = false; p.renderOrder = -5;
-      scene.add(p);
-      this._starfield.push(p);
-    };
-    layer(1900, onSphere, 1.6, 0.85); // 잔별
-    layer(2600, () => onBand(0.16), 1.3, 0.7); // 은하수 띠의 촘촘한 별 먼지
-    layer(260, onSphere, 2.8, 1, [0.35, 0.55, 1.4]); // 반짝이는 밝은 별
-    this.addNebula(scene, rnd, gauss, onBand, onSphere);
-  }
-
-  // 성운 안개 — 뷰 공간 빌보드 사각형을 한 번에 그린다. 큰 점 스프라이트와 달리 화면 가장자리에서 뚝 끊기지 않고,
-  // 셰이더는 가우시안 하나뿐이라 가볍다. 겹침 면적을 줄이려 띠 위에 적당한 크기로만 둔다.
-  // iOS EXGL은 화면 가장자리에 걸친 큰 삼각형을 통째로 빠뜨려, 회전 중 구름이 대각선으로 갈라지며 번쩍였다.
-  // 그래서 사각형은 화면 축에 맞춰 두고 정점 셰이더에서 화면 안으로 잘라, 어떤 삼각형도 가장자리에 걸치지 않게 한다.
-  // 구름의 기울기·늘림은 사각형 대신 uv(타원 좌표) 쪽에서 표현한다.
-  private addNebula(scene: THREE.Scene, rnd: () => number, gauss: () => number, onBand: (s: number) => THREE.Vector3, onSphere: () => THREE.Vector3) {
-    const T = THREE;
-    const palette = [[0.42, 0.3, 0.95], [0.2, 0.36, 0.95], [0.75, 0.28, 0.66], [0.16, 0.62, 0.74], [0.85, 0.5, 0.3]];
-    const N = 24;
-    const center = new Float32Array(N * 4 * 3), extent = new Float32Array(N * 4 * 2), toEllipse = new Float32Array(N * 4 * 4);
-    const tint = new Float32Array(N * 4 * 4), uv = new Float32Array(N * 4 * 2);
-    const index: number[] = [];
-    for (let i = 0; i < N; i++) {
-      const banded = i < 20;
-      const c = (banded ? onBand(0.11) : onSphere()).multiplyScalar(26 + rnd() * 5);
-      const rad = banded ? 3.2 + rnd() * 2.8 : 2.4 + rnd() * 1.8;
-      // 띠를 따라 색이 천천히 바뀌도록 이웃끼리 비슷한 색을 고른다.
-      const pick = Math.floor(banded ? (i / 20) * 3 + gauss() * 0.6 + 1 : rnd() * 5);
-      const pc = palette[((pick % 5) + 5) % 5];
-      const alpha = (banded ? 0.34 : 0.15) * (0.6 + rnd() * 0.6);
-      // 타원을 회전·늘려 둥근 얼룩 대신 길쭉한 구름 결을 만든다(장축 rad·stretch, 단축 rad).
-      const ang = rnd() * Math.PI, stretch = 1 + rnd() * 0.9;
-      const ca = Math.cos(ang), sa = Math.sin(ang), a = rad * stretch;
-      // 회전한 타원을 감싸는 화면 축 정렬 사각형의 반폭·반높이
-      const ex = Math.hypot(a * ca, rad * sa), ey = Math.hypot(a * sa, rad * ca);
-      // 뷰 공간 오프셋 → 타원 좌표(단위원) 변환의 두 행
-      const inv = [ca / a, sa / a, -sa / rad, ca / rad];
-      for (let k = 0; k < 4; k++) {
-        const o = i * 4 + k;
-        c.toArray(center, o * 3);
-        extent.set([ex, ey], o * 2);
-        toEllipse.set(inv, o * 4);
-        tint.set([pc[0], pc[1], pc[2], alpha], o * 4);
-      }
-      uv.set([-1, -1, 1, -1, 1, 1, -1, 1], i * 8);
-      const b = i * 4;
-      index.push(b, b + 1, b + 2, b, b + 2, b + 3);
-    }
-    const g = new T.BufferGeometry();
-    g.setAttribute('position', new T.BufferAttribute(center, 3));
-    g.setAttribute('uv', new T.BufferAttribute(uv, 2)); // 모서리 방향(±1, ±1)
-    g.setAttribute('extent', new T.BufferAttribute(extent, 2));
-    g.setAttribute('toEllipse', new T.BufferAttribute(toEllipse, 4));
-    g.setAttribute('tint', new T.BufferAttribute(tint, 4));
-    g.setIndex(index);
-    const m = new T.ShaderMaterial({
-      uniforms: { uTime: this._time },
-      vertexShader: `
-        attribute vec2 extent; attribute vec4 toEllipse; attribute vec4 tint;
-        varying vec2 vUv; varying vec4 vTint;
-        uniform float uTime;
-        void main() {
-          vec4 c = projectionMatrix * (modelViewMatrix * vec4(position, 1.0));
-          // 카메라 뒤(또는 근평면 앞)의 구름은 넓이 0으로 접어 그리지 않는다. 네 정점이 같은 깊이라 전부 아니면 전무다.
-          if (c.w < 0.2) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vUv = vec2(1.0); vTint = vec4(0.0); return; }
-          vec2 k = vec2(projectionMatrix[0][0], projectionMatrix[1][1]);
-          // 모서리를 화면 경계(±w)로 당긴다. 네 정점의 w가 같아 잘린 사각형도 정확히 화면 안의 부분과 같다.
-          vec2 clip = clamp(c.xy + uv * extent * k, -c.ww, c.ww);
-          vec2 off = (clip - c.xy) / k;
-          vUv = vec2(dot(toEllipse.xy, off), dot(toEllipse.zw, off));
-          float breathe = 0.85 + 0.15 * sin(uTime * 0.25 + position.x * 0.3 + position.y * 0.2);
-          vTint = vec4(tint.rgb, tint.a * breathe);
-          gl_Position = vec4(clip, c.z, c.w);
-        }`,
-      fragmentShader: `
-        varying vec2 vUv; varying vec4 vTint;
-        void main() {
-          float d = min(dot(vUv, vUv), 1.0);
-          float k = 1.0 - d;
-          float a = k * k * k;
-          gl_FragColor = vec4(vTint.rgb, vTint.a * a);
-        }`,
-      transparent: true, depthWrite: false, blending: T.AdditiveBlending,
-    });
-    const mesh = new T.Mesh(g, m);
-    mesh.frustumCulled = false; mesh.renderOrder = -6;
-    scene.add(mesh);
-    this._nebula = mesh;
-  }
-
   // 확대 여부에 따라 보강 구를 켜고, 외곽선 고리를 실루엣에 맞춘다.
   // 구를 거리 d에서 보면 실루엣은 중심에서 R²/d 만큼 카메라 쪽 평면 위, 반지름 R·√(1-(R/d)²)인 원이다.
   private updateOutline() {
@@ -468,9 +315,8 @@ export class UniverseEngine {
     this._country = null;
     this._off.forEach((f) => f()); this._off = [];
     for (const { core, glow } of this.pointMaterials.values()) { core.dispose(); glow.dispose(); }
-    for (const p of this._starfield) { p.geometry.dispose(); (p.material as THREE.Material).dispose(); }
-    this._starfield = [];
-    if (this._nebula) { this._nebula.geometry.dispose(); (this._nebula.material as THREE.Material).dispose(); this._nebula = undefined; }
+    this._sky?.dispose();
+    this._sky = undefined;
     this.pointMaterials.clear();
     this._map?.tex.dispose();
     this._glowTex?.dispose();
@@ -544,44 +390,7 @@ export class UniverseEngine {
   // ── 국가 지오메트리 ────────────────────────────────
   private loadCountries() {
     try {
-      // 웹 Metro는 JSON을 { default } 로 감쌀 수 있음 — 양쪽 대응
-      const topo = ((WORLD as { default?: unknown }).default || WORLD) as { objects: { countries: unknown } };
-      const fc = topoFeature(topo as never, topo.objects.countries as never) as unknown as { features: RawFeature[] };
-      const unwrap = (ring: number[][]): Ring => {
-        const out: [number, number][] = [];
-        let shift = 0; let prev: number | null = null;
-        for (let i = 0; i < ring.length; i++) {
-          const lon = ring[i][0];
-          if (prev !== null) { const dd = lon + shift - prev; if (dd > 180) shift -= 360; else if (dd < -180) shift += 360; }
-          const L = lon + shift; out.push([L, ring[i][1]]); prev = L;
-        }
-        let mean = 0; for (let m = 0; m < out.length; m++) mean += out[m][0]; mean /= out.length || 1;
-        let k = 0; while (mean + k * 360 >= 180) k -= 1; while (mean + k * 360 < -180) k += 1;
-        if (k) for (let n = 0; n < out.length; n++) out[n][0] += k * 360;
-        return out;
-      };
-      this._features = fc.features.map((f, idx): Feature | null => {
-        const geom = f.geometry;
-        if (!geom) return null;
-        const polys: Ring[][] = (geom.type === 'Polygon' ? [geom.coordinates] : geom.coordinates).map((poly: number[][][]) => poly.map(unwrap));
-        // 최대 폴리곤(본토) 기준 중심·범위
-        let best: Ring | null = null, bestA = -1;
-        polys.forEach((rings) => {
-          const r0 = rings[0]; let a = 0;
-          for (let i = 0; i < r0.length; i++) { const p = r0[i], q = r0[(i + 1) % r0.length]; a += p[0] * q[1] - q[0] * p[1]; }
-          a = Math.abs(a);
-          if (a > bestA) { bestA = a; best = r0; }
-        });
-        let mnLo = 999, mxLo = -999, mnLa = 999, mxLa = -999;
-        (best || [[0, 0]] as Ring).forEach((p) => {
-          if (p[0] < mnLo) mnLo = p[0]; if (p[0] > mxLo) mxLo = p[0];
-          if (p[1] < mnLa) mnLa = p[1]; if (p[1] > mxLa) mxLa = p[1];
-        });
-        let cLat = (mnLa + mxLa) / 2, cLon = (mnLo + mxLo) / 2;
-        while (cLon >= 180) cLon -= 360; while (cLon < -180) cLon += 360;
-        const ext = Math.max((mxLo - mnLo) * Math.cos((cLat * Math.PI) / 180), mxLa - mnLa, 4);
-        return { i: idx, id: String(f.id), name: (f.properties && f.properties.name) || '', polys, cLat, cLon, fit: Math.min(7.2, Math.max(3.7, 2.9 + ext * 0.052)), bbox: [mnLo, mnLa, mxLo, mxLa] };
-      }).filter((x): x is Feature => !!x);
+      this._features = countryFeatures();
       this._featById = {};
       this._features.forEach((f) => { this._featById[f.id] = f; });
     } catch (e) { console.warn('[BU loadCountries failed]', e); /* 실패 시 민무늬 지구본 유지 */ }
@@ -595,20 +404,10 @@ export class UniverseEngine {
     const lon = Math.atan2(-p.z, p.x) * 180 / Math.PI;
     for (const f of this._features) {
       for (const rings of f.polys) {
-        if (this.pip(rings, lon, lat) || this.pip(rings, lon - 360, lat) || this.pip(rings, lon + 360, lat)) return f;
+        if (pointInRings(rings, lon, lat) || pointInRings(rings, lon - 360, lat) || pointInRings(rings, lon + 360, lat)) return f;
       }
     }
     return null;
-  }
-  private pip(rings: Ring[], lon: number, lat: number): boolean {
-    let inside = false;
-    for (const r of rings) {
-      for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
-        const xi = r[i][0], yi = r[i][1], xj = r[j][0], yj = r[j][1];
-        if ((yi > lat) !== (yj > lat) && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
-      }
-    }
-    return inside;
   }
 
   private emitCountry(f: Feature | null) {
@@ -704,59 +503,6 @@ export class UniverseEngine {
     return this.mode === 'space' ? b.fpos : b.pos;
   }
 
-  // 향미 좌표 — 백엔드 명시 좌표(explicit)가 있으면 그걸 쓰고, 없으면 계열 중심 + 결정적 지터 폴백.
-  private flavPos(id: string, cl: string, explicit?: number[] | null): number[] {
-    if (explicit && explicit.length === 3 && explicit.every((n) => typeof n === 'number' && isFinite(n))) {
-      return explicit.map((v) => Math.max(-4.4, Math.min(4.4, v)));
-    }
-    const c = BU.clusters[cl];
-    return [0, 1, 2].map((ax) => {
-      const v = (c ? c.c[ax] * 1.25 : 0) + BU.hash(id, 3 + ax) * 2.3 * (c ? c.s : 1);
-      return Math.max(-4.4, Math.min(4.4, v));
-    });
-  }
-  // 위경도 → 지구본 표면에 밀착된 3D 좌표. 기존 BU.ll(반경 2.27)은 globe(GR=2.2)보다 0.07 떠서
-  // 회전 시 핀이 지도에서 떨어져 보이는 시차가 생겼음 → 표면 바로 위(GR+0.015)로 스냅해 붙인다.
-  private surf(lat: number, lon: number): number[] {
-    const v = BU.ll(lat, lon);
-    const len = Math.hypot(v[0], v[1], v[2]) || 1;
-    const s = (this._GR + 0.015) / len;
-    return [v[0] * s, v[1] * s, v[2] * s];
-  }
-
-  // 지구본 좌표 — 실제 산지(원산지_지역) 좌표의 표면 위치. 지역 미상이면 국경 안 랜덤 분포로 폴백.
-  private globePos(id: string, f: Feature, rg?: string | null): number[] {
-    // 1) 지역 좌표(가제티어)가 있으면 그 산지에 배치 + 소량 결정적 지터(국경 내 검증)
-    const rl = rg ? REGIONS[f.id + '|' + rg] : undefined;
-    if (rl) {
-      for (let k = 0; k < 3; k++) {
-        const j = 0.5 * (1 - k * 0.3); // 지터 점점 축소 — 국경 밖이면 더 좁혀 재시도
-        const lat = rl[0] + BU.hash(id, k) * 2 * j;
-        const lon = rl[1] + BU.hash(id, 10 + k) * 2 * j;
-        if (this.inFeature(f, lon, lat)) return this.surf(lat, lon);
-      }
-      return this.surf(rl[0], rl[1]); // 지터가 다 국경 밖이면 산지 중심
-    }
-    // 2) 지역 미상 → 국경 안 랜덤 분포(bbox 후보를 point-in-polygon으로 채택, 내륙국 구멍 배제)
-    const [mnLo, mnLa, mxLo, mxLa] = f.bbox;
-    const wLo = mxLo - mnLo, wLa = mxLa - mnLa;
-    if (wLo > 0 && wLa > 0) {
-      for (let k = 0; k < 12; k++) {
-        const lon = mnLo + (BU.hash(id, k * 2) + 0.5) * wLo;
-        const lat = mnLa + (BU.hash(id, k * 2 + 1) + 0.5) * wLa;
-        if (this.inFeature(f, lon, lat)) return this.surf(lat, lon);
-      }
-    }
-    // 폴백(폴리곤이 매우 얇아 12회 모두 놓친 경우): 중심 + 소량 지터
-    return this.surf(f.cLat + BU.hash(id, 30) * 1.2, f.cLon + BU.hash(id, 31) * 1.2);
-  }
-
-  // 점이 국가(어느 폴리곤이든) 내부인지 — 구멍(내륙국) 은 even-odd로 자동 배제
-  private inFeature(f: Feature, lon: number, lat: number): boolean {
-    for (const rings of f.polys) if (this.pip(rings, lon, lat)) return true;
-    return false;
-  }
-
   // _byId = 시드(BU.list) + 시음한 데이터셋 바틀. 데이터셋 바틀도 별자리에서 클릭·마커·포커스가 되도록
   // 좌표를 계산해 넣는다(seed에 없는 id라 이게 없으면 클릭해도 마커/상세가 안 뜸 — 버그 수정).
   private syncById() {
@@ -764,9 +510,9 @@ export class UniverseEngine {
     BU.list.forEach((b) => { this._byId[b.id] = b; });
     BU.tastedList().forEach((r) => {
       if (this._byId[r.id]) return;
-      const fpos = this.flavPos(r.id, r.cl, r.fpos);
+      const fpos = flavorPos(r.id, r.cl, r.fpos);
       const feat = r.iso ? this._featById[r.iso] : null;
-      const pos = feat ? this.globePos(r.id, feat, r.rg) : fpos;
+      const pos = feat ? globePos(r.id, feat, r.rg) : fpos;
       this._byId[r.id] = {
         id: r.id, names: r, get ko() { return displayName(r); }, en: '', cat: r.cat, cl: r.cl, abv: r.abv ?? 0,
         price: 0, notes: [], lbl: true, pos, fpos, country: r.iso,
@@ -782,7 +528,7 @@ export class UniverseEngine {
       if (!f) return [];
       const pins: PointB[] = this._countryBottles.map((d) => ({
         id: d.id, cat: d.cat, cl: d.cl, ko: d.n, lbl: false,
-        pos: this.globePos(d.id, f, d.rg),
+        pos: globePos(d.id, f, d.rg),
       }));
       // 내 시음 바틀이 데이터셋 슬라이스(PIN_CAP=600) 밖이거나 데이터셋에 아예 없어도(웹검색·직접등록 user:*)
       // 그 나라를 열면 핀으로 보이도록 병합한다. 슬라이스에 이미 있으면 중복 제외, 내 바틀은 라벨 표시로 구분.
@@ -791,14 +537,14 @@ export class UniverseEngine {
         if (r.iso !== f.id || have.has(r.id)) return;
         pins.push({
           id: r.id, cat: r.cat, cl: r.cl, ko: r.n, lbl: true,
-          pos: this.globePos(r.id, f, r.rg),
+          pos: globePos(r.id, f, r.rg),
         });
       });
       return pins;
     }
     // 별자리 — 시음한 바틀(시드+데이터셋)만 별로
     return BU.tastedList().map((r) => {
-      const pos = this._byId[r.id]?.fpos ?? this.flavPos(r.id, r.cl, r.fpos);
+      const pos = this._byId[r.id]?.fpos ?? flavorPos(r.id, r.cl, r.fpos);
       return { id: r.id, cat: r.cat, cl: r.cl, ko: r.n, lbl: true, pos };
     });
   }
@@ -1246,7 +992,7 @@ export class UniverseEngine {
     Object.assign(this._fog, fogRange(this.mode, s.r));
     // 배경은 바라보는 중심을 따라가 별자리를 옮겨도 카메라가 별·성운 사이로 들어가지 않는다
     const sky = backdropScale(s.r);
-    for (const o of this._nebula ? [...this._starfield, this._nebula] : this._starfield) {
+    for (const o of this._sky?.objects ?? []) {
       o.position.set(this._tgt[0], this._tgt[1], this._tgt[2]);
       o.scale.setScalar(sky);
     }
@@ -1336,11 +1082,4 @@ export class UniverseEngine {
       this.cb.onLabels(out, spaceNow);
     }
   }
-}
-
-// topojson raw feature 형태
-interface RawFeature {
-  id: string | number;
-  properties?: { name?: string };
-  geometry: { type: 'Polygon'; coordinates: number[][][] } | { type: 'MultiPolygon'; coordinates: number[][][][] } | null;
 }

@@ -5,6 +5,15 @@ export const Platform = { OS: 'android' };
 export const Alert = { alert() {} };
 export const BackHandler = { addEventListener: () => ({ remove() {} }) };
 export const ToastAndroid = { SHORT: 0, show() {} };
+// 앱이 앞에 있는지(active) 배경에 있는지. __set 으로 바꾸면 듣는 쪽에 알린다
+const appListeners = new Set();
+export const AppState = {
+  currentState: 'active',
+  addEventListener: (_type, fn) => { appListeners.add(fn); return { remove: () => { appListeners.delete(fn); } }; },
+  __set: (state) => { AppState.currentState = state; [...appListeners].forEach((fn) => fn(state)); },
+};
+export const shared = []; // Share.share 로 내보낸 것
+export const Share = { share: async (content) => { shared.push(content); return { action: 'sharedAction' }; } };
 export const openedLinkingUrls = [];
 export const Linking = {
   openURL: async (url) => { openedLinkingUrls.push(url); },
@@ -32,6 +41,7 @@ export const ScrollView = React.forwardRef(function ScrollViewStub({ children },
   return React.createElement('div', null, children);
 });
 export const Text = host('span');
+export const Switch = () => null;
 export const TextInput = React.forwardRef(function TextInputStub({ value }, ref) {
   return React.createElement('input', { ref, defaultValue: value ?? '' });
 });
