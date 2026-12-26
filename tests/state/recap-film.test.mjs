@@ -52,7 +52,7 @@ function boxOf(x) {
 const title = (f) => f.texts.filter((x) => [...x.text].length === 1 && x.y === 324).sort((a, b) => a.x - b.x).map((x) => x.text).join('');
 
 const LONG = '보틀유니버스를사랑하는사람들모임'; // 앱이 받는 가장 긴 닉네임쯤
-for (const [n, o] of [[1], [2], [3], [6], [8], [42], [300], [1, { lang: 'en' }], [3, { lang: 'en', nickname: 'Mingyu' }], [42, { lang: 'en' }], [42, { names: false }], [3, { names: false }], [42, { nickname: LONG }], [42, { lang: 'en', nickname: 'Christopher Longname' }]].map(([k, v = {}]) => [k, { lang: 'ko', ...v }])) {
+for (const [n, o] of [[1], [2], [3], [6], [8], [42], [300], [1, { lang: 'en' }], [3, { lang: 'en', nickname: 'Nova' }], [42, { lang: 'en' }], [42, { names: false }], [3, { names: false }], [42, { nickname: LONG }], [42, { lang: 'en', nickname: 'Christopher Longname' }]].map(([k, v = {}]) => [k, { lang: 'ko', ...v }])) {
   test(`글자가 서로 겹치거나 화면 끝에 붙지 않는다 — 기록 ${n}개, ${JSON.stringify(o)}`, async () => {
     setLang(o.lang);
     for (const { t, texts, pics } of frames(await setup(sample(n), o))) {
@@ -69,7 +69,7 @@ for (const [n, o] of [[1], [2], [3], [6], [8], [42], [300], [1, { lang: 'en' }],
 }
 
 test('제목에는 닉네임을 쓰고, 없으면 나의 우주다', async () => {
-  for (const [lang, nickname, want] of [['ko', '민규', '민규의우주'], ['ko', null, '나의우주'], ['en', 'Mingyu', "Mingyu'sUniverse"], ['en', null, 'MyUniverse']]) {
+  for (const [lang, nickname, want] of [['ko', '별이', '별이의우주'], ['ko', null, '나의우주'], ['en', 'Nova', "Nova'sUniverse"], ['en', null, 'MyUniverse']]) {
     setLang(lang);
     const s = await setup(sample(8), { nickname });
     for (const t of [s.time.grown, s.time.outro - 1]) assert.equal(title(s.overlay(t)), want); // 처음과 마지막에 같은 제목이 뜬다

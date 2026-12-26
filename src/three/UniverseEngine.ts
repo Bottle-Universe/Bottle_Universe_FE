@@ -1083,5 +1083,3 @@ export class UniverseEngine {
     }
   }
 }
-
-// topojson raw feature 형태
