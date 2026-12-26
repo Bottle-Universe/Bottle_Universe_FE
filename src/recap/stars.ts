@@ -4,7 +4,7 @@ import type { Cat, TastedRecord } from '../data/bottles';
 import { displayName } from '../data/names';
 import { radarOf } from '../analytics/taste';
 import { countryFeatures, flavorPos, globePos, GLOBE_R } from '../three/places';
-import { short } from './names';
+import { short, shortAll } from './names';
 import { FEW, FOCUS, POLE, VIEW } from './timeline';
 import type { Plan } from './timeline';
 import { routeOf } from './tour';
@@ -20,12 +20,13 @@ export interface Star {
 
 export function toStars(records: TastedRecord[]): Star[] {
   const land = new Map(countryFeatures().map((f) => [f.id, f]));
-  return records.slice().sort((a, b) => (a.at ?? 0) - (b.at ?? 0)).map((r) => {
+  const list = records.slice().sort((a, b) => (a.at ?? 0) - (b.at ?? 0)), names = shortAll(list.map((r) => ({ name: displayName(r), cat: r.cat })));
+  return list.map((r, i) => {
     const seed = BU.get(r.id), f = r.iso ? land.get(r.iso) : undefined;
     const p = seed?.country ? seed.pos : f ? globePos(r.id, f, r.rg) : null;
     const lift = p ? (GLOBE_R + 0.025) / Math.hypot(p[0], p[1], p[2]) : 1; // 지도에 파묻히지 않게 살짝 띄운다
     return {
-      id: r.id, cat: r.cat, cl: r.cl, iso: p ? seed?.country ?? r.iso : null, name: short(displayName(r), r.cat), label: short(r.n, r.cat), at: r.at ?? 0,
+      id: r.id, cat: r.cat, cl: r.cl, iso: p ? seed?.country ?? r.iso : null, name: names[i], label: short(r.n, r.cat), at: r.at ?? 0,
       sky: seed ? seed.fpos : flavorPos(r.id, r.cl, r.fpos), globe: p && p.map((v) => v * lift), taste: radarOf(r),
     };
   });

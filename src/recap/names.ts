@@ -15,6 +15,19 @@ export function short(name: string, cat?: Cat): string {
   return s || name;
 }
 
+// 여러 술의 이름을 함께 줄인다. 줄이고 나면 같아지는 이름(빈티지만 다른 와인 등)은 구별될 만큼만 덜 줄인다
+export function shortAll(list: { name: string; cat: Cat }[]): string[] {
+  const all = [...new Map(list.map((r) => [r.name, r])).values()]; // 이름이 아예 같은 술은 덜 줄여도 구별되지 않으니 하나로 본다
+  let out = all.map((r) => short(r.name, r.cat));
+  for (const longer of [short, (name: string) => name]) {
+    const count = new Map<string, number>();
+    out.forEach((s) => count.set(s, (count.get(s) ?? 0) + 1));
+    out = out.map((s, i) => (count.get(s)! > 1 ? longer(all[i].name) : s));
+  }
+  const by = new Map(all.map((r, i) => [r.name, out[i]]));
+  return list.map((r) => by.get(r.name)!);
+}
+
 // 이름 옆 설명 — "영국 위스키"
 export function kind({ cat, iso }: { cat: Cat; iso: string | null }): string {
   const c = BU.cats[cat].ko;

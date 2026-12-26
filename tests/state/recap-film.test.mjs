@@ -3,6 +3,7 @@ import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import * as THREE from 'three';
+import { fakeGL } from '../auth/stubs/expo-gl.mjs';
 globalThis.require = createRequire(new URL('../../src/three/places.ts', import.meta.url)); // 앱에서는 Metro 가 읽어 주는 지도 JSON
 const { RecapScene } = await import('../../src/recap/scene.ts');
 const { makeOverlay, makePosters, PAGE, pages } = await import('../../src/recap/overlay.ts');
@@ -16,11 +17,7 @@ const { setLang } = await import('../../src/i18n/index.ts');
 
 afterEach(() => { setLang('en'); clearFavorites(); });
 
-// 상수는 이름을, 함수는 빈 객체를 돌려주는 가짜 GL
-const say = { VERSION: 'WebGL 2.0', SCISSOR_BOX: [0, 0, 1, 1], VIEWPORT: [0, 0, 1, 1] };
-const gl = new Proxy({
-  drawingBufferWidth: 1, drawingBufferHeight: 1, getParameter: (p) => say[p] ?? 16, getExtension: () => null, getShaderPrecisionFormat: () => ({ precision: 23 }),
-}, { get: (o, k) => (k in o ? o[k] : /^[A-Z][A-Z0-9_]*$/.test(k) ? k : () => ({})) });
+const gl = fakeGL();
 
 // 글자마다 폭이 같은 가짜 자 — 크기 100 일 때 라틴 55, 한글·한자 88
 const measure = (texts) => texts.map((t) => [...t].reduce((w, c) => w + (/[\u3040-\u9fff가-힣]/.test(c) ? 88 : 55), 0));
@@ -82,6 +79,13 @@ test('이름은 앱 언어로 보여 주고, 번역이 없으면 라벨의 이�
     const all = spoken(await setup(sample(4)));
     want.forEach((x) => assert.ok(all.includes(x), `${lang} ${x}`));
   }
+});
+
+test('빈티지만 다른 와인은 영상과 별 지도에서 구별된다', async () => {
+  const names = ['Barton 2006 Réserve (Margaux)', 'Barton 2007 Réserve (Margaux)', 'Barton 2010 Réserve (Margaux)'];
+  const s = await setup(names.map((n, i) => ({ id: `w${i}`, n, nk: null, ne: null, cat: 'wine', cl: 'red', iso: '250', abv: null, at: new Date(2026, i, 1).getTime() })));
+  const film = spoken(s), map = makePosters(s.stage, s.options)[0].texts.flatMap((x) => x.text.split('  ·  '));
+  for (const name of ['Barton 2006 Réserve', 'Barton 2007 Réserve', 'Barton 2010 Réserve']) assert.ok(film.includes(name) && map.includes(name), name);
 });
 
 // ── 별자리와 지구 ── 별의 자리는 id 마다 다르므로 id 를 바꿔 가며 여러 모양의 별자리를 만든다

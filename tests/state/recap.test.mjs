@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { artOf, CARD, CROWD, dress, frame, label, MOST, seats } from '../../src/recap/cast.ts';
-import { short } from '../../src/recap/names.ts';
+import { short, shortAll } from '../../src/recap/names.ts';
 import { fitLines, flow, inside } from '../../src/recap/overlay.ts';
 import { CENTER, orbsOf, shares } from '../../src/recap/palate.ts';
 import { crests, LABEL, logoAt, lookAt, pairs } from '../../src/recap/shapes.ts';
@@ -24,6 +24,14 @@ test('이름에서 산지·도수 괄호, 숙성 연수 표기, 와인 빈티지
   assert.equal(short('야마자키 버번 배럴 2013 (48%)', 'whisky'), '야마자키 버번 배럴 2013');
   assert.equal(short('맥캘란 12년 셰리 오크', 'whisky'), '맥캘란 12년 셰리 오크');
   assert.equal(short('(Islay)', 'whisky'), '(Islay)');
+});
+
+test('줄이면 서로 같아지는 이름은 구별될 만큼만 덜 줄인다', () => {
+  for (const [names, want] of [
+    [['Agostino Bosco 2007 Neirane (Barolo)', 'Agostino Bosco 2008 Neirane (Barolo)', 'Opus One 2006 Red (Napa Valley)'], ['Agostino Bosco 2007 Neirane', 'Agostino Bosco 2008 Neirane', 'Opus One Red']], // 빈티지
+    [['Margaux 2010 (Magnum)', 'Margaux 2010 (Half)', 'Margaux 2012 (Half)'], ['Margaux 2010 (Magnum)', 'Margaux 2010 (Half)', 'Margaux 2012']], // 괄호 안만 다르면 괄호까지
+    [['Chablis 2019 (Burgundy)', 'Chablis 2019 (Burgundy)'], ['Chablis', 'Chablis']], // 아예 같으면 늘려도 소용없다
+  ]) assert.deepEqual(shortAll(names.map((name) => ({ name, cat: 'wine' }))), want);
 });
 
 // ── 시간표 ──
