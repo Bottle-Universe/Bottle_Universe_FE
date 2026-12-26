@@ -191,7 +191,7 @@ export default function AtlasScreen() {
         <Animated.View style={layer('reco')}>
           <RecoView paddingTop={padTop} paddingBottom={padBottom}
             header={<Header title={tr('For you', '추천')}
-              sub={tasted ? tr('Picked from the flavors you’ve tasted', '내가 시음한 바틀의 향미 취향으로 골랐어요') : tr('No tastings yet — start with popular picks', '아직 시음 기록이 없어요 — 인기 입문 바틀부터 시작해 보세요')} />} />
+              sub={tasted ? tr('Picked from the flavors you’ve tasted', '내가 시음한 바틀의 향미 취향으로 골랐어요') : tr('No tastings yet — start with an aroma you like', '아직 시음 기록이 없어요 — 끌리는 향부터 골라 보세요')} />} />
         </Animated.View>
       )}
       {showMine && (
