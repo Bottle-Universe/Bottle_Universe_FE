@@ -1,7 +1,8 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Image, LayoutAnimation, Platform, View } from 'react-native';
 import Svg, { Circle, Defs, Ellipse, G, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
-import { BU, type Bottle } from '../data/bottles';
+import { BU, subtitleOf, type Bottle } from '../data/bottles';
+import { originalName } from '../data/names';
 import { countryName } from '../data/dogam';
 import { C, CAT_INK, paper, type as typography } from '../theme/tokens';
 import { T } from './ui';
@@ -117,7 +118,7 @@ export default function BottleDisplay({ bottle: b, uri, masked, pending = false,
   // 부제 — 주종은 윗줄에 있으니 빼고 스타일만. 서버 주종 원문(en 자리에 들어옴, 예: "사케")이 주종과 같으면 겹치므로 뺀다.
   // "잉글리시 스타우트 · 스타우트"처럼 다른 칸에 들어 있는 말도 뺀다. 시음 표시는 note 가 맡는다.
   // 서버 부제 원문(en 자리)은 "잉글리시 스타우트 · 스타우트 · 배럴 숙성"처럼 여러 칸이 이어져 오므로 칸으로 나눠 정리한다.
-  const sub = dedupeParts([...(b.en !== b.ko ? b.en.split(' · ') : []), ...b.subKo.split(' · ')]).filter((v) => v !== catName);
+  const sub = dedupeParts([...subtitleOf(b).split(' · '), ...b.subKo.split(' · ')]).filter((v) => v !== catName);
   const country = b.country ? countryName(b.country) : '';
   const align = big ? 'center' : 'left';
   const meta = (
@@ -136,6 +137,9 @@ export default function BottleDisplay({ bottle: b, uri, masked, pending = false,
       {masked ? '???' : b.ko}
     </T>
   );
+  // 라벨의 원래 이름 — 큰 이름과 다를 때만("닷사이" 아래 "獺祭")
+  const orig = masked ? '' : originalName(b.names);
+  const origLine = orig ? <T style={{ ...typography.body, color: C.muted, textAlign: align }}>{orig}</T> : null;
   const subLine = !masked && sub.length > 0
     ? <T style={{ ...typography.sub, color: C.muted, textAlign: align }}>{sub.join(' · ')}</T>
     : null;
@@ -147,6 +151,7 @@ export default function BottleDisplay({ bottle: b, uri, masked, pending = false,
         <Exhibit key={photo || b.id} bottle={b} uri={photo} tint={tint} onFail={() => setFailed(true)} />
         <View style={{ marginTop: 10 }}>{meta}</View>
         {name}
+        {origLine && <View style={{ marginTop: -4 }}>{origLine}</View>}
         {subLine}
         {noteLine && <View style={{ marginTop: -2 }}>{noteLine}</View>}
       </View>
@@ -158,6 +163,7 @@ export default function BottleDisplay({ bottle: b, uri, masked, pending = false,
       <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
         {meta}
         {name}
+        {origLine}
         {subLine}
         {noteLine}
       </View>

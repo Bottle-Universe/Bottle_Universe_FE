@@ -19,7 +19,8 @@ import Slider from '@react-native-community/slider';
 import { birthDuration } from '../three/starBirth';
 import { skyFilters } from '../three/skyFilters';
 import UniverseView from '../three/UniverseView';
-import { BU, Bottle, Cat } from '../data/bottles';
+import { BU, Bottle, Cat, subtitleOf } from '../data/bottles';
+import { originalName } from '../data/names';
 import { atlasIndex } from '../data/atlas';
 import { isFavorite } from '../collection/favorites';
 import { isSyncableId } from '../collection/api';
@@ -27,6 +28,7 @@ import { bus } from '../lib/events';
 import { isDrunk, useBU } from '../state/store';
 import { openAuthPatch } from '../state/authNav';
 import { C, GINK, NEON, font, ink, paper, shadow } from '../theme/tokens';
+import { BottleName } from '../components/BottleName';
 import { Btn, Overline, T } from '../components/ui';
 import { FilterIcon, GlobeFabIcon, PlayIcon, SearchIcon, StarFabIcon } from '../components/Icons';
 import DogamSheet from './DogamSheet';
@@ -217,6 +219,7 @@ function SelReviewStatus({ review }: { review: MyReviewState }) {
 function SearchPanel({ top, dark, pinSw, onClose, onPick }: {
   top: number; dark: boolean; pinSw: (b: Bottle) => string; onClose: () => void; onPick: (b: Bottle) => void;
 }) {
+  const { st } = useBU();
   const [q, setQ] = useState('');
   const input = useRef<React.ComponentRef<typeof TextInput>>(null);
   const v = useRef(new Animated.Value(0)).current;
@@ -225,10 +228,10 @@ function SearchPanel({ top, dark, pinSw, onClose, onPick }: {
       .start(() => input.current?.focus());
   }, [v]);
   const qt = q.trim().toLowerCase();
-  const results = useMemo(() => (qt ? BU.search(qt, 8) : []), [qt]);
+  const results = useMemo(() => (qt ? BU.search(qt, 8) : []), [qt, st.dataVersion, getLang()]);
   // 빈 검색창에는 최근 시음한 바틀을 바로 고를 수 있게 보여 준다.
   const recent = useMemo(() => BU.tastedList().slice().sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 5)
-    .map((r) => BU.resolve(r.id)).filter((b): b is Bottle => !!b), []);
+    .map((r) => BU.resolve(r.id)).filter((b): b is Bottle => !!b), [st.dataVersion]);
   const rows = qt ? results : recent;
   return (
     <View style={[StyleSheet.absoluteFill, { zIndex: 4 }]}>
@@ -272,7 +275,7 @@ function SearchPanel({ top, dark, pinSw, onClose, onPick }: {
                 >
                   <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: pinSw(b), shadowColor: pinSw(b), shadowOpacity: 0.9, shadowRadius: 5, shadowOffset: { width: 0, height: 0 } }} />
                   <View style={{ flex: 1, minWidth: 0 }}>
-                    <T sb numberOfLines={1} style={{ fontSize: 15 }}>{!dark && !isDrunk(b.id) ? tr('??? — untasted', '??? — 미시음') : b.ko}</T>
+                    <BottleName of={!dark && !isDrunk(b.id) ? { n: tr('??? — untasted', '??? — 미시음') } : b.names} numberOfLines={1} style={{ fontSize: 15 }} />
                     {!!b.subKo && <T numberOfLines={1} style={{ fontSize: 12.5, color: C.muted, marginTop: 2 }}>{b.subKo}</T>}
                   </View>
                   <T style={{ fontSize: 18, color: ink(35) }}>›</T>
@@ -386,7 +389,7 @@ export default function UniverseScreen() {
       // 가격/시세 표시 안 함(실제 데이터 아님) — 데이터셋 설명 스니펫은 PRODUCT_DESCRIPTION_ENABLED 일 때만 표시.
       : {
           ko: sb.ko,
-          en: sb.en,
+          en: [originalName(sb.names), subtitleOf(sb)].filter(Boolean).join(' · '), // 라벨의 원래 이름 · 세부 종류
           sub: sb.subKo,
           notes: isData
             ? (PRODUCT_DESCRIPTION_ENABLED ? snippet(sb.desc && (getLang() === 'ko' || !/[가-힣]/.test(sb.desc)) ? sb.desc : '') : '')
@@ -693,7 +696,7 @@ export default function UniverseScreen() {
             <XBtn size={15} onPress={() => set({ sel: null, focus: null, hintOn: false })} />
           </View>
           <T sb style={{ fontSize: 21, marginTop: 6 }}>{!!sb && isFavorite(sb.id) && <T style={{ color: C.accent700 }}>★ </T>}{selCard.ko}</T>
-          {!!selCard.en && selCard.en !== selCard.ko && <T style={{ fontSize: 11, color: ink(55) }}>{selCard.en}</T>}
+          {!!selCard.en && <T style={{ fontSize: 11, color: ink(55) }}>{selCard.en}</T>}
           {!!selCard.notes && <T style={{ fontSize: 14, marginTop: 7, color: ink(75) }}>{selCard.notes}</T>}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12 }}>
             {selMasked ? (
@@ -715,7 +718,7 @@ export default function UniverseScreen() {
                 />
                 {!isDrunk(sb.id) ? (
                   <Btn label={tr('Log tasting', '시음 기록하기')} onPress={() => {
-                    registerTasting({ id: sb.id, n: sb.ko, iso: sb.country, cl: sb.cl, cat: sb.cat, abv: sb.abv, fpos: sb.fpos });
+                    registerTasting({ id: sb.id, ...sb.names, iso: sb.country, cl: sb.cl, cat: sb.cat, abv: sb.abv, fpos: sb.fpos });
                   }} />
                 ) : selSyncable ? (
                   <SelReviewButton review={selReview} onIntent={(intent) => set({ detailId: sb.id, page: 'detail', backTo: null, reviewIntent: intent })} onSignIn={() => set(openAuthPatch)} />

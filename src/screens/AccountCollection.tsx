@@ -5,6 +5,7 @@ import { Pressable, View } from 'react-native';
 import { BU } from '../data/bottles';
 import { useBU } from '../state/store';
 import { C, ink } from '../theme/tokens';
+import { BottleName } from '../components/BottleName';
 import { Btn, Card, Divider, FormNotice, SectionHeader, T } from '../components/ui';
 import { ChevronIcon } from '../components/Icons';
 import { CollectionItem, CollectionSummary, canSync, collectionErrorMessage, getSummary, listProducts } from '../collection/api';
@@ -57,7 +58,7 @@ function SavedRow({ it, onPress }: { it: CollectionItem; onPress: () => void }) 
             <T style={{ fontSize: 13, color: C.accent700 }}>★</T>
           </View>
           <View style={{ flex: 1, minWidth: 0 }}>
-            <T sb style={{ fontSize: 15 }} numberOfLines={1}>{local?.ko || it.product.name}</T>
+            <BottleName of={local?.names ?? it.product.names} style={{ fontSize: 15 }} numberOfLines={1} />
             <T style={{ fontSize: 12, color: C.muted, marginTop: 2 }} numberOfLines={1}>{meta}</T>
           </View>
           <ChevronIcon size={13} color={ink(45)} />

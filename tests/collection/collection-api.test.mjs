@@ -158,7 +158,7 @@ test('syncTasted: 비로그인이면 아무 요청도 보내지 않는다', asyn
   await S.clearSession();
   const calls = mockFetch(async () => reply(200, {}));
   const out = await C.syncTasted([rec('a')], new Set(), async () => null);
-  assert.deepEqual(out, { pulled: [], pushed: 0, unavailable: [], removed: [], failed: 0 });
+  assert.deepEqual(out, { pulled: [], renamed: [], pushed: 0, unavailable: [], removed: [], failed: 0 });
   assert.equal(calls.length, 0);
 });
 

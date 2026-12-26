@@ -438,14 +438,14 @@ test('[설정 SettingsScreen] 언어 설정 안내 문구가 PUBLIC_REVIEWS_ENAB
   }
 
   const cases = [
-    [SettingsScreenAllOff, 'ko', '서버에서 받은 상품명은 원문 그대로 보여요.', ['설명·리뷰', '상품명·설명', '상품명·리뷰']],
-    [SettingsScreenAllOff, 'en', 'Product names from the server stay as they are.', ['descriptions', 'reviews from the server']],
-    [SettingsScreenDescOn, 'ko', '서버에서 받은 상품명·설명은 원문 그대로 보여요.', ['설명·리뷰']],
-    [SettingsScreenDescOn, 'en', 'Product names and descriptions from the server stay as they are.', ['reviews from the server']],
-    [SettingsScreenPubOn, 'ko', '서버에서 받은 상품명·리뷰는 원문 그대로 보여요.', ['상품명·설명']],
-    [SettingsScreenPubOn, 'en', 'Product names and reviews from the server stay as they are.', ['descriptions']],
-    [SettingsScreenAllOn, 'ko', '서버에서 받은 상품명·설명·리뷰는 원문 그대로 보여요.', []],
-    [SettingsScreenAllOn, 'en', 'Product names, descriptions and reviews from the server stay as they are.', []],
+    [SettingsScreenAllOff, 'ko', '바틀 이름은 한국어 이름이 있으면 한국어로, 없으면 원래 이름으로 보여요.', ['원문 그대로']],
+    [SettingsScreenAllOff, 'en', 'Bottle names appear in English when available; otherwise you see the original name.', ['stay as they are']],
+    [SettingsScreenDescOn, 'ko', '바틀 이름은 한국어 이름이 있으면 한국어로, 없으면 원래 이름으로 보여요. 설명은 원문 그대로 보여요.', ['설명·리뷰']],
+    [SettingsScreenDescOn, 'en', 'Bottle names appear in English when available; otherwise you see the original name. Descriptions stay as they are.', ['reviews stay']],
+    [SettingsScreenPubOn, 'ko', '바틀 이름은 한국어 이름이 있으면 한국어로, 없으면 원래 이름으로 보여요. 리뷰는 원문 그대로 보여요.', ['설명·리뷰']],
+    [SettingsScreenPubOn, 'en', 'Bottle names appear in English when available; otherwise you see the original name. Reviews stay as they are.', ['Descriptions']],
+    [SettingsScreenAllOn, 'ko', '바틀 이름은 한국어 이름이 있으면 한국어로, 없으면 원래 이름으로 보여요. 설명·리뷰는 원문 그대로 보여요.', []],
+    [SettingsScreenAllOn, 'en', 'Bottle names appear in English when available; otherwise you see the original name. Descriptions and reviews stay as they are.', []],
   ];
 
   for (const [Comp, lang, expected, forbidden] of cases) {

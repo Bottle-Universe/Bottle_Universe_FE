@@ -12,7 +12,7 @@ import { track } from '../analytics/events';
 import * as auth from '../auth';
 import { EMAIL_AUTH_ENABLED } from '../auth/features';
 import * as collection from '../collection/api';
-import { serverToDogam, serverToRecord } from '../collection/records';
+import { bundledNames, serverToDogam, serverToRecord } from '../collection/records';
 import { clearAtlasListCache, refreshAtlas } from '../data/atlas';
 import { clearFavorites, loadFavorites } from '../collection/favorites';
 import { setAiConsentScope } from '../legal/aiConsent';
@@ -348,21 +348,32 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       refresh();
       // 로그인 계정이면 서버 보관함과 합친다 — 서버에만 있는 기록은 받고, 로컬에만 있는 기록은 올린다.
       // 실패해도 로컬 기록·화면은 그대로(다음 로그인·계정 로드 때 다시 시도).
-      if (!syncsFor(acct)) return;
-      try {
-        const [localOnly, removed] = await Promise.all([db.getLocalOnly(acct), db.getRemoved(acct)]);
-        if (!isCurrent()) return;
-        const out = await trackWrite(collection.syncTasted(BU.tastedList(), localOnly, serverToRecord, removed));
-        if (!isCurrent()) return;
-        await db.addLocalOnly(acct, out.unavailable);
-        await db.dropRemoved(acct, out.removed);
-        if (!isCurrent()) return;
-        if (out.pulled.length) {
+      if (syncsFor(acct)) {
+        try {
+          const [localOnly, removed] = await Promise.all([db.getLocalOnly(acct), db.getRemoved(acct)]);
+          if (!isCurrent()) return;
+          const out = await trackWrite(collection.syncTasted(BU.tastedList(), localOnly, serverToRecord, removed));
+          if (!isCurrent()) return;
+          await db.addLocalOnly(acct, out.unavailable);
+          await db.dropRemoved(acct, out.removed);
+          if (!isCurrent()) return;
+          const renamed = BU.renameTasted(out.renamed);
           out.pulled.forEach((r) => { if (!BU.drunk.has(r.id)) BU.addTastedRec(r); });
+          if (out.pulled.length || renamed) refresh();
+          await db.setTasted(acct, BU.tastedList()); // 옛 id 이전분·받은 기록까지 로컬에 저장
+        } catch { /* 서버 목록 조회 실패 — 로컬만 사용 */ }
+      }
+      // 이름 칸이 생기기 전에 저장했고 서버에서도 이름을 받지 못한 기록(게스트·오프라인)은 앱에 든 이름으로 채운다.
+      // 기록을 먼저 보여 준 뒤에 한다 — 처음 한 번은 나라별 파일을 읽느라 오래 걸릴 수 있다.
+      try {
+        if (!isCurrent()) return;
+        const names = await bundledNames(BU.tastedList());
+        if (!isCurrent()) return;
+        if (BU.renameTasted(names.filter((x) => BU.getTasted(x.id)?.nk === undefined))) {
           refresh();
+          await db.setTasted(acct, BU.tastedList());
         }
-        await db.setTasted(acct, BU.tastedList()); // 옛 id 이전분·받은 기록까지 로컬에 저장
-      } catch { /* 서버 목록 조회 실패 — 로컬만 사용 */ }
+      } catch { /* 앱 데이터를 못 읽음 — 원래 이름으로 보이고, 다음에 앱을 켤 때 다시 찾는다 */ }
     })();
     return () => { alive = false; };
   }, [acct, resetScanInFlight, set, trackWrite]);
@@ -510,7 +521,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   const pickCandidate = useCallback((c: Candidate) => {
     // CSV 실데이터(주종_원문·지역·설명·출처)를 레코드에 저장 → 상세를 샤드 재로드 없이 바로 표시
     registerTasting({
-      id: c.id, iso: c.iso, cat: c.cat, cl: c.cl, abv: c.abv, n: c.n, at: Date.now(),
+      id: c.id, iso: c.iso, cat: c.cat, cl: c.cl, abv: c.abv, n: c.n, nk: c.nk, ne: c.ne, at: Date.now(),
       sub: c.sub, rg: c.rg, desc: c.desc, src: c.src, fpos: c.fpos, radar: c.radar,
     });
     set({ hasScan: true });

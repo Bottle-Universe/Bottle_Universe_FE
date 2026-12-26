@@ -7,6 +7,7 @@ import { BUState, useBU, isDrunk } from '../state/store';
 import { canAutoRecognize, Candidate, categoryLabel } from '../scan/recognizer';
 import { countryName, regionName } from '../data/dogam';
 import { C, font, ink, shadow } from '../theme/tokens';
+import { BottleName } from '../components/BottleName';
 import { Btn, T, Tag } from '../components/ui';
 import { FLAVOR_AXES } from '../reviews/axes';
 import { getLang, tr } from '../i18n';
@@ -98,7 +99,7 @@ function CandRow({ c, onPick }: { c: Candidate; onPick: () => void }) {
       >
         <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: BU.cats[c.cat].color }} />
         <View style={{ flex: 1, minWidth: 0 }}>
-          <T sb style={{ fontSize: 16 }} numberOfLines={1}>{c.n}</T>
+          <BottleName of={c} style={{ fontSize: 16 }} numberOfLines={1} />
           <T style={{ fontSize: 12, color: C.muted }} numberOfLines={1}>{clKo + ' · ' + meta}</T>
         </View>
         {tasted
@@ -201,7 +202,7 @@ export default function ScanResult() {
           {single ? (
             <View style={{ marginTop: 18, gap: 10 }}>
               <T style={{ fontSize: 14, color: C.accent700 }}>{tr('Is this your bottle?', '이 바틀이 맞나요?')}</T>
-              <T sb style={{ fontSize: 23, lineHeight: 30 }}>{single.n}</T>
+              <BottleName of={single} style={{ fontSize: 23, lineHeight: 30 }} />
               <T style={{ fontSize: 14, color: C.muted }}>
                 {[BU.cats[single.cat].ko, single.iso && countryName(single.iso), single.abv != null && single.abv + '%'].filter(Boolean).join(' · ')}
               </T>
@@ -227,7 +228,7 @@ export default function ScanResult() {
             <TextInput
               value={q}
               onChangeText={setQ}
-              placeholder={tr('Enter product name (e.g. Macallan 12)', '제품명을 입력하세요 (예: Macallan 12)')}
+              placeholder={tr('Enter product name (e.g. Macallan 12)', '제품명을 입력하세요 (예: 맥캘란 12)')}
               placeholderTextColor={C.neutral400}
               autoCorrect={false}
               underlineColorAndroid="transparent"

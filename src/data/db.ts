@@ -57,6 +57,17 @@ async function editIds(key: string, add: string[], drop: string[]): Promise<void
   try { await storage.setItem(key, JSON.stringify([...cur])); } catch { /* noop */ }
 }
 
+// 시음 기록은 목록을 읽어 고친 뒤 통째로 다시 쓴다. 겹치면 늦게 끝난 쪽이 먼저 한 변경(새 기록·바뀐 이름)을 되돌리므로 차례로 한다.
+let tastedJob: Promise<unknown> = Promise.resolve();
+function inTurn(job: () => Promise<void>): Promise<void> {
+  const run = tastedJob.then(job);
+  tastedJob = run.catch(() => {});
+  return run;
+}
+async function writeTasted(id: string, recs: TastedRecord[]): Promise<void> {
+  try { await storage.setItem(tastedKey(id), JSON.stringify(recs)); } catch { /* noop */ }
+}
+
 export const db = {
   async getProfile(): Promise<Profile | null> {
     try { const raw = await storage.getItem(PROFILE_KEY); return raw ? (JSON.parse(raw) as Profile) : null; } catch { return null; }
@@ -93,21 +104,18 @@ export const db = {
         : (x as TastedRecord))).filter((r) => r && r.id).map(migrate).filter(uniq());
     } catch { return []; }
   },
-  async setTasted(id: string, recs: TastedRecord[]): Promise<void> {
-    try { await storage.setItem(tastedKey(id), JSON.stringify(recs)); } catch { /* noop */ }
-  },
-  async addTasted(id: string, rec: TastedRecord): Promise<TastedRecord[]> {
-    const cur = await this.getTasted(id);
+  setTasted: (id: string, recs: TastedRecord[]) => inTurn(() => writeTasted(id, recs)),
+  addTasted: (id: string, rec: TastedRecord) => inTurn(async () => {
+    const cur = await db.getTasted(id);
     if (!cur.some((r) => r.id === rec.id)) cur.push(rec);
-    await this.setTasted(id, cur);
-    return cur;
-  },
+    await writeTasted(id, cur);
+  }),
 
   // 시음 취소 — 로컬 기록에서 뺀다
-  async removeTasted(id: string, productId: string): Promise<void> {
-    const cur = await this.getTasted(id);
-    await this.setTasted(id, cur.filter((r) => r.id !== productId));
-  },
+  removeTasted: (id: string, productId: string) => inTurn(async () => {
+    const cur = await db.getTasted(id);
+    await writeTasted(id, cur.filter((r) => r.id !== productId));
+  }),
 
   // 서버 보관함에 올릴 수 없는 바틀 id(404 product_not_found) — 다음 동기화부터 다시 보내지 않는다 (collection/api.ts)
   getLocalOnly: (id: string) => readIds(localOnlyKey(id)),

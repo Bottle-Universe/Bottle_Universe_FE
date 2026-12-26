@@ -110,6 +110,7 @@ assets/
   dogam/index.json       국가별 도감 요약(번들 즉시)
   dogam/shards/*.dogam   국가별 바틀 목록(지연 로드)
 scripts/build-dogam.js   원본 CSV → 도감 샤드 전처리기
+scripts/dogam-names.js   이름 CSV → 도감 샤드에 한국어·영어 이름 붙이기
 
 backend/                   백엔드 (Python / FastAPI) — 라벨 인식 서버
   bottleuniverse/
@@ -134,6 +135,7 @@ docs/개발계획서.md         개발 계획서
 - **17만+ 종**(89개국)의 실제 주류 데이터를 국가별 `.dogam` 샤드로 전처리해 번들합니다.
 - 런타임에 통짜 파싱이 불가하므로 빌드 시 `scripts/build-dogam.js`가 원본 CSV → 국가별 샤드 + 요약 인덱스 + 정적 require 맵을 생성합니다.
 - 원본 CSV(100MB+)는 용량 때문에 저장소에서 제외되며, **전처리된 샤드가 포함되어 앱은 그대로 실행**됩니다. 데이터셋을 갱신하려면 CSV를 상위 폴더에 두고 `node scripts/build-dogam.js`를 실행하세요.
+- 한국어·영어 이름과 검색용 다른 표기는 서버에 넣는 이름 CSV(`product_id,name,name_ko,name_en,aliases`)로 `node scripts/dogam-names.js <CSV 경로>`를 실행해 붙입니다. 샤드를 새로 만들면 이름이 사라지므로, 같은 CSV를 상위 폴더에 `주류_이름.csv`로 두면 `build-dogam.js`가 다시 붙입니다.
 
 ---
 
