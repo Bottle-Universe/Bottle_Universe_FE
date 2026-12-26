@@ -22,6 +22,8 @@ const STUBS = {
   'expo-apple-authentication': './stubs/expo-apple-authentication.mjs',
   'expo-crypto': './stubs/expo-crypto.mjs',
   'expo-file-system': './stubs/expo-file-system.mjs',
+  'expo-asset': './stubs/expo-asset.mjs',
+  'expo-gl': './stubs/expo-gl.mjs',
   'expo-image-manipulator': './stubs/expo-image-manipulator.mjs',
   'expo-camera': './stubs/expo-camera.mjs',
   'expo-image-picker': './stubs/expo-image-picker.mjs',

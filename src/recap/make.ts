@@ -1,4 +1,4 @@
-// 내 우주 영상과 별 지도 만들기 — 모두 이 기기 안에서 끝난다. 결과물은 서버로 보내지 않고, 카드에 담을 상품 사진만 내려받는다.
+// 내 우주 영상과 별 지도 만들기 — 모두 이 기기 안에서 끝난다. 결과물은 서버로 보내지 않고, 카드에 담을 상품 사진만 상품 번호로 찾아 내려받는다.
 import { AppState } from 'react-native';
 import { Asset } from 'expo-asset';
 import { Directory, File, Paths } from 'expo-file-system';
@@ -24,9 +24,11 @@ export interface RecapOptions {
 }
 
 const folder = () => new Directory(Paths.cache, 'recap');
-export function clearRecap() { const d = folder(); if (d.exists) d.delete(); }
+export function clearRecap() { try { const d = folder(); if (d.exists) d.delete(); } catch { /* 캐시라 남아도 되고, 다음에 다시 지운다 */ } }
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+// GPU 는 앱이 앞에 있을 때만 쓴다 — iOS 는 배경에서 그리는 앱을 끝내 버린다. expo-gl 은 쓰던 컨텍스트만 멈춰 주고, 배경에서 새로 만드는 것은 막지 않는다
+const front = async () => { while (AppState.currentState !== 'active') await wait(200); };
 const local = async (file: number) => (await Asset.fromModule(file).downloadAsync()).localUri ?? '';
 
 // 상품 사진을 내려받는다. 없거나 늦으면 null — 영상 만들기가 네트워크를 오래 기다리지 않는다
@@ -35,7 +37,8 @@ const fetchPhoto = (into: Directory) => async (id: string): Promise<string | nul
     const url = (await getProduct(id)).imageUrl;
     return url?.startsWith('https://') ? (await File.downloadFileAsync(url, new File(into, `${id.replace(/\W/g, '_')}.img`), { idempotent: true })).uri : null;
   };
-  return Promise.race([get(), wait(4000).then(() => null)]);
+  let late: ReturnType<typeof setTimeout>;
+  return Promise.race([get(), new Promise<null>((r) => { late = setTimeout(() => r(null), 4000); })]).finally(() => clearTimeout(late));
 };
 let before: Promise<unknown> = Promise.resolve(); // 취소한 작업이 정리를 마친 뒤에 다음 작업을 시작한다
 
@@ -59,6 +62,7 @@ export function makeRecap(o: RecapOptions): { cancel: () => void; done: Promise<
     const stars = toStars(o.records), { radar } = tasteProfile(o.records);
     // 병의 라벨에 이름이 보이므로, 이름을 숨기면 카드도 만들지 않는다
     const deck = o.names ? await dress(stars, catsOf(stars), radar, { photo: fetchPhoto(place), art: { whisky, clear, red, white, spark, beer, sake }, picture: native.picture, measure: native.measure }) : { cards: [], main: 0 };
+    await front(); // 사진을 받는 동안 앱을 나갔을 수 있다
     if (stopped) return null;
     const time = timeline(planOf(stars, radar, deck.main));
     const gl = await GLView.createContextAsync();
@@ -90,7 +94,7 @@ export function makeRecap(o: RecapOptions): { cancel: () => void; done: Promise<
       };
       let again = true; // 인코더가 잠깐 막힌 것이라면 한 번은 조용히 다시 해 본다
       for (;;) {
-        while (AppState.currentState !== 'active' && !stopped) await wait(200);
+        await front();
         if (stopped) return null;
         left = false;
         try {
@@ -107,6 +111,7 @@ export function makeRecap(o: RecapOptions): { cancel: () => void; done: Promise<
       for (const [i, p] of posters.entries()) {
         o.onProgress((frames + i * 8) / total);
         await wait(0);
+        await front();
         if (stopped) return null;
         view.render(time.end, { only: p.only });
         view.read(pixels);
@@ -115,15 +120,25 @@ export function makeRecap(o: RecapOptions): { cancel: () => void; done: Promise<
         saved.push(file);
       }
       o.onProgress(1);
-      return { video, posters: saved };
+      return stopped ? null : { video, posters: saved };
     } finally {
       native.cancel(); // 끝까지 쓴 영상에는 영향이 없다
+      await front(); // 치울 때도 GPU 를 쓴다
       scene?.dispose();
       await GLView.destroyContextAsync(gl);
     }
   };
 
-  const done = (Native ? run(Native) : Promise.reject(new Error('BuVideo is not available'))).finally(() => app.remove());
+  const done = (async () => {
+    let made: Recap | null = null;
+    try {
+      if (!Native) throw new Error('BuVideo is not available');
+      return made = await run(Native);
+    } finally {
+      app.remove();
+      if (!made) clearRecap(); // 취소하거나 실패하면 만들던 파일을 바로 지운다
+    }
+  })();
   before = done;
   return { cancel: () => { stopped = true; }, done };
 }
