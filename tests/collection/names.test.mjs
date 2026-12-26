@@ -150,7 +150,7 @@ test('앱에 든 이름 데이터 — 개수가 맞고, 한국어·영어 이름
   assert.ok(countries.length >= 9);
   const cjk = /[\u3040-\u30ff\u3400-\u9fff]/;
   const byId = new Map();
-  const count = { sake: 0, whisky: 0 };
+  const count = { sake: 0, whisky: 0, wine: 0, beer: 0 };
   for (const [iso, { named: expected }] of countries) {
     const named = read(`shards/${iso}.dogam`).filter((b) => b.nk || b.ne);
     assert.equal(named.length, expected, iso);
@@ -159,10 +159,10 @@ test('앱에 든 이름 데이터 — 개수가 맞고, 한국어·영어 이름
     assert.deepEqual(named.filter((b) => b.na && !(b.na.length && b.na.every((x) => x && x === x.trim()))).map((b) => b.na), []);
     for (const b of named) { byId.set(b.id, b); count[b.cat]++; }
   }
-  assert.ok(count.sake > 1400 && count.whisky > 2500, JSON.stringify(count));
+  assert.ok(count.sake > 1400 && count.whisky > 2500 && count.wine > 29000 && count.beer > 800, JSON.stringify(count));
   assert.ok(matchesName(byId.get('sake_0232'), '구보타')); // 다른 표기(na)도 들어 있다
-  const seeds = BU.list.filter((b) => b.cat === 'sake' || b.cat === 'whisky');
-  assert.equal(seeds.length, 34);
+  const seeds = BU.list.filter((b) => !b.src);
+  assert.equal(seeds.length, 55);
   for (const b of seeds) {
     const { n, nk, ne } = byId.get(b.id);
     assert.deepEqual(b.names, { n, nk, ne }, b.id);
