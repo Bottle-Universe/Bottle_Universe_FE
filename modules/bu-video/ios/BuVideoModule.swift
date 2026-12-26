@@ -47,6 +47,7 @@ private struct Movie {
   let writer: AVAssetWriter
   let input: AVAssetWriterInput
   let adaptor: AVAssetWriterInputPixelBufferAdaptor
+  let audio: AVAssetWriterInput?
   let width: Int
   let height: Int
   let fps: Int32
@@ -55,6 +56,7 @@ private struct Movie {
 // 내 우주 영상 — 모든 처리는 기기 안에서 끝난다. 네트워크를 쓰지 않는다.
 public final class BuVideoModule: Module {
   private var movie: Movie?
+  private var sound: Sound?
   private var images: [URL: UIImage] = [:]
   private let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
   private let bgra = CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
@@ -64,8 +66,14 @@ public final class BuVideoModule: Module {
 
     OnDestroy { self.discard() }
 
+    // 배경 음악을 섞어 둔다. 다음 영상부터 cancel 할 때까지 쓴다 — 영상을 처음부터 다시 쓸 때도 다시 섞지 않는다
+    AsyncFunction("mix") { (url: URL, notes: [NoteItem], hall: [Double], seconds: Double) in
+      guard hall.count == 2 else { throw SoundMixException() }
+      self.sound = try Sound(url, notes, hall: (hall[0], hall[1]), seconds: seconds)
+    }
+
     Function("start") { (url: URL, width: Int, height: Int, fps: Int, bitrate: Int) in
-      self.discard()
+      self.stop()
       try? FileManager.default.removeItem(at: url)
       let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
       let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
@@ -92,19 +100,23 @@ public final class BuVideoModule: Module {
       ])
       writer.shouldOptimizeForNetworkUse = true
       writer.add(input)
+      let audio = self.sound.map { _ in AVAssetWriterInput(mediaType: .audio, outputSettings: Sound.settings) }
+      if let audio {
+        audio.expectsMediaDataInRealTime = false
+        writer.add(audio)
+      }
+      self.sound?.rewind()
       guard writer.startWriting() else { throw self.failure(writer) }
       writer.startSession(atSourceTime: .zero)
-      self.movie = Movie(writer: writer, input: input, adaptor: adaptor, width: width, height: height, fps: Int32(fps))
+      self.movie = Movie(writer: writer, input: input, adaptor: adaptor, audio: audio, width: width, height: height, fps: Int32(fps))
       self.keepAwake(true)
     }
 
     Function("append") { (pixels: Uint8Array, frame: Int, texts: [TextItem], pics: [PicItem]) in
       guard let movie = self.movie else { throw VideoWriteException("not started") }
-      // 인코더가 앞 프레임을 소화할 때까지 기다린다. 앱이 배경으로 가 인코더가 멈추면 끝없이 기다리지 않고 알린다.
-      let limit = CACurrentMediaTime() + 20
-      while !movie.input.isReadyForMoreMediaData {
-        guard movie.writer.status == .writing, CACurrentMediaTime() < limit else { throw self.failure(movie.writer) }
-        usleep(500)
+      try self.wait(movie) { // 소리가 뒤처지면 그림도 받아 주지 않으므로, 소리를 먼저 받아 주는 만큼 넣는다
+        if let audio = movie.audio { _ = self.sound?.feed(audio) }
+        return movie.input.isReadyForMoreMediaData
       }
       try autoreleasepool {
         var made: CVPixelBuffer?
@@ -128,6 +140,13 @@ public final class BuVideoModule: Module {
       self.movie = nil
       self.keepAwake(false)
       movie.input.markAsFinished()
+      if let audio = movie.audio, let sound = self.sound {
+        do { try self.wait(movie) { sound.feed(audio) } } catch {
+          movie.writer.cancelWriting()
+          promise.reject(error)
+          return
+        }
+      }
       movie.writer.finishWriting {
         if movie.writer.status == .completed { promise.resolve() } else { promise.reject(self.failure(movie.writer)) }
       }
@@ -182,10 +201,24 @@ public final class BuVideoModule: Module {
   }
 
   private func discard() {
+    stop()
+    sound = nil
+  }
+
+  private func stop() {
     guard let movie else { return }
     self.movie = nil
     keepAwake(false)
     movie.writer.cancelWriting()
+  }
+
+  // 인코더가 앞의 것을 소화할 때까지 기다린다. 앱이 배경으로 가 인코더가 멈추면 끝없이 기다리지 않고 알린다.
+  private func wait(_ movie: Movie, until ready: () -> Bool) throws {
+    let limit = CACurrentMediaTime() + 20
+    while !ready() {
+      guard movie.writer.status == .writing, CACurrentMediaTime() < limit else { throw failure(movie.writer) }
+      usleep(500)
+    }
   }
 
   private func failure(_ writer: AVAssetWriter) -> VideoWriteException {

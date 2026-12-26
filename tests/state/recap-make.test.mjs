@@ -16,6 +16,7 @@ globalThis.self = globalThis; globalThis.cancelAnimationFrame = () => {}; // RN 
 let log = [], on = {}; // 네이티브 모듈에 시킨 일의 차례 · 그 일을 할 때 끼어들 것
 const act = (name, ...rest) => { log.push([name, ...rest]); on[name]?.(...rest); };
 native.BuVideo = {
+  mix: async (_uri, notes, hall, seconds) => act('mix', notes.length > 40 && hall.length === 2, seconds),
   start: (uri, w, h, fps) => { act('start', w, h, fps); fs.write(uri); },
   append: (_px, i) => act('append', i),
   finish: async () => act('finish'),
@@ -42,11 +43,13 @@ test('기록마다 사진을 받고, 모든 프레임을 차례로 쓴 뒤 이�
   const calls = photos(), steps = [];
   const made = await make({ onProgress: (p) => steps.push(p) }).done;
   assert.deepEqual(calls.map((c) => c.path).sort(), RECORDS.map((r) => `/v1/products/${r.id}`));
-  assert.deepEqual(log[0], ['start', 1080, 1920, 30]);
-  assert.deepEqual(names(), ['start', 'append', 'finish', 'sea', 'still', 'cancel']);
+  assert.deepEqual(log[0].slice(0, 2), ['mix', true]); // 소리를 먼저 섞어 두고 영상을 쓴다
+  assert.deepEqual(log[1], ['start', 1080, 1920, 30]);
+  assert.deepEqual(names(), ['mix', 'start', 'append', 'finish', 'sea', 'still', 'cancel']);
   assert.deepEqual(log.find(([name]) => name === 'still'), ['still', 1080, 1920, true, 1]); // 바다를 채운 이름들과 앱 아이콘
   const frames = log.filter(([name]) => name === 'append').map(([, i]) => i);
   assert.ok(frames.length > 600 && frames.every((f, i) => f === i), `${frames.length} 프레임`);
+  assert.ok(Math.abs(log[0][2] - frames.length / 30) < 0.02, '소리와 그림의 길이가 같다');
   assert.ok(steps.every((p, i) => !i || p >= steps[i - 1]) && steps.at(-1) === 1);
   assert.match(made.video, /^file:\/\/\/cache\/recap\/\d+\/나의 우주\.mp4$/);
   assert.match(made.image, /^file:\/\/\/cache\/recap\/\d+\/나의 우주\.png$/);
@@ -70,7 +73,7 @@ test('취소하면 만들던 파일을 바로 지우고, 다음 영상은 앞의
   assert.equal(await first.done, null);
   assert.deepEqual(left(), []);
   assert.ok(await second.done);
-  assert.deepEqual(names(), ['start', 'append', 'cancel', 'start', 'append', 'finish', 'sea', 'still', 'cancel']);
+  assert.deepEqual(names(), ['mix', 'start', 'append', 'cancel', 'mix', 'start', 'append', 'finish', 'sea', 'still', 'cancel']);
 });
 
 test('사진을 받는 동안 취소해도 받은 사진이 남지 않는다', async () => {
@@ -136,7 +139,7 @@ test('쓰기에 실패하면 한 번은 조용히 다시 하고, 또 실패하�
 
   log = []; broken = 2;
   await assert.rejects(make().done, /encoder/);
-  assert.deepEqual(names(), ['start', 'append', 'start', 'append', 'cancel']);
+  assert.deepEqual(names(), ['mix', 'start', 'append', 'start', 'append', 'cancel']); // 섞어 둔 소리는 다시 쓴다
   assert.deepEqual(left(), []);
   assert.equal(glStub.contexts.gone, glStub.contexts.made);
 });

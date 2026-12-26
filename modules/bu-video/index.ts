@@ -14,7 +14,19 @@ export interface Txt {
 }
 export interface Pic { uri: string; x: number; y: number; w: number; h: number; alpha: number }
 
+// 소리 파일의 한 대목을 꺼내 내는 소리. 시각과 길이는 초
+export interface Note {
+  at: number; // 영상에서 울리기 시작하는 때
+  from: number; long: number; // 파일의 어디부터 · 영상에서 얼마 동안
+  rate: number; // 빠르기. 높이도 함께 바뀐다
+  gain: number; wet: number; pan: number; // 세기(음수면 뒤집힌 소리) · 그에 견주어 홀에 울리는 정도 · 왼쪽 -1 ~ 오른쪽 1
+  low: number; high: number; // 이보다 낮은 · 높은 소리를 덜어 낸다(Hz). 0이면 그대로
+  attack: number; release: number; // 처음에 커지는 시간 · 끝에서 작아지는 시간
+}
+
 export interface BuVideo {
+  // 배경 음악을 섞어 둔다. 그다음 start 로 쓰는 영상부터 cancel 할 때까지 이 소리가 담긴다. hall: 파일에서 홀의 울림이 있는 자리와 길이 · seconds: 영상의 길이
+  mix(uri: string, notes: Note[], hall: number[], seconds: number): Promise<void>;
   start(uri: string, width: number, height: number, fps: number, bitrate: number): void;
   // pixels: gl.readPixels 결과(RGBA, 아래쪽 행부터)
   append(pixels: Uint8Array, frame: number, texts: Txt[], pics: Pic[]): void;

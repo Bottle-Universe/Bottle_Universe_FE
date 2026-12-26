@@ -6,7 +6,7 @@ import * as Haptics from 'expo-haptics';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import BuVideo from '../../modules/bu-video';
 import { Btn, CLOSE_BAR_H, CloseBar, T } from '../components/ui';
-import { PlayIcon } from '../components/Icons';
+import { PlayIcon, SoundIcon } from '../components/Icons';
 import { Cosmos } from '../components/Cosmos';
 import { ease, motionReduced, Reveal } from '../components/Motion';
 import { getSession } from '../auth';
@@ -232,6 +232,7 @@ function Ready({ recap, onClose, onEdit }: { recap: Recap; onClose: () => void; 
 
 function Player({ uri, on }: { uri: string; on: boolean }) {
   const [paused, setPaused] = useState(motionReduced);
+  const [muted, setMuted] = useState(true); // 저장하고 공유하는 영상에는 늘 소리가 있다. 미리보기만 조용히 시작해, 듣던 음악을 끊지 않는다
   const player = useVideoPlayer(uri, (p) => { p.loop = true; p.muted = true; p.keepScreenOnWhilePlaying = false; });
   useEffect(() => {
     const sync = () => { if (on && !paused && AppState.currentState === 'active') player.play(); else player.pause(); };
@@ -239,17 +240,27 @@ function Player({ uri, on }: { uri: string; on: boolean }) {
     const app = AppState.addEventListener('change', sync); // 공유하러 다른 앱에 다녀오면 이어서 재생한다
     return () => app.remove();
   }, [player, on, paused]);
+  const toggle = () => { player.muted = !muted; setMuted(!muted); if (muted) setPaused(false); }; // 멈춰 둔 채로 소리를 켜면 다시 재생한다
   return (
-    <Pressable onPress={() => setPaused((p) => !p)} accessibilityRole="button" accessibilityLabel={paused ? tr('Play', '재생') : tr('Pause', '일시정지')}
-      style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}>
-      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-        <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} playsInline allowsVideoFrameAnalysis={false} />
-      </View>
-      {paused && (
-        <View pointerEvents="none" style={{ width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center', backgroundColor: paper(60) }}>
-          <PlayIcon size={28} color={C.text} />
+    <>
+      <Pressable onPress={() => setPaused((p) => !p)} accessibilityRole="button" accessibilityLabel={paused ? tr('Play', '재생') : tr('Pause', '일시정지')}
+        style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}>
+        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+          <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} playsInline allowsVideoFrameAnalysis={false} />
         </View>
+        {paused && (
+          <View pointerEvents="none" style={{ width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center', backgroundColor: paper(60) }}>
+            <PlayIcon size={28} color={C.text} />
+          </View>
+        )}
+      </Pressable>
+      {on && ( // 영상의 맨 위는 늘 비어 있어(overlay.ts) 글자를 가리지 않는다
+        <Pressable onPress={toggle} hitSlop={8} accessibilityRole="button" accessibilityLabel={muted ? tr('Unmute', '소리 켜기') : tr('Mute', '소리 끄기')}
+          style={{ position: 'absolute', top: 10, right: 10, height: 36, minWidth: 36, paddingHorizontal: 9, borderRadius: 18, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, backgroundColor: paper(60) }}>
+          <SoundIcon size={18} color={C.text} off={muted} />
+          {muted && <T sb style={{ fontSize: 13 }}>{tr('Unmute', '소리 켜기')}</T>}
+        </Pressable>
       )}
-    </Pressable>
+    </>
   );
 }

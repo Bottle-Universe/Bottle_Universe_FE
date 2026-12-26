@@ -21,8 +21,8 @@ export function waves(): { d: number; size: number }[] {
   for (let k = 0; ; k++) { const d = 1 / (1 / near + (k * EM * PITCH) / LENS), size = d * EM; if (size < TINY) return rows; rows.push({ d, size }); }
 }
 
-// 0–1 사이의 고른 값. 같은 글에는 늘 같은 값을 준다 — 다시 만들어도 이름의 자리가 바뀌지 않는다
-function hash(text: string) {
+// 0–1 사이의 고른 값. 같은 글에는 늘 같은 값을 준다 — 다시 만들어도 이름의 자리와 술의 음이 바뀌지 않는다
+export function hash(text: string) {
   let h = 2166136261;
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
   h = Math.imul(h ^ (h >>> 15), 2246822519);
