@@ -42,9 +42,19 @@ export function topLabel(cnt: Record<string, number>, label: (key: string) => st
     : head;
 }
 
-function radarOf(r: TastedRecord): number[] | null {
+// 술 하나의 6축 — 실제 데이터가 있으면 그것을, 없으면 계열의 근사값을 쓴다
+export function radarOf(r: TastedRecord): number[] | null {
   if (r.radar && r.radar.length === 6) return r.radar;
   return CL_RADAR[r.cl] || null;
+}
+
+// 취향 변화 — 시간순 앞/뒤 절반의 대표 계열. 기록이 적어 견줄 수 없으면 null
+export function tasteShift(records: TastedRecord[]): { early: string; recent: string } | null {
+  const timed = records.filter((r) => r.at).sort((a, b) => (a.at as number) - (b.at as number));
+  if (timed.length < 6) return null;
+  const mid = Math.floor(timed.length / 2);
+  const domCl = (arr: TastedRecord[]) => { const m: Record<string, number> = {}; arr.forEach((r) => { m[r.cl] = (m[r.cl] || 0) + 1; }); return Object.entries(m).sort((a, b) => b[1] - a[1])[0]?.[0]; };
+  return { early: domCl(timed.slice(0, mid)), recent: domCl(timed.slice(mid)) };
 }
 
 export function tasteProfile(records: TastedRecord[]): TasteProfile {
@@ -68,13 +78,10 @@ export function tasteProfile(records: TastedRecord[]): TasteProfile {
   const withAbv = records.filter((r) => r.abv != null);
   const avgAbv = withAbv.length ? (withAbv.reduce((s, r) => s + (r.abv as number), 0) / withAbv.length).toFixed(1) + '%' : '—';
 
-  // 취향 변화 — 시간순 앞/뒤 절반의 대표 계열 비교
   let change: string | null = null;
-  const timed = records.filter((r) => r.at).sort((a, b) => (a.at as number) - (b.at as number));
-  if (timed.length >= 6) {
-    const mid = Math.floor(timed.length / 2);
-    const domCl = (arr: TastedRecord[]) => { const m: Record<string, number> = {}; arr.forEach((r) => { m[r.cl] = (m[r.cl] || 0) + 1; }); return Object.entries(m).sort((a, b) => b[1] - a[1])[0]?.[0]; };
-    const early = domCl(timed.slice(0, mid)), recent = domCl(timed.slice(mid));
+  const shift = tasteShift(records);
+  if (shift) {
+    const { early, recent } = shift;
     const ko = (cl?: string) => (cl && BU.clusters[cl] ? BU.clusters[cl].ko : cl || '');
     change = early && recent && early !== recent
       ? tr(`Recently shifting toward “${ko(recent)}” (previously “${ko(early)}”)`, `최근 “${ko(recent)}” 쪽으로 옮겨 가는 중 (이전엔 “${ko(early)}”)`)
