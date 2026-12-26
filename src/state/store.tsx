@@ -202,6 +202,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     scanCtrlRef.current = null;
   }, []);
   const prevAcctRef = useRef<string>(accountId(initial.profile));
+  const undoneRef = useRef(new Set<string>()); // 기기 기록을 읽는 사이에 취소한 술 — 먼저 읽어 둔 목록이 되살리지 않게 뺀다
 
   // 진행 중 스캔 잠금 해제 및 이전 계정 사진·캡처·결과 초기화 — 원래 계정 기준으로 임시 파일도 정리한다.
   const resetScanInFlight = useCallback((ownerAcct?: string) => {
@@ -273,7 +274,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       void setAiConsentScope(null);
       db.clearProfile();
       // 영상은 그 계정의 기록으로 만든 것이라 함께 닫는다(닫히면서 파일도 지운다)
-      set((s) => ({ profile: null, authError: auth.errorMessage(reason), authErrorCode: null, authErrorSupport: false, ...(s.page === 'recap' ? { page: null } : null) }));
+      set((s) => ({ profile: null, sel: null, focus: null, authError: auth.errorMessage(reason), authErrorCode: null, authErrorSupport: false, ...(s.page === 'recap' ? { page: null } : null) }));
     });
     (async () => {
       const recovery = await auth.recoverPendingDeletion().catch(() => ({ status: 'none' as const }));
@@ -339,13 +340,20 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     resetScanInFlight(prevAcct);
     const startGen = accountGenRef.current;
     const startAuthEpoch = auth.getSessionEpoch();
-    const isCurrent = () =>
-      alive && accountGenRef.current === startGen && auth.getSessionEpoch() === startAuthEpoch && accountId(stRef.current.profile) === acct;
+    // 기기 기록은 계정만 그대로면 보여 준다 — 로그아웃은 세션을 조금 늦게 지워, 읽는 사이에 세션 번호가 바뀐다.
+    // 서버와 합칠 때는 세션까지 그대로인지 본다.
+    const sameAccount = () => alive && accountGenRef.current === startGen && accountId(stRef.current.profile) === acct;
+    const isCurrent = () => sameAccount() && auth.getSessionEpoch() === startAuthEpoch;
     const refresh = () => { bus.emit('bu-data-updated'); set((s) => ({ dataVersion: s.dataVersion + 1 })); };
+    // 앞 계정의 기록은 바로 비운다 — 새 계정의 기록을 읽는 사이에 기록하는 술을 이미 마신 술로 보고 지나치지 않게
+    if (prevAcct !== acct && BU.drunk.size) { BU.resetTasted([]); refresh(); }
+    undoneRef.current.clear();
     (async () => {
       const recs = await db.getTasted(acct);
-      if (!isCurrent()) return;
-      BU.resetTasted(recs);
+      if (!sameAccount()) return;
+      const early = BU.tastedList(); // 읽는 사이에 기록한 것
+      BU.resetTasted(recs.filter((r) => !undoneRef.current.has(r.id)));
+      early.forEach((r) => { if (!BU.drunk.has(r.id)) BU.addTastedRec(r); });
       refresh();
       // 로그인 계정이면 서버 보관함과 합친다 — 서버에만 있는 기록은 받고, 로컬에만 있는 기록은 올린다.
       // 실패해도 로컬 기록·화면은 그대로(다음 로그인·계정 로드 때 다시 시도).
@@ -422,6 +430,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   const unmarkTasted = useCallback((id: string) => {
     if (!BU.drunk.has(id)) return;
     BU.removeTastedRec(id);
+    undoneRef.current.add(id);
     const acctId = accountId(stRef.current.profile);
     db.removeTasted(acctId, id);
     if (syncsFor(acctId) && collection.isSyncableId(id)) {
@@ -833,9 +842,9 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     // 서버 refresh 폐기(실패 무시) + 기기 토큰 제거 (문서 §7·§9.9)
     auth.logout().catch(() => { /* 로컬 정리는 auth.logout 내부에서 보장 */ });
     db.clearProfile();
-    // 시음 기록은 계정 전환 effect가 새 계정(anon) 기준으로 재로드 — 별자리·지구본 초기화
+    // 시음 기록은 계정 전환 effect가 새 계정(anon) 기준으로 재로드 — 별자리·지구본 초기화. 고른 별의 카드도 함께 닫는다
     set({
-      profile: null, authView: 'login', authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
+      profile: null, sel: null, focus: null, authView: 'login', authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
       authError: null, authErrorCode: null, authErrorSupport: false, authNotice: null, socialNicknamePrompt: null,
     });
   }, [resetScanInFlight, set]);

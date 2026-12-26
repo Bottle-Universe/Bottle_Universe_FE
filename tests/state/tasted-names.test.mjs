@@ -121,3 +121,38 @@ test('게스트: 이름을 채우는 동안 새로 등록해도 저장된 이름
   assert.deepEqual(names(), [['sake_0209', '핫카이산'], ['sake_0300', undefined]]);
   assert.deepEqual(await db.getTasted('ghost'), BU.tastedList());
 });
+
+// ── 계정을 바꿀 때 ──
+test('로그아웃하면 그 계정의 별은 바로 사라지고, 다음 계정의 기록을 읽는 사이에 남긴 기록도 잃지 않는다', async () => {
+  const { user } = await setSession(loginBody()), ids = (list) => list.map((r) => r.id).sort();
+  mockFetch(async (c) => (c.path === '/v1/auth/me' ? reply(200, user) : reply(404, { error: { code: 'not_found' } })));
+  await db.setProfile({ name: 'BottleFriend', joined: 1, sub: user.id });
+  await db.setTasted(user.id, [old('sake_0209', '八海山')]);
+  await db.setTasted('anon', [old('sake_0300', '月山')]);
+  await mount();
+  assert.deepEqual(ids(BU.tastedList()), ['sake_0209']);
+  const reading = gate();
+  asyncStore.hooks.onGet = (k) => (k === 'bu:tasted:anon' ? reading.promise : null);
+  await act(async () => { api.logout(); });
+  await settle();
+  assert.deepEqual(ids(BU.tastedList()), []);
+  await act(async () => { api.markTasted(old('sake_0209', '八海山')); }); // 앞 계정에도 있던 술
+  reading.open();
+  await settle();
+  assert.deepEqual(ids(BU.tastedList()), ['sake_0209', 'sake_0300']);
+  assert.deepEqual(ids(await db.getTasted('anon')), ['sake_0209', 'sake_0300']);
+});
+
+test('기록을 읽는 사이에 남겼다가 취소한 술은, 먼저 읽어 둔 목록에 있어도 되살아나지 않는다', async () => {
+  await db.setProfile({ name: 'Ghost', joined: 1, ghost: true });
+  await db.setTasted('ghost', [old('sake_0209', '八海山'), old('sake_0300', '月山')]);
+  const reading = gate();
+  asyncStore.hooks.onGet = (k) => (k === 'bu:tastes:ghost' ? reading.promise : null); // 시음 기록은 읽었고, 함께 읽는 맛이 아직이다
+  await mount();
+  await act(async () => { api.markTasted(old('sake_0300', '月山')); });
+  await act(async () => { api.unmarkTasted('sake_0300'); });
+  reading.open();
+  await settle();
+  assert.deepEqual(BU.tastedList().map((r) => r.id), ['sake_0209']);
+  assert.deepEqual((await db.getTasted('ghost')).map((r) => r.id), ['sake_0209']);
+});
