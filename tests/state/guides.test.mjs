@@ -91,7 +91,7 @@ test('서버에 점수가 없으면 같은 종류에서 도수가 가까운 술�
   const heineken = await guidesFor(base('beer_1185', { cat: 'beer', abv: 5 }));
   assert.deepEqual(heineken.map((g) => g.id), ['beer_1308', 'beer_1098', 'beer_1017']);
   assert.equal(guideReason(heineken[0]), '같은 라거예요.');
-  assert.deepEqual([heineken[0], heineken[0].product].map((x) => displayName(x.names)), ['아사히 슈퍼드라이', '아사히 슈퍼드라이']);
+  assert.deepEqual([heineken[0], heineken[0].product].map((x) => displayName(x.names)), ['아사히 슈퍼 드라이', '아사히 슈퍼 드라이']);
   // 점수가 아직 없는 도감 바틀 — 종류는 스타일 이름에서만 읽는다
   assert.ok((await guidesFor(base('beer_x', { cat: 'beer', cl: 'hoppy', en: '블론드 에일 - 벨지안', abv: 7 }))).every((g) => kindOf(BU.get(g.id) ?? base(g.id, { cat: 'beer' })) === 'belgian'));
   assert.deepEqual((await guidesFor(base('wine_x', { cat: 'wine', cl: 'white', en: '카베르네 소비뇽', abv: 13.8 }))).map((g) => g.id), ['wine_037250', 'wine_076698', 'wine_028151']);

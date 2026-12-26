@@ -647,7 +647,7 @@ test('[마셔봤어요]를 누르면 추천이 내 별이 되고, 그 별의 추
   await settle(60);
   await act(async () => { bus.emit('guide-select', { id: 'beer_1308' }); });
   await settle(40);
-  assert.ok(text().includes('아사히 슈퍼드라이') && text().includes('Asahi Super Dry') && text().includes('같은 라거예요.'));
+  assert.ok(text().includes('아사히 슈퍼 드라이') && text().includes('Asahi Super Dry') && text().includes('같은 라거예요.'));
   const taste = button('마셔봤어요');
   await act(async () => { taste.onPress(); taste.onPress(); });
   assert.deepEqual(get().st.birth, { id: 'beer_1308', first: false, guide: true }, '추천 자리의 빛이 날아가 별이 된다');
@@ -655,7 +655,7 @@ test('[마셔봤어요]를 누르면 추천이 내 별이 되고, 그 별의 추
   assert.deepEqual(BU.tastedList().map((r) => r.id), ['beer_1185', 'beer_1308']);
   await act(async () => { get().set({ birth: null }); });
   await settle(60);
-  assert.ok(text().includes('아사히 슈퍼드라이') && text().includes('비슷한 술 3개가 떴어요'), '별이 된 뒤에도 같은 이름');
+  assert.ok(text().includes('아사히 슈퍼 드라이') && text().includes('비슷한 술 3개가 떴어요'), '별이 된 뒤에도 같은 이름');
   assert.ok(!button('마셔봤어요'), '추천 카드는 닫힌다');
 });
 
