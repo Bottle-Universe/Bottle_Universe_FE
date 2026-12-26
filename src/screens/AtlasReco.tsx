@@ -10,6 +10,7 @@ import { useBU } from '../state/store';
 import { db, accountId } from '../data/db';
 import type { RecoFeedback } from '../data/db';
 import { C, ink, radius } from '../theme/tokens';
+import { BottleName } from '../components/BottleName';
 import { SectionHeader, T, Tag } from '../components/ui';
 import { ChevronIcon } from '../components/Icons';
 import { tr, useLang } from '../i18n';
@@ -42,7 +43,7 @@ function RecoCard({ item, fb, onOpen, onVote }: { item: RecoItem; fb?: 'like' | 
         <T style={{ fontSize: 12.5, color: C.muted, flex: 1 }} numberOfLines={1}>{item.subKo}</T>
         <Tag kind={kind} style={{ paddingVertical: 3, paddingHorizontal: 9 }}>{kindLabel}</Tag>
       </View>
-      <T sb numberOfLines={2} style={{ fontSize: 18, lineHeight: 24, letterSpacing: -0.2, marginTop: 10 }}>{item.ko}</T>
+      <BottleName of={item.names} numberOfLines={2} style={{ fontSize: 18, lineHeight: 24, letterSpacing: -0.2, marginTop: 10 }} />
       <T numberOfLines={2} style={{ fontSize: 13, lineHeight: 19, color: ink(65), marginTop: 4 }}>{item.notes}</T>
       <T numberOfLines={2} style={{ fontSize: 13, lineHeight: 19, marginTop: 10, color: item.cross ? C.accent2_700 : C.accent700 }}>{item.reason}</T>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14 }}>

@@ -194,6 +194,31 @@ test('서버 향미를 받지 못하면 앱의 육각 그래프를 바로 보여
   assert.deepEqual(paths.filter((p) => p.includes(id)), []);
 });
 
+test('이름: 앱 언어 이름 다음에 라벨의 원래 이름, 언어를 바꾸면 따라 바뀌고, 시음 전에는 세 이름을 모두 가린다', async () => {
+  const names = { n: '獺祭', nk: '닷사이', ne: 'Dassai' };
+  const id = 'sake_names_test';
+  serve({
+    [`/v1/products/${id}/recommendations`]: () => reply(200, { status: 'ok', base: {}, items: [{ product: { id: 'sake_similar', name: '久保田', name_ko: '쿠보타', name_en: 'Kubota', category: '사케' }, similarity: 0.9, reasons: [] }] }),
+  });
+  const ctx = await mount({});
+  BU.resetTasted([{ id, iso: '392', cat: 'sake', cl: 'ginjo', abv: 16, ...names, at: Date.now() }]);
+  await act(async () => { ctx.set({ detailId: id }); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+  const inOrder = (...words) => { const at = words.map((w) => text().indexOf(w)); assert.ok(at.every((v, i) => v >= 0 && (!i || v > at[i - 1])), `${words} → ${at}`); };
+  inOrder('닷사이', '獺祭', '쿠보타', '久保田');
+  assert.ok(!text().includes('Dassai') && !text().includes('Kubota'));
+  setLang('en');
+  await act(async () => { ctx.set({}); });
+  inOrder('Dassai', '獺祭', 'Kubota', '久保田');
+  assert.ok(!text().includes('닷사이') && !text().includes('쿠보타'));
+
+  const secret = 'sake_masked_names';
+  await act(async () => { ctx.set({ detailId: secret, detailBottle: { id: secret, ...names, iso: '392', cat: 'sake', cl: 'ginjo', abv: 16, rg: '야마구치현' } }); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+  assert.ok(text().includes('???'));
+  for (const hidden of Object.values(names)) assert.ok(!text().includes(hidden), hidden);
+});
+
 test('주종·시음·나라는 한 번만: 서버 주종 원문이 부제에 겹치지 않고, 시음일은 한 줄, 나라는 위쪽 줄에만', async () => {
   serve();
   // sub = 서버 주종 원문("맥주") — 예전에는 부제 첫 칸에 들어가 윗줄 주종과 겹쳤다

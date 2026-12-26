@@ -15,13 +15,16 @@
 //   - 로컬(db.ts)이 화면의 원본. 서버 동기화는 덧붙이는 것 — 실패해도 로컬 기록·화면은 그대로.
 //   - 로그인(세션 있음) 상태에서만 보낸다. 게스트·로그아웃은 로컬만.
 //   - 합치기는 합집합. 단, 이 기기에서 취소한 기록(removed)은 서버에서 다시 받지 않고 DELETE 를 재시도한다.
+//   - 이름은 서버가 기준 — 로컬 기록의 이름이 서버와 다르면 이름만 바꾼다(한국어·영어 이름이 나중에 생기거나 고쳐진 경우).
 import { AUTH_API_URL } from '../auth/config';
 import { tr } from '../i18n';
 import { AuthError, authorizedFetch, getSession } from '../auth';
 import type { TastedRecord } from '../data/bottles';
+import { toNames } from '../data/names';
+import type { Names, Rename } from '../data/names';
 
 export interface ServerProduct {
-  id: string; name: string; brand: string; category: string; country: string; region: string;
+  id: string; name: string; names: Names; brand: string; category: string; country: string; region: string; // name = 라벨 원래 이름, names = 화면 표시용
   abv: number | null; image_url: string | null; is_active: boolean;
 }
 export interface ServerTasted { product: ServerProduct; tastedAt: number | null }
@@ -127,7 +130,7 @@ function toProduct(p: unknown): ServerProduct | null {
   const o = p as Partial<ServerProduct> | null;
   if (!o || o.id == null) return null;
   return {
-    id: String(o.id), name: String(o.name ?? ''), brand: String(o.brand ?? ''), category: String(o.category ?? ''),
+    id: String(o.id), name: String(o.name ?? ''), names: toNames(o), brand: String(o.brand ?? ''), category: String(o.category ?? ''),
     country: String(o.country ?? ''), region: String(o.region ?? ''), abv: typeof o.abv === 'number' ? o.abv : null,
     image_url: typeof o.image_url === 'string' ? o.image_url : null, is_active: o.is_active !== false,
   };
@@ -276,8 +279,19 @@ export function planSync(
   return { pull, push, remove };
 }
 
+// 이름이 서버와 다른 로컬 기록의 새 이름. 이름을 옮기지 않은 상품·예전 서버(이름 칸 없음)는 건드리지 않는다.
+export function planRename(local: TastedRecord[], server: ServerTasted[]): Rename[] {
+  const byId = new Map(server.map((s) => [s.product.id, s.product.names]));
+  return local.flatMap((r) => {
+    const s = byId.get(r.id);
+    if (!s || !(s.nk || s.ne)) return [];
+    return r.n === s.n && (r.nk ?? null) === s.nk && (r.ne ?? null) === s.ne ? [] : [{ id: r.id, ...s }];
+  });
+}
+
 export interface SyncOutcome {
   pulled: TastedRecord[]; // 서버에서 받아 로컬에 더할 기록
+  renamed: Rename[]; // 서버와 다른 로컬 기록의 새 이름
   pushed: number;
   unavailable: string[]; // 서버 상품이 아님 → 로컬 전용으로 기억(다음부터 안 보냄)
   removed: string[]; // 서버 삭제까지 끝난 취소 기록 → 대기 목록에서 뺀다
@@ -292,9 +306,10 @@ export async function syncTasted(
   toRecord: (s: ServerTasted) => Promise<TastedRecord | null>,
   removed: ReadonlySet<string> = new Set(),
 ): Promise<SyncOutcome> {
-  if (!canSync()) return { pulled: [], pushed: 0, unavailable: [], removed: [], failed: 0 };
+  if (!canSync()) return { pulled: [], renamed: [], pushed: 0, unavailable: [], removed: [], failed: 0 };
   const server = await fetchTasted();
   const { pull, push, remove } = planSync(local, server, localOnly, removed);
+  const renamed = planRename(local, server);
 
   const pulled: TastedRecord[] = [];
   for (const s of pull) {
@@ -317,7 +332,7 @@ export async function syncTasted(
     else if (r === 'failed') failed += chunk.length;
     else single.push(...chunk); // 'rejected'
   }
-  if (stop) return { pulled, pushed, unavailable, removed: done, failed: failed + remove.length };
+  if (stop) return { pulled, renamed, pushed, unavailable, removed: done, failed: failed + remove.length };
 
   // ② 1건씩: 일괄에서 거절된 묶음 + 이 기기에서 취소한 기록 삭제
   type Job = { kind: 'put'; rec: TastedRecord } | { kind: 'del'; id: string };
@@ -334,5 +349,5 @@ export async function syncTasted(
   };
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, queue.length) }, worker));
   failed += stop ? queue.length : 0;
-  return { pulled, pushed, unavailable, removed: done, failed };
+  return { pulled, renamed, pushed, unavailable, removed: done, failed };
 }

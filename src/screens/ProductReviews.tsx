@@ -24,12 +24,12 @@ export function topNotes(r: Review, n = 4): string {
 export const shortDate = (t: number | null | undefined) =>
   t ? new Date(t).toLocaleDateString(locale(), { year: 'numeric', month: 'short', day: 'numeric' }) : '';
 
-export function ReviewCard({ r, mine, title }: { r: Review; mine?: boolean; title?: string }) {
+export function ReviewCard({ r, mine, title }: { r: Review; mine?: boolean; title?: React.ReactNode }) {
   const notes = topNotes(r);
   const analyzing = r.type === 'long' && (r.analysis.status === 'pending' || r.analysis.status === 'processing');
   return (
     <View style={{ paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: ink(8) }}>
-      {!!title && <T sb style={{ fontSize: 13.5, marginBottom: 3 }} numberOfLines={1}>{title}</T>}
+      {title}
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
         {!title && <T sb style={{ fontSize: 12.5 }}>{r.author || tr('Anonymous', '익명')}</T>}
         {mine && <Tag kind="accent" style={{ paddingVertical: 1 }}>{tr('You', '나')}</Tag>}

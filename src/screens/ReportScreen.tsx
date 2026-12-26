@@ -6,6 +6,7 @@ import { BU } from '../data/bottles';
 import { tasteProfile } from '../analytics/taste';
 import { useBU } from '../state/store';
 import { C, ink } from '../theme/tokens';
+import { BottleName } from '../components/BottleName';
 import { Btn, CLOSE_BAR_H, CloseBar, NewsRule, Overline, ProgressBar, T, TableRow, useBarScroll } from '../components/ui';
 import RadarChart from '../components/RadarChart';
 import { useRemote } from '../lib/useRemote';
@@ -164,7 +165,7 @@ export default function ReportScreen() {
                 >
                   <View style={{ width: 9, height: 9, borderRadius: 4.5, backgroundColor: BU.cats[r.cat].color }} />
                   <View style={{ flex: 1, minWidth: 0 }}>
-                    <T sb style={{ fontSize: 13 }} numberOfLines={1}>{r.n}</T>
+                    <BottleName of={r} style={{ fontSize: 13 }} numberOfLines={1} />
                     <T style={{ fontSize: 10.5, color: ink(55) }}>{BU.cats[r.cat].ko + ' · ' + ((BU.clusters[r.cl] && BU.clusters[r.cl].ko) || r.cl)}</T>
                   </View>
                   <T style={{ fontSize: 11, color: ink(45) }}>›</T>

@@ -18,31 +18,19 @@ import { C, ink } from '../theme/tokens';
 import { Lang, setLang, tr, useLang } from '../i18n';
 
 function serverLanguageNotice(): string {
-  if (PRODUCT_DESCRIPTION_ENABLED && PUBLIC_REVIEWS_ENABLED) {
-    return tr(
-      'Product names, descriptions and reviews from the server stay as they are.',
-      '서버에서 받은 상품명·설명·리뷰는 원문 그대로 보여요.',
-    );
-  }
-  if (PRODUCT_DESCRIPTION_ENABLED) {
-    return tr(
-      'Product names and descriptions from the server stay as they are.',
-      '서버에서 받은 상품명·설명은 원문 그대로 보여요.',
-    );
-  }
-  if (PUBLIC_REVIEWS_ENABLED) {
-    return tr(
-      'Product names and reviews from the server stay as they are.',
-      '서버에서 받은 상품명·리뷰는 원문 그대로 보여요.',
-    );
-  }
-  return tr(
-    'Product names from the server stay as they are.',
-    '서버에서 받은 상품명은 원문 그대로 보여요.',
+  const names = tr(
+    'Bottle names appear in English when available; otherwise you see the original name.',
+    '바틀 이름은 한국어 이름이 있으면 한국어로, 없으면 원래 이름으로 보여요.',
   );
+  if (PRODUCT_DESCRIPTION_ENABLED && PUBLIC_REVIEWS_ENABLED) {
+    return names + tr(' Descriptions and reviews stay as they are.', ' 설명·리뷰는 원문 그대로 보여요.');
+  }
+  if (PRODUCT_DESCRIPTION_ENABLED) return names + tr(' Descriptions stay as they are.', ' 설명은 원문 그대로 보여요.');
+  if (PUBLIC_REVIEWS_ENABLED) return names + tr(' Reviews stay as they are.', ' 리뷰는 원문 그대로 보여요.');
+  return names;
 }
 
-// 언어 — 세그먼트 컨트롤. 서버에서 받은 원문은 언어 설정으로 바뀌지 않는다.
+// 언어 — 세그먼트 컨트롤. 바틀 이름은 서버가 준 언어별 이름으로 바뀌고, 설명·리뷰 원문은 바뀌지 않는다.
 function LanguageRow() {
   const lang = useLang();
   const opts: { k: Lang; label: string }[] = [{ k: 'en', label: 'English' }, { k: 'ko', label: '한국어' }];

@@ -1,7 +1,8 @@
 import React, { useEffect, useId, useState } from 'react';
 import { Image, Modal, Platform, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import Svg, { Circle, Defs, G, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
-import { BU, type Bottle } from '../data/bottles';
+import { BU, subtitleOf, type Bottle } from '../data/bottles';
+import { originalName } from '../data/names';
 import { countryName } from '../data/dogam';
 import { C, CAT_INK, paper, type as typography } from '../theme/tokens';
 import { Btn, T } from './ui';
@@ -143,7 +144,7 @@ export default function BottleDisplay({ bottle: b, uri, masked, note, onCountry 
   // 부제 — 주종은 윗줄에 있으니 빼고 스타일만. 서버 주종 원문(en 자리에 들어옴, 예: "사케")이 주종과 같으면 겹치므로 뺀다.
   // "잉글리시 스타우트 · 스타우트"처럼 다른 칸에 들어 있는 말도 뺀다. 시음 표시는 note 가 맡는다.
   // 서버 부제 원문(en 자리)은 "잉글리시 스타우트 · 스타우트 · 배럴 숙성"처럼 여러 칸이 이어져 오므로 칸으로 나눠 정리한다.
-  const sub = dedupeParts([...(b.en !== b.ko ? b.en.split(' · ') : []), ...b.subKo.split(' · ')]).filter((v) => v !== catName);
+  const sub = dedupeParts([...subtitleOf(b).split(' · '), ...b.subKo.split(' · ')]).filter((v) => v !== catName);
   const country = b.country ? countryName(b.country) : '';
   const meta = (
     <T sb style={{ ...typography.sub, color: CAT_INK[b.cat] }}>
@@ -158,12 +159,15 @@ export default function BottleDisplay({ bottle: b, uri, masked, note, onCountry 
   );
   // 와인처럼 이름이 긴 술은 글자를 줄여 그림 옆에서 너무 많은 줄로 늘어나지 않게
   const nameSize = !masked && b.ko.length > 30 ? { fontSize: 20, lineHeight: 26, letterSpacing: -0.4 } : { fontSize: 24, lineHeight: 30, letterSpacing: -0.6 };
+  // 라벨의 원래 이름 — 큰 이름과 다를 때만("닷사이" 아래 "獺祭")
+  const orig = masked ? '' : originalName(b.names);
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16, marginTop: 8 }}>
       <ProductArt key={photo || b.id} bottle={b} uri={photo} tint={tint} onFail={() => setFailed(true)} />
       <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
         {meta}
         <T sb accessibilityRole="header" style={nameSize}>{masked ? '???' : b.ko}</T>
+        {!!orig && <T style={{ ...typography.body, color: C.muted }}>{orig}</T>}
         {!masked && sub.length > 0 && <T style={{ ...typography.sub, color: C.muted }}>{sub.join(' · ')}</T>}
         {!!note && <T style={{ fontSize: 14, color: C.muted }}>{note}</T>}
       </View>

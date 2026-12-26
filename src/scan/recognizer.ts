@@ -6,11 +6,12 @@
 //   POST {API_BASE}/scan_base64  { image_base64 }        → { extraction, result }
 //   POST {API_BASE}/lookup       { producer,expression } → result
 //   result.status ∈ HIT | AMBIGUOUS | LOW_CONFIDENCE | ENRICHED | MISS
-//   result.product / result.candidates[].product = {id,name,category(한글),variety,country,region,abv,attributes,description}
+//   result.product / result.candidates[].product = {id,name,name_ko,name_en,category(한글),variety,country,region,abv,attributes,description}
 import { countryToIso } from './match';
 import type { Candidate } from './match';
 import { catKey, cleanField } from './label';
 import { clusterFor } from '../data/adapter';
+import { toNames } from '../data/names';
 import { AuthError, authorizedFetch, getSession, getSessionEpoch } from '../auth';
 import { getAiConsentScope, hasAiConsent, hasAiConsentForSession } from '../legal/aiConsent';
 
@@ -111,7 +112,7 @@ export const canAutoRecognize = hasApiBase;
 
 // ── 백엔드 응답 타입(부분) ─────────────────────────────────────────────
 export interface BackProduct {
-  id: string | number; name: string; category: string | null; variety?: string | null;
+  id: string | number; name: string; name_ko?: string | null; name_en?: string | null; category: string | null; variety?: string | null;
   country?: string | null; region?: string | null; abv?: number | null;
   attributes?: Record<string, unknown> | null; description?: string | null; source?: string | null;
   coordinates?: { x: number; y: number; z: number } | null; // 백엔드 향미 우주 좌표(좌표계 fit시)
@@ -139,7 +140,7 @@ export function productToCandidate(p: BackProduct, score: number, isoHint: strin
     ? [c.x, c.y, c.z] : null; // 백엔드 향미 좌표 → 별자리 배치용
   return {
     id: String(p.id),
-    n: (p.name || '').trim(),
+    ...toNames(p),
     cat,
     cl,
     fpos,

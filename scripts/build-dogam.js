@@ -3,6 +3,8 @@
 // 실행:  node scripts/build-dogam.js   (프로젝트 루트에서, Node PATH 필요)
 const fs = require('fs');
 const path = require('path');
+const { rows } = require('./csv-rows');
+const { applyNames, readNames } = require('./dogam-names');
 
 const CSV = path.resolve(__dirname, '..', '..', '주류_통합_데이터셋_최종완성.csv');
 const OUT = path.resolve(__dirname, '..', 'assets', 'dogam');
@@ -127,23 +129,13 @@ function loadRadar() {
   return out;
 }
 
-// ── CSV 문자 단위 파서 (따옴표 안 줄바꿈·쉼표 처리) ──
-function* rows(t) {
-  let c = '', row = [], q = false;
-  for (let i = 0; i < t.length; i++) {
-    const ch = t[i];
-    if (q) { if (ch === '"') { if (t[i + 1] === '"') { c += '"'; i++; } else q = false; } else c += ch; }
-    else if (ch === '"') q = true;
-    else if (ch === ',') { row.push(c); c = ''; }
-    else if (ch === '\n') { row.push(c); yield row; row = []; c = ''; }
-    else if (ch !== '\r') c += ch;
-  }
-  if (c !== '' || row.length) { row.push(c); yield row; }
-}
-
 console.log('CSV 로드:', CSV);
 const txt = fs.readFileSync(CSV, 'utf8');
 const radarById = loadRadar();
+// (선택) 한국어·영어 이름 — 상위폴더 주류_이름.csv. 샤드를 새로 만들면 이름이 사라지므로 마지막에 다시 붙인다.
+// 파일이 잘못됐으면 기존 샤드를 지우기 전에 여기서 멈춘다
+const NAMES = path.resolve(__dirname, '..', '..', '주류_이름.csv');
+const names = fs.existsSync(NAMES) ? readNames(NAMES) : null;
 console.log('레이더 데이터:', Object.keys(radarById).length ? Object.keys(radarById).length + '종 병합' : '없음 (파일 미제공 → radar=null, 프레임만 준비)');
 fs.mkdirSync(SHARDS, { recursive: true });
 
@@ -197,6 +189,9 @@ fs.writeFileSync(path.join(OUT, 'index.json'), JSON.stringify(index));
 const mapLines = isos.map((iso) => `  '${iso}': require('../../assets/dogam/shards/${iso}.dogam'),`).join('\n');
 const shardTs = `// 자동 생성 (scripts/build-dogam.js) — 국가 ISO id → .dogam 에셋 모듈. 지연 로드용.\n// eslint-disable\nexport const SHARD_ASSETS: Record<string, number> = {\n${mapLines}\n};\n`;
 fs.writeFileSync(path.resolve(__dirname, '..', 'src', 'data', 'shardAssets.ts'), shardTs);
+
+if (names) applyNames(names);
+else console.log('이름 데이터: 없음 — 도감 데이터에 한국어·영어 이름이 빠집니다 (파일:', NAMES + ')');
 
 console.log('── 완료 ──');
 console.log('매핑 성공:', n, ' / 국가매핑 실패·불량행:', skipped, ' / 카테고리 없음:', noCat);

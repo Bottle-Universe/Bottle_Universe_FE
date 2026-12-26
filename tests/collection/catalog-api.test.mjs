@@ -6,6 +6,8 @@ import { mockFetch, reply, loginBody } from '../auth/helpers.mjs';
 
 const S = await import('../../src/auth/session.ts');
 const K = await import('../../src/catalog/api.ts');
+const A = await import('../../src/data/atlas.ts');
+const { setLang } = await import('../../src/i18n/index.ts');
 const { reviewApi, ReviewError } = await import('../../src/reviews/api.ts');
 const { reviewApi: reviewApiPubOff } = await import('../../src/reviews/api.ts?flags=pub0');
 const { reviewApi: reviewApiPubOn, ReviewError: ReviewErrorPubOn } = await import('../../src/reviews/api.ts?flags=pub1');
@@ -97,13 +99,65 @@ test('getTasteReport: 로그인 필요, 축·상위 축·변화·국가를 화�
 test('도감: 국가 목록·국가별 상품(커서·필터)', async () => {
   const calls = mockFetch(async (c) => (c.path === '/v1/dogam/countries'
     ? reply(200, { country_count: 88, product_total: 168176, tasted_country_count: null, countries: [{ iso: '392', code: 'JP', name_ko: '일본', name_en: 'Japan', total: 1557, categories: { 사케: 1412 }, tasted: null, tasted_categories: null }] })
-    : reply(200, { country: { iso: '392', code: 'JP', name_en: 'Japan', total: 1557, categories: {} }, items: [{ product: { id: 'sake_0474', name: '獺祭', brand: '獺祭', category: '사케', region: '야마구치현', abv: null, image_url: null }, is_favorite: null, tasted_at: null }], next_cursor: 'c2' })));
+    : reply(200, { country: { iso: '392', code: 'JP', name_en: 'Japan', total: 1557, categories: {} }, items: [{ product: { id: 'sake_0474', name: '獺祭', name_ko: '닷사이', name_en: 'Dassai', brand: '獺祭', category: '사케', region: '야마구치현', abv: null, image_url: null }, is_favorite: null, tasted_at: null }], next_cursor: 'c2' })));
   const cs = await K.getDogamCountries();
   assert.deepEqual([cs.countryCount, cs.countries[0].nameEn, cs.countries[0].total, cs.countries[0].tasted], [88, 'Japan', 1557, null]);
   const p = await K.getCountryProducts('392', { category: '사케', cursor: 'c1', limit: 50, q: '  獺祭 ' });
   const q = new URL(calls[1].url).searchParams;
   assert.deepEqual([calls[1].path, q.get('category'), q.get('cursor'), q.get('limit'), q.get('q')], ['/v1/dogam/countries/392/products', '사케', 'c1', '50', '獺祭']);
+  assert.equal(q.get('lang'), 'en'); // 앱 언어 이름순
+  assert.deepEqual(p.items[0].product.names, { n: '獺祭', nk: '닷사이', ne: 'Dassai' });
   assert.deepEqual([p.items[0].product.id, p.items[0].product.region, p.nextCursor, p.country.total], ['sake_0474', '야마구치현', 'c2', 1557]);
+});
+
+const page = (ids, next_cursor) => reply(200, { country: { iso: '392', total: 9, categories: {} }, items: ids.map((id) => ({ product: { id, name: id, category: '사케' } })), next_cursor });
+const listed = (l) => [l.rows.map((r) => r.id), l.cursor];
+
+test('더 보기: 서버가 바뀌어 이어 받을 위치를 못 쓰면 첫 페이지부터 다시 받는다', async () => {
+  A.clearAtlasListCache();
+  let served = [page(['a', 'b'], 'old'), page(['b', 'c'], 'old2')];
+  const calls = mockFetch(async () => served.shift());
+  await A.loadCountryList('392', null);
+  assert.deepEqual(listed(await A.loadCountryList('392', null, true)), [['a', 'b', 'c'], 'old2']); // 겹친 바틀은 한 번만
+  served = [reply(400, err('invalid_cursor')), page(['가', '나'], 'new'), page(['다'], null)];
+  assert.deepEqual(listed(await A.loadCountryList('392', null, true)), [['가', '나'], 'new']);
+  assert.deepEqual(listed(await A.loadCountryList('392', null, true)), [['가', '나', '다'], null]);
+  assert.deepEqual(calls.map((c) => new URL(c.url).searchParams.get('cursor')), [null, 'old', 'old2', null, 'new']);
+});
+
+test('더 보기를 기다리는 동안 언어를 바꿔도, 다시 받는 첫 페이지는 처음 언어로 받는다', async (t) => {
+  t.after(() => setLang('en'));
+  A.clearAtlasListCache();
+  let served = [page(['a'], 'old')];
+  const calls = mockFetch(async () => served.shift());
+  await A.loadCountryList('392', null);
+  served = [reply(400, err('invalid_cursor')), page(['a', 'b'], 'new')];
+  const more = A.loadCountryList('392', null, true);
+  setLang('ko');
+  assert.deepEqual(listed(await more), [['a', 'b'], 'new']);
+  assert.deepEqual(calls.map((c) => new URL(c.url).searchParams.get('lang')), ['en', 'en', 'en']);
+  assert.equal(A.cachedCountryList('392', null), null, '한국어 목록은 아직 받지 않았다');
+});
+
+test('더 보기: 다른 오류면 받아 둔 목록을 그대로 두고 오류를 알린다', async () => {
+  A.clearAtlasListCache();
+  let served = [page(['a'], 'c1'), reply(503, err('service_unavailable'))];
+  const calls = mockFetch(async () => served.shift());
+  await A.loadCountryList('392', null);
+  await assert.rejects(A.loadCountryList('392', null, true), (e) => e.kind === 'server_error');
+  assert.equal(calls.length, 2);
+  assert.deepEqual(listed(A.cachedCountryList('392', null)), [['a'], 'c1']);
+});
+
+test('서버에 못 닿으면 앱에 든 목록에서 한국어·영어 이름·다른 표기·지역으로 찾는다', async () => {
+  A.clearAtlasListCache();
+  mockFetch(async () => new Error('offline'));
+  const found = async (q) => { const p = await A.countryPage('392', { q }); assert.equal(p.source, 'local'); return p.rows.map((b) => b.id); };
+  assert.deepEqual(await found('닷사이'), ['sake_0474']);
+  assert.deepEqual(await found('구보타'), ['sake_0232']);
+  assert.deepEqual(await found('KUBOTA'), ['sake_0232']);
+  assert.deepEqual(await found('yamaguchi'), ['sake_0474', 'sake_9999']);
+  assert.deepEqual(await found('닷사이 야마구치'), []);
 });
 
 test('네트워크 오류·5xx 는 CatalogError 로', async () => {
@@ -117,7 +171,7 @@ test('네트워크 오류·5xx 는 CatalogError 로', async () => {
 const rawReview = (over = {}) => ({
   id: 'r1', product_id: PID, type: 'short', body: null, scores: { sweet: 7, peat_smoky: null },
   analysis: { status: 'not_required', attempts: 0, error_code: null, analyzed_at: null },
-  author: { nickname: 'Taster' }, product: { id: PID, name: 'Macallan 12', category: '위스키', is_active: true },
+  author: { nickname: 'Taster' }, product: { id: PID, name: 'Macallan 12', name_ko: '맥캘란 12', name_en: null, category: '위스키', is_active: true },
   created_at: '2026-11-20T00:00:00Z', updated_at: '2026-11-21T00:00:00Z', ...over,
 });
 
@@ -162,7 +216,7 @@ test('listMine: GET /v1/users/me/reviews, 상품 정보 포함, 비로그인은 
   const p = await reviewApi.listMine(null, 20);
   assert.equal(calls[0].path, '/v1/users/me/reviews');
   assert.equal(calls[0].headers.Authorization, 'Bearer ACCESS-1');
-  assert.deepEqual(p.items[0].product, { id: PID, name: 'Macallan 12', category: '위스키', isActive: true });
+  assert.deepEqual(p.items[0].product, { id: PID, name: 'Macallan 12', names: { n: 'Macallan 12', nk: '맥캘란 12', ne: null }, category: '위스키', isActive: true });
   assert.equal(p.items[0].productId, PID);
   await S.clearSession();
   await assert.rejects(reviewApi.listMine(), (e) => e.code === 'login_required');

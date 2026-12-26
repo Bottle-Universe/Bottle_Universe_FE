@@ -6,12 +6,14 @@ import { File } from 'expo-file-system';
 import { SHARD_ASSETS } from './shardAssets';
 import indexJson from '../../assets/dogam/index.json';
 import { getLang } from '../i18n';
+import type { Names } from './names';
 
 export type Cat = 'sake' | 'wine' | 'beer' | 'whisky';
 // CSV 실데이터 필드 — sub(주종_원문)·desc(설명=소개)·src(출처 발행처)는 소개 구성에 사용
 // radar = 향미 육각 정량 데이터 [과일,꽃,오크,스파이스,스모크,단맛] 각 0~5 (별도 레이더 데이터셋 병합, 있으면)
-export interface DogamBottle { id: string; n: string; cat: Cat; cl: string; abv: number | null; rg: string | null; sub?: string | null; desc?: string | null; src?: string | null; radar?: number[] | null }
-export interface CountryInfo { ko: string; total: number; cats: Partial<Record<Cat, number>> }
+export interface DogamBottle extends Names { id: string; cat: Cat; cl: string; abv: number | null; rg: string | null; sub?: string | null; desc?: string | null; src?: string | null; radar?: number[] | null }
+// named = 한국어·영어 이름을 붙인 바틀 수(scripts/dogam-names.js). 없으면 0
+export interface CountryInfo { ko: string; total: number; cats: Partial<Record<Cat, number>>; named?: number }
 export interface DogamIndex {
   meta: { total: number; generatedFrom: string; countries: number };
   countries: Record<string, CountryInfo>;

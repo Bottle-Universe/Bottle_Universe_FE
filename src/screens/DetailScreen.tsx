@@ -107,7 +107,7 @@ export default function DetailScreen() {
   const flavor = useRemote(serverId && `f:${serverId}`, () => getFlavor(serverId as string));
   const recs = useRemote(serverId && `r:${serverId}`, () => getRecommendations(serverId as string, 5));
   const openRef = (p: ProductRef) => openProduct({
-    id: p.id, name: p.name, brand: p.brand, category: p.category, country: p.country, region: p.region,
+    id: p.id, name: p.name, names: p.names, brand: p.brand, category: p.category, country: p.country, region: p.region,
     abv: p.abv, image_url: p.imageUrl, is_active: true,
   });
 
@@ -133,7 +133,7 @@ export default function DetailScreen() {
   });
   const picked = near.length || masked ? null : similarBottles(d);
   const neighbors = (picked ? picked.bottles.map((b) => ({ b, cross: false })) : near)
-    .map(({ b, cross }) => ({ id: b.id, cross, name: b.ko, sub: b.subKo, cat: b.cat }));
+    .map(({ b, cross }) => ({ id: b.id, cross, names: b.names, sub: b.subKo, cat: b.cat }));
   // 같은 스타일이 없어 같은 주종에서 골랐으면 '비슷한 바틀'이라고 하지 않는다
   const neighborsTitle = picked && !picked.sameStyle ? tr(`More ${BU.cats[d.cat].ko.toLowerCase()}`, `다른 ${BU.cats[d.cat].ko}`) : undefined;
   // 소개 — 시드 본문 또는 데이터셋 설명(PRODUCT_DESCRIPTION_ENABLED 가 켜진 빌드에서만). 영어 화면에서는 한국어 원문을 숨긴다
@@ -197,7 +197,7 @@ export default function DetailScreen() {
         />
         {!masked && !drunk && (
           <Btn block style={{ marginTop: 16 }} label={tr('Add to my universe', '내 우주에 기록하기')}
-            onPress={() => registerTasting({ id: d.id, n: d.ko, iso: d.country, cl: d.cl, cat: d.cat, abv: d.abv, fpos: d.fpos })} />
+            onPress={() => registerTasting({ id: d.id, ...d.names, iso: d.country, cl: d.cl, cat: d.cat, abv: d.abv, fpos: d.fpos })} />
         )}
 
         {!!col.error && (

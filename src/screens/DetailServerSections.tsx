@@ -7,6 +7,9 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { BU, Cat } from '../data/bottles';
 import { C, ink } from '../theme/tokens';
 import { BottleThumb } from '../components/BottleDisplay';
+import { BottleName } from '../components/BottleName';
+import { displayName } from '../data/names';
+import type { Names } from '../data/names';
 import RadarChart from '../components/RadarChart';
 import { Card, Divider, SectionHeader, T, Tag } from '../components/ui';
 import { AXIS_INFO, FLAVOR_AXES } from '../reviews/axes';
@@ -187,7 +190,7 @@ function reasonText(r: Recommendations['items'][number]): string {
   return names.length ? tr(`Similar ${names.join(', ')}`, `비슷한 ${names.join(', ')}`) : tr(`${r.commonAxes} flavor notes in common`, `공통 향미 ${r.commonAxes}개`);
 }
 
-export interface Neighbor { id: string; name: string; sub: string; cat: Cat; cross: boolean }
+export interface Neighbor { id: string; names: Names; sub: string; cat: Cat; cross: boolean }
 
 // ── 비슷한 바틀: 가로로 넘겨 보는 카드(사진 또는 주종 병 그림). 서버 추천(개인화 아님)이 없으면 앱이 고른 바틀 ──
 // neighborsTitle: 앱이 고른 바틀이 같은 스타일이 아닐 때 쓰는 제목(예: '다른 맥주')
@@ -200,7 +203,7 @@ export function SimilarBottles({ remote, neighbors, neighborsTitle, onOpen, onOp
       const local = BU.resolve(it.product.id);
       const cat = local?.cat || catOf(it.product.category);
       return {
-        id: it.product.id, name: local?.ko || it.product.name, cat, cross: it.crossCategory, uri: it.product.imageUrl,
+        id: it.product.id, names: local?.names ?? it.product.names, cat, cross: it.crossCategory, uri: it.product.imageUrl,
         sub: [cat ? BU.cats[cat].ko : '', reasonText(it)].filter(Boolean).join(' · '),
         right: Math.round(it.similarity * 100) + '%', go: () => onOpen(it.product),
       };
@@ -216,19 +219,19 @@ export function SimilarBottles({ remote, neighbors, neighborsTitle, onOpen, onOp
           <Pressable
             key={r.id}
             accessibilityRole="button"
-            accessibilityLabel={[r.name, r.sub, r.cross ? tr('different category', '다른 주종') : '', r.right].filter(Boolean).join(', ')}
+            accessibilityLabel={[displayName(r.names), r.sub, r.cross ? tr('different category', '다른 주종') : '', r.right].filter(Boolean).join(', ')}
             onPress={r.go}
             style={({ pressed }) => ({ width: 136, padding: 10, borderRadius: 18, backgroundColor: C.card, opacity: pressed ? 0.6 : 1 })}
           >
             <View>
-              <BottleThumb cat={r.cat} uri={r.uri} name={r.name} height={96} />
+              <BottleThumb cat={r.cat} uri={r.uri} name={displayName(r.names)} height={96} />
               {!!r.right && (
                 <View style={{ position: 'absolute', top: 6, right: 6, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 8, backgroundColor: 'rgba(9,10,15,0.7)' }}>
                   <T style={{ fontSize: 10.5, color: ink(85) }}>{r.right}</T>
                 </View>
               )}
             </View>
-            <T sb numberOfLines={2} style={{ fontSize: 13.5, lineHeight: 18, marginTop: 8 }}>{r.name}</T>
+            <BottleName of={r.names} numberOfLines={2} style={{ fontSize: 13.5, lineHeight: 18, marginTop: 8 }} />
             <T numberOfLines={1} style={{ fontSize: 11.5, color: C.muted, marginTop: 2 }}>{r.sub}</T>
             {r.cross && <T sb style={{ fontSize: 11, color: C.accent2_700, marginTop: 4 }}>{tr('Different category', '다른 주종')}</T>}
           </Pressable>
