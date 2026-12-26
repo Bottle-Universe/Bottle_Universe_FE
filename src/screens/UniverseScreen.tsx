@@ -23,6 +23,7 @@ import { birthDuration, FLIGHT_MS } from '../three/starBirth';
 import { skyFilters } from '../three/skyFilters';
 import UniverseView from '../three/UniverseView';
 import { BU, Bottle, Cat, subtitleOf } from '../data/bottles';
+import { abvText } from '../data/abv';
 import { originalName } from '../data/names';
 import { atlasIndex } from '../data/atlas';
 import { isFavorite } from '../collection/favorites';
@@ -817,7 +818,7 @@ export default function UniverseScreen() {
                 style={{ height: 1, backgroundColor: C.unkInk, opacity: 0.35, alignSelf: 'stretch', marginVertical: 8, marginHorizontal: 30 }}
               />
               <T style={{ fontSize: 10, letterSpacing: 10 * 0.08 }}>
-                {[(sb.country && countryName(sb.country)) || '', sb.abv + '% vol'].filter(Boolean).join(' · ')}
+                {[(sb.country && countryName(sb.country)) || '', abvText(sb) && abvText(sb) + ' vol'].filter(Boolean).join(' · ')}
               </T>
             </Rise>
           )}

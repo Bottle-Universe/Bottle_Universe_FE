@@ -3,6 +3,7 @@
 // 데이터는 서버 기준(data/atlas.ts): 이름순 50개씩 + 주종 필터, 검색은 서버 /lookup. 서버에 못 닿으면 앱에 든 데이터(오프라인 대비).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Easing, FlatList, Pressable, TextInput, View } from 'react-native';
+import { abvText } from '../data/abv';
 import { BU, Cat } from '../data/bottles';
 import { bus, CountryInfo } from '../lib/events';
 import { countryName, DogamBottle, regionEn, regionName } from '../data/dogam';
@@ -40,7 +41,7 @@ function Rise({ children }: { children: React.ReactNode }) {
 // 탭하면 상세로 접속. 시음=공개, 미시음=???(상세는 마스킹). 등록은 스캔으로만.
 function Row({ b, tasted, onOpen }: { b: DogamBottle; tasted: boolean; onOpen: () => void }) {
   const clKo = BU.clusters[b.cl]?.ko || b.cl;
-  const meta = [BU.cats[b.cat].ko, b.abv != null ? b.abv + '%' : null, regionName(b.rg)].filter(Boolean).join(' · ');
+  const meta = [BU.cats[b.cat].ko, abvText(b), regionName(b.rg)].filter(Boolean).join(' · ');
   return (
     <Pressable
       onPress={onOpen}

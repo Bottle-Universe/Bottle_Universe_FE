@@ -1,5 +1,7 @@
 // tastes.ts — 좋아하는 맛. 술을 몰라도 답할 수 있는 맛 세 가지와, 술마다 어떤 맛이 나는지 적은 표.
 // 고른 맛으로 무엇을 추천할지는 bottleGuide.ts 가 정한다. 화면과 분리해 테스트한다.
+import { abvOf } from './abv';
+import type { HasAbv } from './abv';
 import { BU } from './bottles';
 import type { Cat } from './bottles';
 import { drinkOf } from './starter';
@@ -77,8 +79,8 @@ export const plain = (words: Words): string => words.map((w) => (typeof w === 's
 // head = 문장이나 목록의 첫머리(영어는 대문자로 시작한다)
 export const inline = (t: Taste, head = false): string => (head || getLang() === 'ko' ? tasteName(t) : tasteName(t).toLowerCase());
 
-// "맥주 · 5.3도", "위스키 · 43도". 도수를 모르면 주종만
-export function catLine(g: { cat: Cat; abv: number | null }): string {
-  const v = g.abv && (g.abv < 10 ? g.abv : Math.round(g.abv));
-  return BU.cats[g.cat].ko + (v ? ' · ' + tr(`${v}%`, `${v}도`) : '');
+// "맥주 · 5.3도", "위스키 · 43도", 추정치면 "와인 · 약 14도". 도수를 모르면 주종만
+export function catLine(g: HasAbv): string {
+  const a = abvOf(g);
+  return BU.cats[g.cat].ko + (!a ? '' : ' · ' + (a.about ? tr(`~${a.v}%`, `약 ${a.v}도`) : tr(`${a.v}%`, `${a.v}도`)));
 }

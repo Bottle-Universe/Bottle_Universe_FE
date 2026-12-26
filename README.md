@@ -98,7 +98,7 @@ npx expo start --clear        # QR을 Expo Go(실기기)로 스캔
 
 ```
 src/                       프론트엔드 (Expo / React Native / TypeScript)
-  data/         데이터 계층 — 시드 바틀, 시음 레코드, 도감 로더, 저장 추상화(storage/db), 길잡이 별 고르기(guides), 이름을 아는 술 목록(starter), 좋아하는 맛(tastes), 바틀 길잡이의 추천 리스트(bottleGuide)
+  data/         데이터 계층 — 시드 바틀, 시음 레코드, 도감 로더, 저장 추상화(storage/db), 길잡이 별 고르기(guides), 이름을 아는 술 목록(starter), 도수 보여 주기(abv), 좋아하는 맛(tastes), 바틀 길잡이의 추천 리스트(bottleGuide)
   scan/         스캔 인식 클라이언트 — recognizer(백엔드 API 호출 + 응답→내부 타입 매핑)
   three/        3D 엔진 — UniverseEngine(코어) · UniverseView(GL+터치) · textures(지도 래스터라이저) · places·sky(별 자리와 배경, 영상과 공용)
   recap/        내 우주 영상 — timeline(장면 시간표) · scene(별과 지구) · shapes(카드·띠·행성) · overlay(영상의 글자) · poster(이미지의 글자) · make(만들기)

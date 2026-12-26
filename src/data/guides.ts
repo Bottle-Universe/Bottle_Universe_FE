@@ -85,7 +85,7 @@ const asProduct = (id: string, names: Names, category: string, abv: number | nul
   ({ id, name: names.n, names, brand: '', category, country: '', region: '', abv, image_url: null, is_active: true });
 const CAT_SERVER: Record<Cat, string> = { whisky: '위스키', wine: '와인', beer: '맥주', sake: '사케' };
 
-// 점수가 없는 술 — 같은 종류에서 도수가 가까운 순
+// 점수가 없는 술 — 같은 종류에서 도수가 가까운 순. 와인은 도수가 대부분 추정치라(abv.ts) 견주지 않고, 널리 알려진 순서(starter.ts) 그대로
 export function kindGuides(b: GuideBase, skip: Skip): Guide[] {
   const kind = kindOf(b);
   if (!kind || !KIND[kind]) return [];
@@ -93,7 +93,7 @@ export function kindGuides(b: GuideBase, skip: Skip): Guide[] {
   for (const s of BU.list) {
     if (s.cat === b.cat && !starterOf(s.id) && kindOf(s) === kind) pool.push({ id: s.id, names: s.names, abv: s.abv || null });
   }
-  const gap = (v: number | null) => (v && b.abv > 0 ? Math.abs(v - b.abv) : 0);
+  const gap = (v: number | null) => (b.cat !== 'wine' && v && b.abv > 0 ? Math.abs(v - b.abv) : 0);
   return keep(pool.sort((x, y) => gap(x.abv) - gap(y.abv)), b, skip).slice(0, GUIDE_MAX)
     .map((o, i) => ({ id: o.id, names: o.names, cat: b.cat, near: 0.5 - i * 0.12, why: { kind }, product: asProduct(o.id, o.names, CAT_SERVER[b.cat], o.abv) }));
 }

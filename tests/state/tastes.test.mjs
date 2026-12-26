@@ -27,12 +27,12 @@ test('맛을 적어 둔 술 63종 — 모두 앱이 아는 술이고 한글 이�
   }
 });
 
-test('주종과 도수 — 10도부터는 반올림하고, 모르면 주종만', () => {
-  assert.equal(catLine({ cat: 'beer', abv: 5.3 }), '맥주 · 5.3도');
-  assert.equal(catLine({ cat: 'wine', abv: 13.5 }), '와인 · 14도');
-  assert.equal(catLine({ cat: 'sake', abv: null }), '사케');
+test('주종과 도수 — 라벨에 적힌 대로, 모르면 주종만', () => {
+  assert.equal(catLine({ id: 'beer_x', cat: 'beer', abv: 5.3 }), '맥주 · 5.3도');
+  assert.equal(catLine(drinkOf('wine_037250')), '와인 · 13.5도');
+  assert.equal(catLine({ id: 'sake_x', cat: 'sake', abv: null }), '사케');
   setLang('en');
-  assert.equal(catLine({ cat: 'beer', abv: 5.3 }), 'Beer · 5.3%');
+  assert.equal(catLine({ id: 'beer_x', cat: 'beer', abv: 5.3 }), 'Beer · 5.3%');
 });
 
 test('저장된 맛 읽기 — 셋이 온전하지 않으면 고르기 전으로', () => {
