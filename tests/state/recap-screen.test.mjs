@@ -33,7 +33,7 @@ const { authorizedFetch, clearSession, setSession } = await import('../../src/au
 const { setLang } = await import('../../src/i18n/index.ts');
 const { default: RecapScreen } = await import('../../src/screens/RecapScreen.tsx');
 
-const FILMS = { video: 'file:///v.mp4', posters: ['file:///1.png', 'file:///2.png', 'file:///3.png'] };
+const FILMS = { video: 'file:///v.mp4', image: 'file:///i.png' };
 let root = null, box = null, api = null;
 const settle = () => act(async () => { await sleep(15); });
 async function mount() {
@@ -57,43 +57,37 @@ const press = async (label) => {
   await act(async () => { hit.onPress(); });
   await settle();
 };
-// 별 지도를 n 번째 장까지 넘긴다
-const swipe = (n) => act(async () => { const pages = find((p) => p.pagingEnabled); pages.onScroll({ nativeEvent: { contentOffset: { x: n * pages.children[0].props.style.width } } }); });
-const preview = async () => { await mount(); await press('영상 만들기'); await act(async () => { recapMake.jobs.at(-1).finish(FILMS); }); };
+const preview = async (made = FILMS) => { await mount(); await press('영상 만들기'); await act(async () => { recapMake.jobs.at(-1).finish(made); }); };
 
 beforeEach(async () => { setLang('ko'); saves.length = shared.length = 0; full = null; recapMake.__reset(); await clearSession(); secure.__reset(); asyncStore.__reset(); mockFetch(async () => reply(404, {})); });
 afterEach(async () => { await act(async () => { root.unmount(); }); BU.resetTasted([]); setLang('en'); });
 
-test('별 지도를 넘기다 영상에 다녀오면 첫 장부터 보이고, 늘 보이는 장을 공유한다', async () => {
+test('영상과 이미지를 오가도 늘 보이는 것을 공유한다', async () => {
   await preview();
-  await press('공유하기');
-  await press('별 지도');
-  await press('공유하기');
-  await swipe(2);
-  await press('공유하기');
-  await press('별 지도'); // 이미 보고 있는 탭을 다시 눌러도 보던 장에 머문다
-  await press('공유하기');
-  await press('영상');
-  await press('별 지도');
-  await press('공유하기');
-  await swipe(-0.6); await press('공유하기'); // 끝에서 더 당겨도 있는 장만 공유한다
-  await swipe(2.6); await press('공유하기');
-  assert.deepEqual(shared.map((s) => s.url), [FILMS.video, ...[0, 2, 2, 0, 0, 2].map((i) => FILMS.posters[i])]);
+  for (const tab of [null, '이미지', '이미지', '영상', '이미지']) { if (tab) await press(tab); await press('공유하기'); }
+  assert.deepEqual(shared.map((s) => s.url), [FILMS.video, FILMS.image, FILMS.image, FILMS.video, FILMS.image]);
 });
 
-test('모두 저장이 도중에 실패하면, 다시 누를 때 남은 장만 넣는다', async () => {
+test('영상과 이미지는 따로 저장하고, 실패하면 다시 누를 수 있다', async () => {
   await preview();
-  await press('별 지도');
-  full = FILMS.posters[1];
-  await press('모두 저장');
-  assert.deepEqual(saves, [[FILMS.posters[0], false]]);
+  await press('이미지');
+  full = FILMS.image;
+  await press('저장');
+  assert.deepEqual(saves, []);
   full = null;
-  await press('모두 저장');
-  assert.deepEqual(saves.map(([uri]) => uri), FILMS.posters);
+  await press('저장');
+  assert.deepEqual(saves, [[FILMS.image, false]]);
   assert.equal(find((p) => p.label === '저장됨').disabled, true);
-  await press('영상'); // 영상은 따로 저장한다
+  await press('영상');
   await press('저장');
   assert.deepEqual(saves.at(-1), [FILMS.video, true]);
+});
+
+test('이름을 숨겨 이미지가 없으면 탭 없이 영상만 보여 준다', async () => {
+  await preview({ video: FILMS.video, image: null });
+  assert.equal(find((p) => p.accessibilityRole === 'tablist'), null);
+  await press('공유하기');
+  assert.deepEqual(shared.map((s) => s.url), [FILMS.video]);
 });
 
 test('화면을 열 때와 닫을 때 파일을 지우고, 만들던 중이면 멈춘다', async () => {

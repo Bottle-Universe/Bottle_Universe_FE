@@ -20,9 +20,9 @@ native.BuVideo = {
   append: (_px, i) => act('append', i),
   finish: async () => act('finish'),
   cancel: () => act('cancel'),
-  still: (uri) => { act('still'); fs.write(uri); },
+  still: (uri, _px, w, h, texts, pics) => { act('still', w, h, texts.length > 100, pics.length); fs.write(uri); },
   measure: (texts) => texts.map((t) => t.length * 60),
-  picture: (_uri, _texts, px) => { px.fill(255); for (let y = 20; y < 780; y++) px.fill(30, (y * 240 + 80) * 4, (y * 240 + 160) * 4); return [240, 792]; }, // 흰 바탕의 병
+  picture: (uri, _texts, px) => { if (/sea\.jpg$/.test(uri)) act('sea'); px.fill(255); for (let y = 20; y < 780; y++) for (let x = 80; x < 160; x++) px.fill(30, (y * 240 + x) * 4, (y * 240 + x) * 4 + 3); return [240, 792]; }, // 흰 바탕의 병
 };
 const { makeRecap } = await import('../../src/recap/make.ts');
 const { setLang } = await import('../../src/i18n/index.ts');
@@ -38,25 +38,27 @@ const photos = (wait) => mockFetch(async (c) => { await wait; return reply(200, 
 beforeEach(() => { setLang('ko'); log = []; on = {}; fs.__reset(); glStub.__reset(); AppState.__set('active'); photos(); });
 afterEach(() => { AppState.__set('active'); setLang('en'); });
 
-test('기록마다 사진을 받고, 모든 프레임을 차례로 쓴 뒤 별 지도까지 만든다', async () => {
+test('기록마다 사진을 받고, 모든 프레임을 차례로 쓴 뒤 이미지까지 만든다', async () => {
   const calls = photos(), steps = [];
   const made = await make({ onProgress: (p) => steps.push(p) }).done;
   assert.deepEqual(calls.map((c) => c.path).sort(), RECORDS.map((r) => `/v1/products/${r.id}`));
   assert.deepEqual(log[0], ['start', 1080, 1920, 30]);
-  assert.deepEqual(names(), ['start', 'append', 'finish', 'still', 'cancel']);
+  assert.deepEqual(names(), ['start', 'append', 'finish', 'sea', 'still', 'cancel']);
+  assert.deepEqual(log.find(([name]) => name === 'still'), ['still', 1080, 1920, true, 1]); // 바다를 채운 이름들과 앱 아이콘
   const frames = log.filter(([name]) => name === 'append').map(([, i]) => i);
   assert.ok(frames.length > 600 && frames.every((f, i) => f === i), `${frames.length} 프레임`);
   assert.ok(steps.every((p, i) => !i || p >= steps[i - 1]) && steps.at(-1) === 1);
   assert.match(made.video, /^file:\/\/\/cache\/recap\/\d+\/나의 우주\.mp4$/);
-  assert.equal(made.posters.length, 1);
-  assert.ok([made.video, ...made.posters].every((uri) => fs.files.has(uri)));
+  assert.match(made.image, /^file:\/\/\/cache\/recap\/\d+\/나의 우주\.png$/);
+  assert.ok([made.video, made.image].every((uri) => fs.files.has(uri)));
   assert.deepEqual(glStub.contexts, { made: 1, gone: 1 });
 });
 
-test('이름을 숨기면 상품을 조회하지 않고 별 지도도 만들지 않는다', async () => {
+test('이름을 숨기면 상품을 조회하지 않고 이름으로 채우는 이미지도 만들지 않는다', async () => {
   const calls = photos(), made = await make({ names: false }).done;
   assert.equal(calls.length, 0);
-  assert.deepEqual(made.posters, []);
+  assert.equal(made.image, null);
+  assert.ok(!names().includes('still'));
 });
 
 test('취소하면 만들던 파일을 바로 지우고, 다음 영상은 앞의 정리가 끝난 뒤에 시작한다', async () => {
@@ -68,7 +70,7 @@ test('취소하면 만들던 파일을 바로 지우고, 다음 영상은 앞의
   assert.equal(await first.done, null);
   assert.deepEqual(left(), []);
   assert.ok(await second.done);
-  assert.deepEqual(names(), ['start', 'append', 'cancel', 'start', 'append', 'finish', 'still', 'cancel']);
+  assert.deepEqual(names(), ['start', 'append', 'cancel', 'start', 'append', 'finish', 'sea', 'still', 'cancel']);
 });
 
 test('사진을 받는 동안 취소해도 받은 사진이 남지 않는다', async () => {
@@ -103,14 +105,14 @@ test('만드는 도중에 앱을 나가면 돌아와서 처음부터 다시 만�
   assert.equal(names().filter((name) => name === 'finish').length, 1);
 });
 
-test('영상을 마무리하는 사이 앱을 나가면 돌아온 뒤에 별 지도를 그린다', async () => {
+test('영상을 마무리하는 사이 앱을 나가면 돌아온 뒤에 이미지를 그린다', async () => {
   on.finish = () => AppState.__set('background');
   const job = make();
   await until(() => names().at(-1) === 'finish');
   await sleep(250);
   assert.equal(names().at(-1), 'finish');
   AppState.__set('active');
-  assert.equal((await job.done).posters.length, 1);
+  assert.ok((await job.done).image);
   assert.equal(glStub.used.background, undefined);
 });
 

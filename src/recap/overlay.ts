@@ -1,4 +1,4 @@
-// 영상과 별 지도 위의 글자 — 인스타그램 스토리 권장 여백(위 14%, 양옆 6%)을 피해 제목은 269px 아래에 둔다. 서비스 라벨은 늘 맨 아래에 둔다.
+// 영상 위의 글자 — 인스타그램 스토리 권장 여백(위 14%, 양옆 6%)을 피해 제목은 269px 아래에 둔다. 서비스 라벨은 늘 맨 아래에 둔다.
 // 마신 양·도수·순위로 읽힐 말은 쓰지 않는다(Apple 심사 1.4.3). 술은 '병'이 아니라 '종'으로 센다.
 import { BU } from '../data/bottles';
 import type { Cat, TastedRecord } from '../data/bottles';
@@ -32,7 +32,7 @@ export interface Stage {
 export interface Options {
   records: TastedRecord[]; names: boolean;
   nickname: string | null; // 제목에 쓸 이름. 없으면 '나의 우주'
-  art: { logo: string; shade: string }; // 그림 파일 uri
+  art: { logo: string; icon: string }; // 그림 파일 uri — 로고(영상) · 앱 아이콘(이미지)
   measure: (texts: string[], font: string) => number[]; // 글자 크기 100 일 때의 폭
 }
 
@@ -40,12 +40,17 @@ const SB = 'Pretendard-SemiBold', RG = 'Pretendard-Regular', NUM = 'SpaceGrotesk
 const hex = (c: string) => c.replace('#', '');
 const GOLD = hex(C.gold), WHITE = 'ffffff', SOFT = hex(C.muted), PALE = 'e6e5ec';
 const catName = (c: Cat) => BU.cats[c].ko;
-const stars = (n: number) => tr(`${n} ${n === 1 ? 'star' : 'stars'}`, `별 ${n}개`);
-const blend = (a: string, b: string, k: number) => [0, 2, 4].map((i) => Math.round(mix(parseInt(a.slice(i, i + 2), 16), parseInt(b.slice(i, i + 2), 16), k)).toString(16).padStart(2, '0')).join('');
-const countries = (n: number) => tr(`${n} ${n === 1 ? 'country' : 'countries'}`, `${n}개 나라`);
+export const stars = (n: number) => tr(`${n} ${n === 1 ? 'star' : 'stars'}`, `별 ${n}개`);
+export const blend = (a: string, b: string, k: number) => [0, 2, 4].map((i) => Math.round(mix(parseInt(a.slice(i, i + 2), 16), parseInt(b.slice(i, i + 2), 16), k)).toString(16).padStart(2, '0')).join('');
+// 닉네임이 없으면 '나의 우주'
+export const titleOf = (nickname: string | null) => {
+  const owner = nickname ? tr(`${nickname}'s`, `${nickname}의`) : tr('My', '나의');
+  return tr(`${owner} Universe`, `${owner} 우주`);
+};
+export const countries = (n: number) => tr(`${n} ${n === 1 ? 'country' : 'countries'}`, `${n}개 나라`);
 
 // 글자 폭은 크기에 비례하므로 크기 100 일 때의 폭만 재서 기억한다
-function ruler(measure: Options['measure'], font = SB) {
+export function ruler(measure: Options['measure'], font = SB) {
   const known = new Map<string, number>();
   return (text: string, size: number) => {
     if (!known.has(text)) known.set(text, measure([text], font)[0]);
@@ -146,7 +151,7 @@ export function makeOverlay(stage: Stage, o: Options): (t: number) => { texts: T
   const families: Record<string, number> = {};
   list.filter((s) => s.cat === top).forEach((s) => { families[s.cl] = (families[s.cl] || 0) + 1; });
   const family = BU.clusters[Object.entries(families).sort((a, b) => b[1] - a[1])[0][0]]?.ko;
-  const owner = o.nickname ? tr(`${o.nickname}'s`, `${o.nickname}의`) : tr('My', '나의'), title = tr(`${owner} Universe`, `${owner} 우주`);
+  const title = titleOf(o.nickname);
   const years = new Set(list.filter((s) => s.at).map((s) => new Date(s.at).getFullYear())).size > 1;
   const month = (at: number) => new Date(at).toLocaleDateString(locale(), { month: 'long', ...(years && { year: 'numeric' }) });
 
@@ -345,76 +350,4 @@ export function makeOverlay(stage: Stage, o: Options): (t: number) => { texts: T
     put(tr('App Store is a service mark of Apple Inc., registered in the U.S. and other countries.', 'App Store는 미국 및 다른 국가에 등록된 Apple Inc.의 서비스 마크입니다.'), LABEL, 24, RG, hex(C.neutral600), T.outro + 1.2, T.end + 9);
     return { texts, pics: [{ uri: o.art.logo, x: logo.x - logo.size / 2, y: logo.y - logo.size / 2, w: logo.size, h: logo.size, alpha: mix(0.95, 1, k) }] };
   };
-}
-
-// ── 나의 별 지도 ─────────────────────────────────────
-// 모든 이름을 담은 이미지. 위는 별자리, 아래는 주종별 이름. 이름이 많으면 글자가 너무 작아지지 않게 여러 장으로 나눈다.
-export const PAGE = 50; // 한 장에 담는 이름 수
-export interface Poster { only: Set<number> | null; texts: Txt[]; pics: Pic[] }
-interface Group { cat: Cat; total: number; ids: number[] }
-
-// 주종 순서로 이어 담고, 한 장에 PAGE 개를 넘지 않게 고르게 나눈다
-export function pages(list: Star[]): Group[][] {
-  const cats: Cat[] = ['whisky', 'wine', 'beer', 'sake'], of = (cat: Cat, ids: number[]) => ids.filter((i) => list[i].cat === cat);
-  const every = list.map((_, i) => i), all = cats.flatMap((cat) => of(cat, every)), size = Math.ceil(all.length / Math.ceil(all.length / PAGE));
-  const out: Group[][] = [];
-  for (let k = 0; k < all.length; k += size) {
-    const ids = all.slice(k, k + size);
-    out.push(cats.map((cat) => ({ cat, total: of(cat, every).length, ids: of(cat, ids) })).filter((g) => g.ids.length));
-  }
-  return out;
-}
-
-// 이름을 줄바꿈하며 흘려 넣고, 높이에 맞는 가장 큰 글자 크기를 고른다
-const DOT = '  ·  ', HEAD = 40, SKIP = 16, LINE = 1.5;
-const ROOM = { top: 1054, tall: 650 }; // 이름을 적는 자리
-export function flow(groups: string[][], measure: Options['measure'], tall = ROOM.tall, wide = 956) {
-  const gap = measure([DOT], RG)[0] / 100, widths = groups.map((g) => measure(g, RG).map((w) => w / 100));
-  const wrap = (size: number) => groups.map((names, j) => {
-    const lines: string[] = []; let line = '', used = 0;
-    names.forEach((name, i) => {
-      const w = widths[j][i] * size;
-      if (line && used + gap * size + w > wide) { lines.push(line); line = name; used = w; } else { used += (line ? gap * size : 0) + w; line = line ? line + DOT + name : name; }
-    });
-    return [...lines, line];
-  });
-  const height = (rows: string[][], size: number) => rows.reduce((sum, r) => sum + HEAD + r.length * size * LINE, 0) + (groups.length - 1) * SKIP;
-  let size = 44, rows = wrap(size);
-  while (height(rows, size) > tall && size > 8) { size -= 0.5; rows = wrap(size); }
-  return { size, rows, height: height(rows, size) };
-}
-
-function period(list: Star[]): string {
-  const at = list.map((s) => s.at).filter(Boolean);
-  if (!at.length) return '';
-  const a = new Date(at[0]), b = new Date(at[at.length - 1]), year = (d: Date) => d.getFullYear();
-  const en = (d: Date) => d.toLocaleDateString('en-US', { month: 'short' });
-  if (year(a) !== year(b)) return tr(`${en(a)} ${year(a)} – ${en(b)} ${year(b)}`, `${year(a)}년 ${a.getMonth() + 1}월 – ${year(b)}년 ${b.getMonth() + 1}월`);
-  if (a.getMonth() === b.getMonth()) return tr(`${en(a)} ${year(a)}`, `${year(a)}년 ${a.getMonth() + 1}월`);
-  return tr(`${en(a)} – ${en(b)} ${year(a)}`, `${year(a)}년 ${a.getMonth() + 1}–${b.getMonth() + 1}월`);
-}
-
-export function makePosters(stage: Stage, o: Options): Poster[] {
-  const list = stage.stars, split = pages(list);
-  const about = [period(list), tr(stars(list.length), `별 ${list.length}`), ...(stage.homes.length ? [tr(countries(stage.homes.length), `나라 ${stage.homes.length}`)] : [])];
-  return split.map((groups, page) => {
-    const texts: Txt[] = [], fit = flow(groups.map((g) => g.ids.map((i) => list[i].name)), o.measure);
-    const put = (text: string, x: number, y: number, size: number, font: string, color: string, more: Partial<Txt> = {}) => texts.push({ text, x, y, size, font, color, alpha: 1, maxWidth: 1000, ...more });
-    put('Bottle Universe', 456, LABEL, 32, NUM, WHITE, { align: 'left' });
-    put(tr('My Star Map', '나의 별 지도'), W / 2, 312, 88, SB, WHITE);
-    put([...about, ...(split.length > 1 ? [`${page + 1}/${split.length}`] : [])].filter(Boolean).join('  ·  '), W / 2, 398, 38, RG, PALE);
-    let y = ROOM.top + (ROOM.tall - fit.height) / 2;
-    groups.forEach((g, j) => {
-      put(`${catName(g.cat)} ${g.total}`, W / 2, y + 16, 28, SB, hex(CAT_INK[g.cat]));
-      y += HEAD;
-      for (const line of fit.rows[j]) { put(line, W / 2, y + fit.size * 0.72, fit.size, RG, 'f6f5fa'); y += fit.size * LINE; }
-      y += SKIP;
-    });
-    const { logo, shade } = o.art;
-    return {
-      only: split.length > 1 ? new Set(groups.flatMap((g) => g.ids)) : null, texts,
-      // 글자 뒤만 살짝 가라앉힌다
-      pics: [{ uri: shade, x: 0, y: 994, w: W, h: H - 994, alpha: 1 }, { uri: logo, x: 390, y: LABEL - 31, w: 58, h: 58, alpha: 1 }],
-    };
-  });
 }

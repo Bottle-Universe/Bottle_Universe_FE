@@ -1,4 +1,4 @@
-// 내 우주 영상 전체 — 앱의 장면(RecapScene)을 그대로, 그리기만 흉내 내는 GL 로 돌려 모든 순간의 글자와 별 지도를 살핀다
+// 내 우주 영상 전체 — 앱의 장면(RecapScene)을 그대로, 그리기만 흉내 내는 GL 로 돌려 모든 순간의 글자와 이미지를 살핀다
 import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -6,8 +6,9 @@ import * as THREE from 'three';
 import { fakeGL } from '../auth/stubs/expo-gl.mjs';
 globalThis.require = createRequire(new URL('../../src/three/places.ts', import.meta.url)); // 앱에서는 Metro 가 읽어 주는 지도 JSON
 const { RecapScene } = await import('../../src/recap/scene.ts');
-const { makeOverlay, makePosters, PAGE, pages } = await import('../../src/recap/overlay.ts');
-const { catsOf, CHART, frameOf, planOf, SKY, toStars } = await import('../../src/recap/stars.ts');
+const { makeOverlay } = await import('../../src/recap/overlay.ts');
+const { HORIZON, makePoster, SHORE, waves } = await import('../../src/recap/poster.ts');
+const { broadside, catsOf, CHART, frameOf, planOf, SKY, toStars } = await import('../../src/recap/stars.ts');
 const { dress } = await import('../../src/recap/cast.ts');
 const { FOCUS, H, MIDDLE, POLE, timeline, VIEW, W } = await import('../../src/recap/timeline.ts');
 const { GLOBE_R } = await import('../../src/three/places.ts');
@@ -32,11 +33,14 @@ const sample = (n, dated = true) => Array.from({ length: n }, (_, i) => {
   return { id: `b${i}`, n: name + more, nk: ko && ko + more, ne: en && en + more, cat, cl, iso, abv: null, ...(dated && { at: new Date(2026, i % 12, 1 + (i % 28)).getTime() }) };
 });
 
+// 흰 바탕에 선 병 그림
+const bottle = (_uri, _texts, px) => { px.fill(255); for (let y = 20; y < 780; y++) for (let x = 80; x < 160; x++) px.fill(30, (y * 240 + x) * 4, (y * 240 + x) * 4 + 3); return [240, 792]; };
+
 async function setup(records, { names = true, nickname = null } = {}) {
   const stars = toStars(records), { radar } = tasteProfile(records);
-  const props = { photo: async () => null, picture: (_, __, px) => { px.fill(255); for (let y = 20; y < 780; y++) px.fill(30, (y * 240 + 80) * 4, (y * 240 + 160) * 4); return [240, 792]; }, measure, art: {} };
+  const props = { photo: async () => null, picture: bottle, measure, art: {} };
   const deck = names ? await dress(stars, catsOf(stars), radar, props) : { cards: [], main: 0 }, time = timeline(planOf(stars, radar, deck.main));
-  const stage = new RecapScene(gl, stars, time, radar, deck), options = { records, names, nickname, measure, art: { logo: 'logo', shade: 'shade' } };
+  const stage = new RecapScene(gl, stars, time, radar, deck), options = { records, names, nickname, measure, art: { logo: 'logo', icon: 'icon' } };
   return { stage, time, options, overlay: makeOverlay(stage, options) };
 }
 const frames = ({ time, overlay }) => Array.from({ length: Math.ceil(time.end * 30) }, (_, i) => ({ t: i / 30, ...overlay(i / 30) }));
@@ -81,21 +85,21 @@ test('이름은 앱 언어로 보여 주고, 번역이 없으면 라벨의 이�
   }
 });
 
-test('빈티지만 다른 와인은 영상과 별 지도에서 구별된다', async () => {
+test('빈티지만 다른 와인은 영상과 이미지에서 구별된다', async () => {
   const names = ['Barton 2006 Réserve (Margaux)', 'Barton 2007 Réserve (Margaux)', 'Barton 2010 Réserve (Margaux)'];
   const s = await setup(names.map((n, i) => ({ id: `w${i}`, n, nk: null, ne: null, cat: 'wine', cl: 'red', iso: '250', abv: null, at: new Date(2026, i, 1).getTime() })));
-  const film = spoken(s), map = makePosters(s.stage, s.options)[0].texts.flatMap((x) => x.text.split('  ·  '));
-  for (const name of ['Barton 2006 Réserve', 'Barton 2007 Réserve', 'Barton 2010 Réserve']) assert.ok(film.includes(name) && map.includes(name), name);
+  const film = spoken(s), image = floating(makePoster(s.stage, s.options).texts.filter((x) => x.flat)).flatMap((r) => r.names.map((x) => x.name));
+  for (const name of ['Barton 2006 Réserve', 'Barton 2007 Réserve', 'Barton 2010 Réserve']) assert.ok(film.includes(name) && image.includes(name.replace(/ /g, '')), name);
 });
 
 // ── 별자리와 지구 ── 별의 자리는 id 마다 다르므로 id 를 바꿔 가며 여러 모양의 별자리를 만든다
 const SHAPES = [1, 2, 3, 4, 5, 6, 8, 42].flatMap((n) => Array.from({ length: 12 }, (_, k) => sample(n).map((r) => ({ ...r, id: `${k}-${r.id}` }))));
 
-test('별이 몇 개든 얼마나 흩어져 있든, 영상과 별 지도에서 모두 제목과 글자 사이에 들어온다', () => {
+test('별이 몇 개든 얼마나 흩어져 있든, 영상과 이미지에서 모두 제목과 글자 사이에 들어온다', () => {
   const cam = new THREE.PerspectiveCamera(50, W / H, 0.1, 2000);
   for (const records of SHAPES) for (const room of [SKY, CHART]) {
-    const stars = toStars(records), { center: [x, y, z], far } = frameOf(stars, room);
-    cam.position.set(x + far * Math.sin(POLE) * Math.sin(VIEW), y + far * Math.cos(POLE), z + far * Math.sin(POLE) * Math.cos(VIEW));
+    const stars = toStars(records), th = room === CHART ? broadside(stars) : VIEW, { center: [x, y, z], far } = frameOf(stars, room, th);
+    cam.position.set(x + far * Math.sin(POLE) * Math.sin(th), y + far * Math.cos(POLE), z + far * Math.sin(POLE) * Math.cos(th));
     cam.lookAt(x, y, z); cam.updateMatrixWorld();
     for (const s of stars) {
       const p = new THREE.Vector3(...s.sky).project(cam);
@@ -145,7 +149,7 @@ test('마신 양으로 읽힐 말을 쓰지 않고, 언어가 섞이지 않는�
   for (const lang of ['ko', 'en']) for (const n of [1, 42]) {
     setLang(lang);
     const s = await setup(sample(n)), T = s.time;
-    for (const { t, texts } of [...frames(s), ...makePosters(s.stage, s.options).map((p) => ({ t: 0, texts: p.texts }))]) for (const { text } of texts) {
+    for (const { t, texts } of [...frames(s), { t: 0, texts: makePoster(s.stage, s.options).texts }]) for (const { text } of texts) {
       assert.doesNotMatch(text, /\d\s*(병|잔|bottle|glass)|drank|마신|ABV|undefined|NaN|Invalid/i, text);
       if (text.includes('%')) assert.ok(/^\d+%$/.test(text) && t > T.taste && t < T.finale + 0.4, `${t} ${text}`); // 향과 맛의 몫에만 쓴다
       if (lang === 'en') assert.doesNotMatch(text, /[가-힣]/, text);
@@ -178,7 +182,7 @@ test('기록한 때를 모르면 날짜를 지어내지 않는다', async () => 
   setLang('ko');
   for (const n of [1, 8]) {
     const s = await setup(sample(n, false));
-    for (const x of [...spoken(s), ...makePosters(s.stage, s.options).flatMap((p) => p.texts.map((y) => y.text))]) assert.doesNotMatch(x, /1970|\d월|undefined|NaN|Invalid/, x);
+    for (const x of [...spoken(s), ...makePoster(s.stage, s.options).texts.map((y) => y.text)]) assert.doesNotMatch(x, /1970|\d월|undefined|NaN|Invalid/, x);
   }
 });
 
@@ -190,18 +194,84 @@ test('관심 표시한 술을 지구본에서 먼저 보여 준다', async () =>
   assert.match(await line(), /닷사이 23 외 1종$/);
 });
 
-test('별 지도는 모든 이름을 한 번씩 담고, 많으면 여러 장으로 나눈다', async () => {
-  setLang('ko');
-  for (const [n, sheets] of [[1, 1], [5, 1], [42, 1], [50, 1], [51, 2], [300, 6]]) {
-    const s = await setup(sample(n)), posters = makePosters(s.stage, s.options), split = pages(s.stage.stars);
-    assert.equal(posters.length, sheets, `${n}`);
-    assert.deepEqual(split.flat().flatMap((g) => g.ids).sort((a, b) => a - b), s.stage.stars.map((_, i) => i));
-    split.forEach((groups) => assert.ok(groups.reduce((sum, g) => sum + g.ids.length, 0) <= PAGE));
-    const all = posters.flatMap((p) => p.texts.map((x) => x.text)).join('  ·  ').split('  ·  ');
-    for (const star of s.stage.stars) assert.ok(all.includes(star.name), `${n} ${star.name}`);
-    posters.forEach((p) => {
-      assert.equal(p.only === null, posters.length === 1);
-      for (const x of p.texts) { const [l, top, r, b] = boxOf(x); assert.ok(l >= 24 && r <= W - 24 && top > 0 && b < H - 40, `${n} ${x.text}`); }
+// ── 이미지: 이름의 바다 ──
+const span = (x) => { const w = (measure([x.text])[0] * x.size) / 100 + (x.tracking ?? 0) * ([...x.text].length - 1), l = x.align === 'left' ? x.x : x.x - w / 2; return [l, l + w]; };
+const poster = async (n, o) => { const s = await setup(sample(n), o), { texts, pics } = makePoster(s.stage, s.options); return { ...s, pics, sea: texts.filter((x) => x.flat), rest: texts.filter((x) => !x.flat) }; };
+// 눕힌 글자를 줄마다 모아 이름으로 되돌린다. 가까운 줄은 글자마다, 먼 줄은 이름마다 놓여 있다 → { name(빈칸 없이), l, r, size, tall, alpha }
+function floating(sea) {
+  const rows = new Map(); for (const x of sea) rows.set(x.y, [...(rows.get(x.y) ?? []), x]);
+  return [...rows].sort((a, b) => b[0] - a[0]).map(([y, row]) => ({ y, names: row.map((x) => ({ x, l: span(x)[0], r: span(x)[1] })).sort((a, b) => a.l - b.l).reduce((all, { x, l, r }) => {
+    const last = all.at(-1), text = x.text.replace(/ /g, '');
+    if (last && l - last.r < x.size) { last.name += text; last.r = r; } else all.push({ name: text, l, r, size: x.size, tall: x.size * x.flat, alpha: x.alpha });
+    return all;
+  }, []) }));
+}
+
+test('모든 술의 이름이 바다에 비치고, 이름이 모자라면 되풀이해 물결을 끝까지 채운다', async () => {
+  for (const lang of ['ko', 'en']) for (const n of [1, 2, 3, 8, 42, 300]) {
+    setLang(lang);
+    const { stage, sea } = await poster(n), rows = floating(sea), seen = new Set(rows.flatMap((r) => r.names.map((x) => x.name)));
+    assert.equal(rows.length, waves().length);
+    for (const { y, names } of rows) {
+      const { size } = names[0], why = `${lang} ${n} ${Math.round(y)}`;
+      assert.ok(names[0].l <= size * 1.6 && names.at(-1).r >= W - size * 1.6, `${why} 끝까지 ${names[0].l} ${names.at(-1).r}`);
+      names.slice(1).forEach((x, i) => assert.ok(Math.abs(x.l - names[i].r - size * 1.5) < size * 0.2, `${why} 사이 ${x.l - names[i].r}`)); // 겹치지도, 비지도 않는다
+    }
+    const bare = stage.stars.map((s) => s.name.replace(/ /g, ''));
+    for (const name of bare) assert.ok(seen.has(name), `${lang} ${n} ${name}`);
+    const clear = bare.filter((name) => rows.some((r) => r.names.some((x) => x.name === name && x.tall > 6 && x.alpha > 0.15 && x.l >= 0 && x.r <= W))); // 온전히, 읽을 만한 크기로
+    if (n <= 42) assert.ok(clear.length >= (n > 24 ? 0.9 * n : n), `${lang} ${n} ${clear.length}`);
+    if (n > 24) rows.slice(0, 12).forEach((r, i) => assert.ok(!r.names.some((x) => rows[i + 1]?.names.some((y) => y.name === x.name)), `${n} ${i} 위아래 줄에 같은 이름`));
+  }
+});
+
+test('이름은 바다에 눕는다 — 멀수록 작고 납작하며, 사람 쪽으로 기운다', async () => {
+  const { sea } = await poster(42), rows = floating(sea);
+  rows.slice(1).forEach((r, i) => assert.ok(r.names[0].size < rows[i].names[0].size && r.names[0].tall < rows[i].names[0].tall && r.y - rows[i].y > -0.1 * H));
+  const steps = rows.slice(1).map((r, i) => rows[i].y - r.y);
+  steps.slice(1).forEach((d, i) => assert.ok(d < steps[i], '줄 사이도 멀수록 좁다'));
+  const left = sea.filter((x) => x.x < 300), right = sea.filter((x) => x.x > 700);
+  assert.ok(left.length && right.length && left.every((x) => x.lean < 0) && right.every((x) => x.lean > 0));
+  assert.ok(sea.every((x) => x.y - x.size * x.flat > 1166), '수평선에 선 사람을 덮지 않는다');
+});
+
+test('영상의 주인공은 바다에서도 가장 읽기 좋은 자리에 놓인다', async () => {
+  const { stage, sea } = await poster(42), all = floating(sea).flatMap((r) => r.names).filter((x) => x.l >= 0 && x.r <= W).sort((a, b) => b.tall * b.alpha - a.tall * a.alpha);
+  assert.ok(stage.cast.length > 0);
+  for (const { star } of stage.cast) assert.ok(all.slice(0, 20).some((x) => x.name === stage.stars[star].name.replace(/ /g, '')), stage.stars[star].name);
+});
+
+test('이미지의 제목과 라벨은 여백 안에 있고 서로 겹치지 않는다', async () => {
+  for (const o of [{}, { nickname: '별이' }, { nickname: LONG }, { lang: 'en', nickname: 'Christopher Longname' }, { lang: 'en', nickname: 'W'.repeat(30) }, { lang: 'en', nickname: "O'Neil" }]) for (const n of [1, 300]) {
+    setLang(o.lang ?? 'ko');
+    const { rest, stage, sea, pics } = await poster(n, o), title = rest[0], boxes = [...rest.map((x) => [...span(x), x.y - x.size * 0.5, x.y + x.size * 0.5]), ...pics.map((p) => [p.x, p.x + p.w, p.y, p.y + p.h])];
+    assert.match(title.text, o.lang ? new RegExp(`^${o.nickname.replace("'", '’')}’s Universe$`) : new RegExp(`^${o.nickname ?? '나'}의 우주$`));
+    assert.deepEqual(rest.slice(1).map((x) => x.text), [o.lang ? `${n} ${n > 1 ? 'stars' : 'star'}` : `별 ${n}개`, '·', o.lang ? `${stage.homes.length} ${stage.homes.length > 1 ? 'countries' : 'country'}` : `${stage.homes.length}개국`, 'Bottle Universe']);
+    boxes.forEach((a, i) => {
+      const why = rest[i]?.text ?? '[아이콘]';
+      assert.ok(a[0] >= 65 && a[1] <= W - 65 && a[2] > 230 && a[3] < H - 100, `${why} ${a.map(Math.round)}`);
+      boxes.slice(i + 1).forEach((b) => assert.ok(a[1] <= b[0] || b[1] <= a[0] || a[3] <= b[2] || b[3] <= a[2], why));
+      if (a[2] > HORIZON) assert.ok(a[2] - SHORE > 24, `${why} 이름의 물결에 붙었다`);
     });
+    assert.ok(Math.max(...sea.map((x) => x.y)) <= SHORE + 0.01);
+    assert.ok(Math.abs(pics[0].x + span(rest.at(-1))[1] - W) < 1, '아이콘과 이름이 함께 가운데에 놓인다');
+  }
+});
+
+test('원산지를 모르면 나라 수를 적지 않고, 같은 기록이면 늘 같은 그림이 나온다', async () => {
+  setLang('ko');
+  const records = sample(8).map((r) => ({ ...r, id: `x${r.id}`, iso: null })), a = await setup(records), b = await setup(records.slice().reverse());
+  const { texts } = makePoster(a.stage, a.options);
+  assert.ok(texts.some((x) => x.text === '별 8개') && !texts.some((x) => /개국|^·$/.test(x.text)));
+  assert.deepEqual(makePoster(b.stage, b.options).texts, texts);
+});
+
+test('이미지의 별자리는 제목과 수평선 사이에 들어오고, 유난히 긴 선은 그리지 않는다', async () => {
+  for (const records of SHAPES) {
+    const { stage, time } = await setup(records, { names: false });
+    stage.aim(time.end, true);
+    const xy = stage.spots(0), lines = stage.scene.children.find((c) => c.geometry?.attributes.aShort), at = (i) => [xy[i * 2], xy[i * 2 + 1]];
+    stage.stars.forEach((s, i) => { const [x, y] = at(i); assert.ok(x > 140 && x < W - 140 && y > 505 && y < HORIZON - 140, `${records.length} ${s.id} ${x} ${y}`); });
+    if (lines) stage.edges.forEach((e, k) => { if (Math.hypot(at(e.a)[0] - at(e.b)[0], at(e.a)[1] - at(e.b)[1]) <= 150) assert.equal(lines.geometry.attributes.aShort.getX(k * 18), 1); });
   }
 });

@@ -1,4 +1,4 @@
-// 내 우주 영상과 별 지도 만들기 — 모두 이 기기 안에서 끝난다. 결과물은 서버로 보내지 않고, 카드에 담을 상품 사진만 상품 번호로 찾아 내려받는다.
+// 내 우주 영상과 이미지 만들기 — 모두 이 기기 안에서 끝난다. 결과물은 서버로 보내지 않고, 카드에 담을 상품 사진만 상품 번호로 찾아 내려받는다.
 import { AppState } from 'react-native';
 import { Asset } from 'expo-asset';
 import { Directory, File, Paths } from 'expo-file-system';
@@ -9,14 +9,15 @@ import { getProduct } from '../catalog/api';
 import type { TastedRecord } from '../data/bottles';
 import { tr } from '../i18n';
 import { dress } from './cast';
-import { makeOverlay, makePosters } from './overlay';
+import { makeOverlay } from './overlay';
+import { makePoster } from './poster';
 import { RecapScene } from './scene';
 import { catsOf, planOf, toStars } from './stars';
 import { H, PACE, timeline, W } from './timeline';
 
 const FPS = 30, BITRATE = 12_000_000;
 
-export interface Recap { video: string; posters: string[] } // 파일 uri. 술 이름을 숨기면 별 지도는 없다
+export interface Recap { video: string; image: string | null } // 파일 uri. 이미지는 술 이름으로 채우므로, 이름을 숨기면 없다
 export interface RecapOptions {
   records: TastedRecord[]; names: boolean;
   nickname: string | null; // 제목 '○○의 우주'에 쓴다. 이메일이나 소셜 계정의 이름은 넣지 않는다
@@ -54,8 +55,8 @@ export function makeRecap(o: RecapOptions): { cancel: () => void; done: Promise<
     clearRecap();
     const place = new Directory(folder(), String(Date.now())); // 다시 만들었을 때 앞의 이미지가 캐시에서 나오지 않게 매번 새 자리에 쓴다
     place.create({ intermediates: true });
-    const [logo, shade, whisky, clear, red, white, spark, beer, sake] = await Promise.all([
-      require('../../assets/splash-icon.png'), require('../../assets/recap/shade.png'),
+    const [logo, icon, sea, whisky, clear, red, white, spark, beer, sake] = await Promise.all([
+      require('../../assets/splash-icon.png'), require('../../assets/recap/icon.png'), require('../../assets/recap/sea.jpg'),
       require('../../assets/recap/bottles/whisky.png'), require('../../assets/recap/bottles/clear.png'), require('../../assets/recap/bottles/red.png'), require('../../assets/recap/bottles/white.png'),
       require('../../assets/recap/bottles/spark.png'), require('../../assets/recap/bottles/beer.png'), require('../../assets/recap/bottles/sake.png'),
     ].map(local));
@@ -69,9 +70,8 @@ export function makeRecap(o: RecapOptions): { cancel: () => void; done: Promise<
     let scene: RecapScene | null = null;
     try {
       const view = scene = new RecapScene(gl, stars, time, radar, deck);
-      const options = { records: o.records, names: o.names, nickname: o.nickname, art: { logo, shade }, measure: native.measure };
-      const overlay = makeOverlay(view, options), posters = o.names ? makePosters(view, options) : [];
-      const frames = Math.round(time.film * FPS), total = frames + posters.length * 8;
+      const options = { records: o.records, names: o.names, nickname: o.nickname, art: { logo, icon }, measure: native.measure }, overlay = makeOverlay(view, options);
+      const frames = Math.round(time.film * FPS), total = frames + (o.names ? 8 : 0);
       const pixels = new Uint8Array(W * H * 4);
       const video = new File(place, `${tr('My Universe', '나의 우주')}.mp4`).uri;
 
@@ -107,20 +107,22 @@ export function makeRecap(o: RecapOptions): { cancel: () => void; done: Promise<
         }
       }
 
-      const saved: string[] = [];
-      for (const [i, p] of posters.entries()) {
-        o.onProgress((frames + i * 8) / total);
+      let image: string | null = null;
+      if (o.names) {
+        o.onProgress(frames / total);
         await wait(0);
         await front();
         if (stopped) return null;
-        view.render(time.end, { only: p.only });
+        const [w, h] = native.picture(sea, [], pixels, H);
+        if (w) view.backdrop(pixels, w, h);
+        view.render(time.end, true);
         view.read(pixels);
-        const file = new File(place, `${tr('My Star Map', '나의 별 지도')}${posters.length > 1 ? ` ${i + 1}` : ''}.png`).uri;
-        native.still(file, pixels, W, H, p.texts, p.pics);
-        saved.push(file);
+        image = new File(place, `${tr('My Universe', '나의 우주')}.png`).uri;
+        const { texts, pics } = makePoster(view, options);
+        native.still(image, pixels, W, H, texts, pics);
       }
       o.onProgress(1);
-      return stopped ? null : { video, posters: saved };
+      return stopped ? null : { video, image };
     } finally {
       native.cancel(); // 끝까지 쓴 영상에는 영향이 없다
       await front(); // 치울 때도 GPU 를 쓴다
