@@ -1,11 +1,11 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
-import { Image, LayoutAnimation, Platform, View } from 'react-native';
-import Svg, { Circle, Defs, Ellipse, G, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
+import React, { useEffect, useId, useState } from 'react';
+import { Image, Modal, Platform, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
+import Svg, { Circle, Defs, G, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { BU, subtitleOf, type Bottle } from '../data/bottles';
 import { originalName } from '../data/names';
 import { countryName } from '../data/dogam';
 import { C, CAT_INK, paper, type as typography } from '../theme/tokens';
-import { T } from './ui';
+import { Btn, T } from './ui';
 import { motionReduced } from './Motion';
 import { tr } from '../i18n';
 import { dedupeParts } from '../lib/detailText';
@@ -51,52 +51,85 @@ function ArtDefs({ tint, id }: { tint: string; id: string }) {
   );
 }
 
-// 큰 전시 — 상품 사진이 있을 때(또는 사진을 불러오는 중일 때). 사진이 뜨기 전까지는 병 그림을 보여 준다.
-function Exhibit({ bottle, uri, tint, onFail }: { bottle: Bottle; uri: string | null; tint: string; onFail: () => void }) {
+// 상품 그림 — 사진이 있든 없든 같은 크기·같은 자리. 사진이 뜨기 전이거나 없으면 주종 병 그림을 보여 준다.
+const ART = { width: 116, height: 148, borderRadius: 18 } as const;
+function ProductArt({ bottle, uri, tint, onFail }: { bottle: Bottle; uri: string | null; tint: string; onFail: () => void }) {
   const [loaded, setLoaded] = useState(false);
+  const [open, setOpen] = useState(false);
   const id = useArtId();
-  // 상품 사진은 대부분 정사각이라 세로로 긴 틀에 넣으면 병이 작아진다 — 정사각 틀로 키운다
-  const frame = { width: 192, height: 192 };
-  return (
-    <View style={{ height: 228, justifyContent: 'center', alignItems: 'center', backgroundColor: C.night, borderRadius: 22, overflow: 'hidden' }}>
-      <Svg style={{ position: 'absolute' }} width="100%" height="100%" viewBox="0 0 360 228">
-        <ArtDefs tint={tint} id={id} />
-        <Circle cx={180} cy={116} r={154} fill={`url(#${id}aura)`} />
-        {/* 궤도 타원·점 장식은 화면 뒤 별 배경과 겹쳐 복잡해서 옅은 빛만 남긴다 */}
-        <Ellipse cx={180} cy={204} rx={88} ry={12} fill={`url(#${id}aura)`} />
-        {(!uri || !loaded) && <BottleArt cat={bottle.cat} tint={tint} id={id} />}
-      </Svg>
-      {!!uri && <View style={{ opacity: loaded ? 1 : 0, width: 208, height: 208, borderRadius: 22, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
-        {Platform.OS === 'web'
-        ? React.createElement('img', { src: uri, alt: bottle.ko, referrerPolicy: 'no-referrer', onLoad: () => setLoaded(true), onError: onFail, style: { ...frame, position: 'relative', objectFit: 'contain' } })
-        : <Image source={{ uri }} resizeMode="contain" accessibilityLabel={bottle.ko} onLoad={() => setLoaded(true)} onError={onFail} style={frame} />}
-        {/* 어두운 화면에서 흰 바탕이 눈부시지 않게 옅게 덮는다 */}
-        <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: paper(6) }} />
-      </View>}
+  const fill = { width: '100%', height: '100%' } as const;
+  const art = (
+    <View style={{ ...ART, backgroundColor: C.night, overflow: 'hidden' }}>
+      {(!uri || !loaded) && (
+        <Svg width="100%" height="100%" viewBox="96 7 168 214">
+          <ArtDefs tint={tint} id={id} />
+          <Circle cx={180} cy={120} r={90} fill={`url(#${id}aura)`} />
+          <BottleArt cat={bottle.cat} tint={tint} id={id} />
+        </Svg>
+      )}
+      {!!uri && (
+        <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: loaded ? 1 : 0, backgroundColor: '#fff' }}>
+          {Platform.OS === 'web'
+            ? React.createElement('img', { src: uri, alt: bottle.ko, referrerPolicy: 'no-referrer', onLoad: () => setLoaded(true), onError: onFail, style: { ...fill, objectFit: 'contain' } })
+            : <Image source={{ uri }} resizeMode="contain" accessibilityLabel={bottle.ko} onLoad={() => setLoaded(true)} onError={onFail} style={fill} />}
+          {/* 어두운 화면에서 흰 바탕이 눈부시지 않게 옅게 덮는다 */}
+          <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: paper(6) }} />
+        </View>
+      )}
     </View>
+  );
+  if (!uri || !loaded) return art;
+  return (
+    <>
+      <Pressable
+        onPress={() => setOpen(true)}
+        style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+        accessibilityRole="imagebutton"
+        accessibilityLabel={tr(`Photo of ${bottle.ko}, view larger`, `${bottle.ko} 사진 크게 보기`)}
+      >
+        {art}
+      </Pressable>
+      <PhotoViewer visible={open} uri={uri} name={bottle.ko} onClose={() => setOpen(false)} />
+    </>
   );
 }
 
-// 작은 병 그림 — 사진이 없을 때. 빈 그림이 첫 화면을 차지하지 않게 옆에 이름을 둔다.
-function SmallArt({ cat, tint }: { cat: Bottle['cat']; tint: string }) {
-  const id = useArtId();
+// 사진 크게 보기 — 사진이나 바깥을 누르면 닫힌다. iOS 에서는 두 손가락으로 확대할 수 있다.
+function PhotoViewer({ visible, uri, name, onClose }: { visible: boolean; uri: string; name: string; onClose: () => void }) {
+  const { width, height } = useWindowDimensions();
+  // 사진이 화면보다 넓지 않게, 세로로 긴 사진도 위아래 여백이 남게
+  const box = { width: Math.min(width - 32, 520), height: Math.min(height * 0.68, 720) };
   return (
-    <View style={{ width: 84, height: 112, borderRadius: 18, backgroundColor: C.night, overflow: 'hidden' }}>
-      <Svg width="100%" height="100%" viewBox="110 4 140 220">
-        <ArtDefs tint={tint} id={id} />
-        <Circle cx={180} cy={120} r={90} fill={`url(#${id}aura)`} />
-        <BottleArt cat={cat} tint={tint} id={id} />
-      </Svg>
-    </View>
+    <Modal visible={visible} transparent animationType={motionReduced() ? 'none' : 'fade'} onRequestClose={onClose}>
+      <View style={{ flex: 1, backgroundColor: C.night }} accessibilityViewIsModal>
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={{ width, minHeight: height, alignItems: 'center', justifyContent: 'center' }}
+          maximumZoomScale={4}
+          minimumZoomScale={1}
+          centerContent
+          showsHorizontalScrollIndicator={false}
+          showsVerticalScrollIndicator={false}
+        >
+          <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={tr('Close photo', '사진 닫기')} style={{ width, minHeight: height, alignItems: 'center', justifyContent: 'center' }}>
+            <View style={{ ...box, borderRadius: 22, backgroundColor: '#fff', overflow: 'hidden' }}>
+              {Platform.OS === 'web'
+                ? React.createElement('img', { src: uri, alt: name, referrerPolicy: 'no-referrer', style: { width: '100%', height: '100%', objectFit: 'contain' } })
+                : <Image source={{ uri }} resizeMode="contain" accessibilityLabel={name} style={{ width: '100%', height: '100%' }} />}
+            </View>
+          </Pressable>
+        </ScrollView>
+        <Btn kind="ghost" label={tr('Close', '닫기')} onPress={onClose} style={{ position: 'absolute', top: 58, left: 17 }} />
+      </View>
+    </Modal>
   );
 }
 
-export default function BottleDisplay({ bottle: b, uri, masked, pending = false, note, onCountry }: {
+// 상세 화면 맨 위 — 왼쪽 그림, 오른쪽 이름. 사진이 있는 술과 없는 술의 배치가 같다.
+export default function BottleDisplay({ bottle: b, uri, masked, note, onCountry }: {
   bottle: Bottle;
   uri?: string | null;
   masked: boolean;
-  /** 서버 상품 정보(사진 주소)를 아직 불러오는 중 — 그동안은 큰 틀을 유지해 사진이 오면 제자리에 뜨게 한다 */
-  pending?: boolean;
   /** 이름 아래 한 줄(예: '✦ 2026년 12월 12일 시음') */
   note?: string;
   /** 윗줄 나라 이름을 누르면 — 지구본으로 */
@@ -106,13 +139,6 @@ export default function BottleDisplay({ bottle: b, uri, masked, pending = false,
   useEffect(() => { setFailed(false); }, [uri]);
   const tint = masked ? C.muted : CAT_INK[b.cat];
   const photo = !masked && !!uri && !failed ? uri : null;
-  const big = !!photo || (pending && !masked);
-  // 큰 틀 ↔ 작은 그림이 바뀔 때(사진 없음 확인, 사진 실패) 아래 내용이 튀지 않고 따라 올라오게
-  const wasBig = useRef(big);
-  if (wasBig.current !== big) {
-    wasBig.current = big;
-    if (!motionReduced()) LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-  }
 
   const catName = BU.cats[b.cat].ko;
   // 부제 — 주종은 윗줄에 있으니 빼고 스타일만. 서버 주종 원문(en 자리에 들어옴, 예: "사케")이 주종과 같으면 겹치므로 뺀다.
@@ -120,9 +146,8 @@ export default function BottleDisplay({ bottle: b, uri, masked, pending = false,
   // 서버 부제 원문(en 자리)은 "잉글리시 스타우트 · 스타우트 · 배럴 숙성"처럼 여러 칸이 이어져 오므로 칸으로 나눠 정리한다.
   const sub = dedupeParts([...subtitleOf(b).split(' · '), ...b.subKo.split(' · ')]).filter((v) => v !== catName);
   const country = b.country ? countryName(b.country) : '';
-  const align = big ? 'center' : 'left';
   const meta = (
-    <T sb style={{ ...typography.sub, color: CAT_INK[b.cat], textAlign: align }}>
+    <T sb style={{ ...typography.sub, color: CAT_INK[b.cat] }}>
       {catName}
       {!!country && '  ·  '}
       {!!country && (onCountry && !masked
@@ -132,40 +157,19 @@ export default function BottleDisplay({ bottle: b, uri, masked, pending = false,
       {b.abv > 0 && `  ·  ${b.abv}% vol`}
     </T>
   );
-  const name = (
-    <T sb accessibilityRole="header" style={big ? { ...typography.title, textAlign: 'center' } : { fontSize: 24, lineHeight: 30, letterSpacing: -0.6 }}>
-      {masked ? '???' : b.ko}
-    </T>
-  );
+  // 와인처럼 이름이 긴 술은 글자를 줄여 그림 옆에서 너무 많은 줄로 늘어나지 않게
+  const nameSize = !masked && b.ko.length > 30 ? { fontSize: 20, lineHeight: 26, letterSpacing: -0.4 } : { fontSize: 24, lineHeight: 30, letterSpacing: -0.6 };
   // 라벨의 원래 이름 — 큰 이름과 다를 때만("닷사이" 아래 "獺祭")
   const orig = masked ? '' : originalName(b.names);
-  const origLine = orig ? <T style={{ ...typography.body, color: C.muted, textAlign: align }}>{orig}</T> : null;
-  const subLine = !masked && sub.length > 0
-    ? <T style={{ ...typography.sub, color: C.muted, textAlign: align }}>{sub.join(' · ')}</T>
-    : null;
-  const noteLine = note ? <T style={{ fontSize: 14, color: C.muted, textAlign: align }}>{note}</T> : null;
-
-  if (big) {
-    return (
-      <View style={{ gap: 8, marginTop: 8 }}>
-        <Exhibit key={photo || b.id} bottle={b} uri={photo} tint={tint} onFail={() => setFailed(true)} />
-        <View style={{ marginTop: 10 }}>{meta}</View>
-        {name}
-        {origLine && <View style={{ marginTop: -4 }}>{origLine}</View>}
-        {subLine}
-        {noteLine && <View style={{ marginTop: -2 }}>{noteLine}</View>}
-      </View>
-    );
-  }
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16, marginTop: 8 }}>
-      <SmallArt cat={b.cat} tint={tint} />
+      <ProductArt key={photo || b.id} bottle={b} uri={photo} tint={tint} onFail={() => setFailed(true)} />
       <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
         {meta}
-        {name}
-        {origLine}
-        {subLine}
-        {noteLine}
+        <T sb accessibilityRole="header" style={nameSize}>{masked ? '???' : b.ko}</T>
+        {!!orig && <T style={{ ...typography.body, color: C.muted }}>{orig}</T>}
+        {!masked && sub.length > 0 && <T style={{ ...typography.sub, color: C.muted }}>{sub.join(' · ')}</T>}
+        {!!note && <T style={{ fontSize: 14, color: C.muted }}>{note}</T>}
       </View>
     </View>
   );
