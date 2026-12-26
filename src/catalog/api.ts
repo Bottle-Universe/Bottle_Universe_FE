@@ -5,12 +5,15 @@
 //   GET /v1/products/{id}/recommendations       향미가 비슷한 상품(개인화 아님)   — 로그인 선택
 //   GET /v1/users/me/taste-report               마셔 본 기록 기반 취향 리포트     — 로그인 필요
 //   GET /v1/dogam/countries                     국가별 상품 수(+로그인 시 마셔 본 수)
-//   GET /v1/dogam/countries/{iso}/products      국가별 상품 목록(이름순, category·q·tasted_only·cursor)
+//   GET /v1/dogam/countries/{iso}/products      국가별 상품 목록(lang=ko|en 이름순, category·q·tasted_only·cursor)
 //
 // 서버의 한국어 문구(label·reason_text·summary_text·level)는 화면에 그대로 쓰지 않는다 — 영어 UI 는 축 key 로
 // reviews/axes.ts 의 영어 이름을 쓰고, 수준은 LEVEL_EN 으로 바꾼다. 서버 message 도 화면에 노출하지 않는다.
 import { AUTH_API_URL } from '../auth/config';
-import { tr } from '../i18n';
+import { getLang, tr } from '../i18n';
+import type { Lang } from '../i18n';
+import { toNames } from '../data/names';
+import type { Names } from '../data/names';
 import { AuthError, authorizedFetch, getSession } from '../auth';
 import { isSyncableId } from '../collection/api';
 import { FLAVOR_AXES } from '../reviews/axes';
@@ -31,7 +34,8 @@ export class CatalogError extends Error {
 }
 
 // ── 타입 ──
-export interface ProductRef { id: string; name: string; brand: string; category: string; country: string; region: string; abv: number | null; imageUrl: string | null }
+// name = 라벨 원래 이름(비교·저장용), names = 화면 표시용(한국어·영어 이름 포함)
+export interface ProductRef { id: string; name: string; names: Names; brand: string; category: string; country: string; region: string; abv: number | null; imageUrl: string | null }
 export interface ProductDetail extends ProductRef {
   nameOrig: string | null; variety: string; style: string; vintage: number | null; abvEstimated: boolean;
   origin: { country: string; iso: string | null; nameEn: string; region: string };
@@ -114,7 +118,7 @@ export const LEVEL_EN: Record<Level, string> = {
 function toRef(p: unknown): ProductRef | null {
   const o = p as O | null;
   if (!o || o.id == null) return null;
-  return { id: str(o.id), name: str(o.name), brand: str(o.brand), category: str(o.category), country: str(o.country), region: str(o.region), abv: num(o.abv), imageUrl: typeof o.image_url === 'string' && o.image_url ? o.image_url : null };
+  return { id: str(o.id), name: str(o.name), names: toNames(o), brand: str(o.brand), category: str(o.category), country: str(o.country), region: str(o.region), abv: num(o.abv), imageUrl: typeof o.image_url === 'string' && o.image_url ? o.image_url : null };
 }
 function toCountry(c: unknown): DogamCountry | null {
   const o = c as O | null;
@@ -212,9 +216,9 @@ export async function getDogamCountries(): Promise<DogamCountries> {
   };
 }
 
-// q = 상품명·지역명 부분 검색(서버 2026-11-29 추가, 최대 100자)
-export async function getCountryProducts(iso: string, opts: { category?: string; q?: string; tastedOnly?: boolean; cursor?: string | null; limit?: number } = {}): Promise<DogamPage> {
-  const q = new URLSearchParams({ limit: String(opts.limit ?? 30) });
+// q = 상품명(한국어·영어 이름 포함)·지역명 부분 검색(최대 100자). lang = 앱 언어 이름순 — 커서도 그 언어 것이라 언어가 바뀌면 처음부터 받는다.
+export async function getCountryProducts(iso: string, opts: { category?: string; q?: string; tastedOnly?: boolean; cursor?: string | null; limit?: number; lang?: Lang } = {}): Promise<DogamPage> {
+  const q = new URLSearchParams({ limit: String(opts.limit ?? 30), lang: opts.lang ?? getLang() });
   if (opts.category) q.set('category', opts.category);
   if (opts.q && opts.q.trim()) q.set('q', opts.q.trim().slice(0, 100));
   if (opts.tastedOnly) q.set('tasted_only', 'true');

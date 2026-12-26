@@ -6,6 +6,7 @@ import { useAtlasInsets } from '../theme/useAtlasInsets';
 import { BUState, useBU } from '../state/store';
 import { ease, motionReduced } from './Motion';
 import { Btn, CLOSE_BAR_H, T } from './ui';
+import { displayName } from '../data/names';
 import { tr } from '../i18n';
 
 // 로그인 화면에서는 입력·로그인 도중에 빠져나가지 않도록 숨겼다가, 닫은 뒤에 보여 준다.
@@ -35,7 +36,7 @@ export function ScanReadyToast() {
           <T sb style={{ fontSize: 14 }}>{title}</T>
           {found > 0 && (
             <T numberOfLines={1} style={{ fontSize: 12, color: C.muted }}>
-              {found === 1 ? r!.candidates[0].n : tr(`${found} candidates`, `후보 ${found}개`)}
+              {found === 1 ? displayName(r!.candidates[0]) : tr(`${found} candidates`, `후보 ${found}개`)}
             </T>
           )}
         </View>

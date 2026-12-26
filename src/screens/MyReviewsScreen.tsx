@@ -4,9 +4,11 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { useBU } from '../state/store';
 import { C, ink } from '../theme/tokens';
+import { BottleName } from '../components/BottleName';
 import { Btn, CLOSE_BAR_H, CloseBar, FormNotice, NewsRule, Overline, T, useBarScroll } from '../components/ui';
 import { Review, canReview, reviewApi, reviewErrorMessage } from '../reviews/api';
 import { BU } from '../data/bottles';
+import { displayName } from '../data/names';
 import { ReviewCard } from './ProductReviews';
 import { tr } from '../i18n';
 
@@ -36,10 +38,11 @@ export default function MyReviewsScreen() {
   }, []);
   useEffect(() => { if (signedIn) load(null); }, [signedIn, load]);
 
-  // 바틀 이름 — 앱에 있는 이름(시드·시음 기록) 우선, 없으면 서버 이름
-  const nameOf = (r: Review) => BU.resolve(r.productId)?.ko || r.product?.name || r.productId;
+  // 바틀 이름 — 앱에 있는 이름(시드·시음 기록) 우선, 없으면 서버 이름, 둘 다 비었으면 상품 ID
+  const namesOf = (r: Review) =>
+    [BU.resolve(r.productId)?.names, r.product?.names].find((x) => x && displayName(x)) ?? { n: r.productId };
   const open = (r: Review) => openProduct({
-    id: r.productId, name: r.product?.name || r.productId, brand: '', category: r.product?.category || '',
+    id: r.productId, name: r.product?.name || r.productId, names: r.product?.names ?? { n: r.productId }, brand: '', category: r.product?.category || '',
     country: '', region: '', abv: null, image_url: null, is_active: r.product?.isActive !== false,
   });
 
@@ -61,7 +64,7 @@ export default function MyReviewsScreen() {
           <>
             {items.map((r) => (
               <Pressable key={r.id} onPress={() => open(r)} style={({ pressed }) => [pressed && { opacity: 0.6 }]}>
-                <ReviewCard r={r} title={nameOf(r) + (r.product && !r.product.isActive ? ' (unavailable)' : '')} />
+                <ReviewCard r={r} title={<BottleName of={namesOf(r)} after={r.product && !r.product.isActive ? ' (unavailable)' : ''} style={{ fontSize: 13.5, marginBottom: 3 }} numberOfLines={1} />} />
               </Pressable>
             ))}
             {loaded && !items.length && !error && (

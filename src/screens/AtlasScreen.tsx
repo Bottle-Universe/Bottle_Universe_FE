@@ -8,7 +8,9 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { BU, Cat } from '../data/bottles';
 import { countryName } from '../data/dogam';
 import { AtlasTabIcon, RecoFabIcon, SearchIcon } from '../components/Icons';
+import { BottleName } from '../components/BottleName';
 import { Btn, Overline, T } from '../components/ui';
+import { displayName, matchesName } from '../data/names';
 import { ease, motionReduced } from '../components/Motion';
 import { RecoView } from './AtlasReco';
 import { C, CAT_INK, radius, type as typography } from '../theme/tokens';
@@ -42,17 +44,17 @@ function MineView({ paddingTop, paddingBottom }: { paddingTop: number; paddingBo
     const records = BU.tastedList().map(r => {
       counts.set(r.cat, (counts.get(r.cat) ?? 0) + 1);
       const meta = [BU.cats[r.cat].ko, r.iso && countryName(r.iso), r.abv != null && r.abv + '%'].filter(Boolean).join(' · ');
-      return { ...r, meta, search: (r.n + ' ' + meta).toLowerCase() };
+      return { ...r, meta };
     });
     return { records, counts };
   }, [st.dataVersion, lang]);
   const countries = useMemo(() => new Set(records.map(r => r.iso).filter(Boolean)).size, [records]);
-  const q = query.trim().toLowerCase();
+  const q = query.trim();
   const active = category && counts.has(category) && counts.size > 1 ? category : null;
   const rows = useMemo(() => {
-    const matches = records.filter(r => (!active || r.cat === active) && (!q || r.search.includes(q)));
+    const matches = records.filter(r => (!active || r.cat === active) && (!q || matchesName(r, q, r.meta)));
     const collator = byName ? new Intl.Collator(locale(), { numeric: true }) : null;
-    return matches.sort((a, b) => collator ? collator.compare(a.n, b.n) : (b.at ?? 0) - (a.at ?? 0));
+    return matches.sort((a, b) => collator ? collator.compare(displayName(a), displayName(b)) : (b.at ?? 0) - (a.at ?? 0));
   }, [records, active, q, byName]);
 
   return (
@@ -106,7 +108,7 @@ function MineView({ paddingTop, paddingBottom }: { paddingTop: number; paddingBo
           style={({ pressed }) => ({ flexDirection: 'row', gap: 14, alignItems: 'center', paddingVertical: 18, paddingHorizontal: 18, marginTop: 10, borderRadius: radius, backgroundColor: C.card, opacity: pressed ? 0.65 : 1 })}>
           <T style={{ color: CAT_INK[item.cat], fontSize: 26, textShadowColor: CAT_INK[item.cat], textShadowRadius: 12 }}>✦</T>
           <View style={{ flex: 1, gap: 4 }}>
-            <T sb style={typography.body}>{item.n}</T>
+            <BottleName of={item} style={typography.body} />
             <T style={{ ...typography.sub, color: C.muted }}>{item.meta}</T>
           </View>
           <T style={{ color: C.accent }}>→</T>

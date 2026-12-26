@@ -10,7 +10,9 @@ import { AtlasSource, atlasIndex, atlasTotal, cachedCountryList, loadCountryList
 import { isDrunk, useBU } from '../state/store';
 import { isFavorite } from '../collection/favorites';
 import { C, GINK, font, ink, shadow } from '../theme/tokens';
+import { BottleName } from '../components/BottleName';
 import { ProgressBar, T, Tag } from '../components/ui';
+import { matchesName } from '../data/names';
 import { locale, tr, useLang } from '../i18n';
 
 const CAT_ORDER: Cat[] = ['whisky', 'wine', 'beer', 'sake'];
@@ -49,7 +51,8 @@ function Row({ b, tasted, onOpen }: { b: DogamBottle; tasted: boolean; onOpen: (
     >
       <View style={{ width: 9, height: 9, borderRadius: 4.5, backgroundColor: tasted ? GINK[b.cat] : C.unkInk }} />
       <View style={{ flex: 1, minWidth: 0 }}>
-        <T sb style={{ fontSize: 13 }} numberOfLines={1}>{isFavorite(b.id) && <T style={{ color: C.accent700 }}>★ </T>}{tasted ? b.n : '???'}</T>
+        <BottleName of={tasted ? b : { n: '???' }} style={{ fontSize: 13 }} numberOfLines={1}
+          before={isFavorite(b.id) && <T style={{ color: C.accent700 }}>★ </T>} />
         <T style={{ fontSize: 12, color: C.muted }} numberOfLines={1}>{tasted ? `${clKo} · ${meta}` : meta}</T>
       </View>
       {tasted
@@ -93,7 +96,7 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
     loadCountryList(iso, c, more, query)
       .then((l) => { if (mySeq === seq.current) setList({ ...l, loading: false, failed: false }); })
       .catch(() => { if (mySeq === seq.current) setList((s) => (s ? { ...s, loading: false, failed: true } : s)); });
-  }, [iso]);
+  }, [iso, lang]); // 목록은 앱 언어 이름순 — 언어가 바뀌면 다시 불러온다
 
   useEffect(() => { setCat(null); setQ(''); setDq(''); }, [iso]);
   useEffect(() => { const t = setTimeout(() => setDq(q.trim()), 400); return () => clearTimeout(t); }, [q]);
@@ -107,9 +110,9 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
   // 페이지에 있을 수 있으므로, 목록에서 찾지 않고 시음 기록에서 바로 꺼내 붙이고 아래 목록에서는 뺀다. 검색 중이면 검색어에 맞는 것만.
   const tastedRows = useMemo<DogamBottle[]>(() => BU.tastedList()
     .filter((r) => r.iso === iso && (!cat || r.cat === cat)
-      && (!dq || (r.n + ' ' + (r.rg || '') + ' ' + (regionEn(r.rg ?? null) || '')).toLowerCase().includes(dq.toLowerCase())))
+      && (!dq || matchesName(r, dq, r.rg, regionEn(r.rg ?? null))))
     .sort((a, b) => (b.at || 0) - (a.at || 0))
-    .map((r) => ({ id: r.id, n: r.n, cat: r.cat, cl: r.cl, abv: r.abv, rg: r.rg ?? null, sub: r.sub ?? null, desc: r.desc ?? null, src: r.src ?? null })),
+    .map((r) => ({ id: r.id, n: r.n, nk: r.nk, ne: r.ne, cat: r.cat, cl: r.cl, abv: r.abv, rg: r.rg ?? null, sub: r.sub ?? null, desc: r.desc ?? null, src: r.src ?? null })),
   [iso, cat, dq, st.dataVersion]); // eslint-disable-line react-hooks/exhaustive-deps
   const baseRows = list ? (list.source === 'local' ? list.rows.slice(0, RENDER_CAP) : list.rows) : [];
   const rows = [...tastedRows, ...baseRows.filter((b) => !tastedRows.some((t) => t.id === b.id))];

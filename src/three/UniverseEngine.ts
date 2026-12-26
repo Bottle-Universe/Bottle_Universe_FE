@@ -14,6 +14,7 @@ import { BU } from '../data/bottles';
 import { bus, CountryInfo } from '../lib/events';
 import { countryEn, DogamBottle } from '../data/dogam';
 import { atlasIndex, atlasTotal, countryPins } from '../data/atlas';
+import { displayName } from '../data/names';
 import { dotTexture, glowTexture, ringTexture, MapTexture, Feature, Ring } from './textures';
 // world-atlas countries-50m (오프라인 번들)
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -767,7 +768,7 @@ export class UniverseEngine {
       const feat = r.iso ? this._featById[r.iso] : null;
       const pos = feat ? this.globePos(r.id, feat, r.rg) : fpos;
       this._byId[r.id] = {
-        id: r.id, ko: r.n, en: r.n, cat: r.cat, cl: r.cl, abv: r.abv ?? 0,
+        id: r.id, names: r, get ko() { return displayName(r); }, en: '', cat: r.cat, cl: r.cl, abv: r.abv ?? 0,
         price: 0, notes: [], lbl: true, pos, fpos, country: r.iso,
         subKo: '', hero: null, delta: 0,
       } as Bottle;
@@ -780,7 +781,7 @@ export class UniverseEngine {
       const f = this._country;
       if (!f) return [];
       const pins: PointB[] = this._countryBottles.map((d) => ({
-        id: d.id, cat: d.cat, cl: d.cl, ko: d.n, lbl: false,
+        id: d.id, cat: d.cat, cl: d.cl, get ko() { return displayName(BU.getTasted(d.id) ?? d); }, lbl: false,
         pos: this.globePos(d.id, f, d.rg),
       }));
       // 내 시음 바틀이 데이터셋 슬라이스(PIN_CAP=600) 밖이거나 데이터셋에 아예 없어도(웹검색·직접등록 user:*)
@@ -789,7 +790,7 @@ export class UniverseEngine {
       BU.tastedList().forEach((r) => {
         if (r.iso !== f.id || have.has(r.id)) return;
         pins.push({
-          id: r.id, cat: r.cat, cl: r.cl, ko: r.n, lbl: true,
+          id: r.id, cat: r.cat, cl: r.cl, get ko() { return displayName(r); }, lbl: true,
           pos: this.globePos(r.id, f, r.rg),
         });
       });
@@ -798,7 +799,7 @@ export class UniverseEngine {
     // 별자리 — 시음한 바틀(시드+데이터셋)만 별로
     return BU.tastedList().map((r) => {
       const pos = this._byId[r.id]?.fpos ?? this.flavPos(r.id, r.cl, r.fpos);
-      return { id: r.id, cat: r.cat, cl: r.cl, ko: r.n, lbl: true, pos };
+      return { id: r.id, cat: r.cat, cl: r.cl, get ko() { return displayName(r); }, lbl: true, pos };
     });
   }
 
@@ -1328,7 +1329,8 @@ export class UniverseEngine {
       const text = (!spaceNow && !BU.drunk.has(b.id)) ? '???' : b.ko;
       out.push({ id: b.id, text, x: lx, y: ly });
     }
-    const key = (spaceNow ? 'S' : 'G') + out.map((o) => o.id + Math.round(o.x) + ',' + Math.round(o.y)).join('|');
+    // 글자도 넣는다 — 별이 멈춰 있을 때 앱 언어를 바꿔도 라벨이 바뀌게
+    const key = (spaceNow ? 'S' : 'G') + out.map((o) => o.id + o.text + Math.round(o.x) + ',' + Math.round(o.y)).join('|');
     if (key !== this._labelKey) {
       this._labelKey = key;
       this.cb.onLabels(out, spaceNow);
