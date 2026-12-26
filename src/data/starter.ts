@@ -11,7 +11,7 @@ import type { Names } from './names';
 export interface Starter { id: string; names: Names; cat: Cat; cl: string; kind: string; abv: number | null; iso: string | null }
 
 // 이름 — 위스키·사케는 [라벨, 한국어, 영어]를 도감 데이터와 똑같이 적는다(어긋나면 tests/collection/names.test.mjs 가 알려 준다).
-// 맥주·와인은 도감에도 아직 원래 이름뿐이라 그것만 적고, 한국어 이름은 localNames.ts 에서 찾는다
+// 맥주·와인은 도감의 이름이 카드에 쓰기에는 길어, 원래 이름만 적고 localNames.ts 의 짧은 이름을 쓴다
 type Row = [id: string, name: string | [string, string, string], cat: Cat, cl: string, kind: string, abv: number | null, iso: string];
 // 이름만 들어도 떠올릴 수 있는 술
 const ROWS: Row[] = [

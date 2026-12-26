@@ -123,11 +123,15 @@ test('이름 칸이 생기기 전에 저장한 기록의 이름을 앱 데이터
     named,
     { ...rec('whisky_1', { n: 'Ardbeg 10' }), iso: '826', cat: 'whisky' },
     { ...rec('beer_1', { n: 'アサヒ' }), cat: 'beer' },
+    { ...rec('wine_1', { n: '山梨' }), cat: 'wine' },
     { ...rec('user:x', { n: '직접 등록' }), iso: null },
     { ...rec('sake_kr', { n: '청하' }), iso: '410' }, // 파일을 읽지 못한 나라
   ]);
   // 찾아 본 기록만 돌려준다. 이름이 없던 것은 null 로 채워 다음부터 찾지 않게 하고, 읽지 못한 것은 비워 둬 다음에 다시 찾는다
-  assert.deepEqual(out, [{ id: 'sake_0474', ...DASSAI }, { id: 'sake_9999', n: '未訳', nk: null, ne: null }]);
+  assert.deepEqual(out, [
+    { id: 'sake_0474', ...DASSAI }, { id: 'sake_9999', n: '未訳', nk: null, ne: null },
+    { id: 'beer_1', n: 'アサヒ', nk: '아사히', ne: 'Asahi' }, { id: 'wine_1', n: '山梨', nk: null, ne: null },
+  ]);
   assert.deepEqual(loaded, ['392', '410']); // 이름이 없는 나라의 큰 파일은 읽지 않는다
   loaded.length = 0;
   assert.deepEqual(await bundledNames([named, { ...rec('sake_9999'), ...out[1] }]), []);
@@ -152,7 +156,7 @@ test('앱에 든 이름 데이터 — 개수가 맞고, 한국어·영어 이름
   assert.ok(countries.length >= 9);
   const cjk = /[\u3040-\u30ff\u3400-\u9fff]/;
   const byId = new Map();
-  const count = { sake: 0, whisky: 0 };
+  const count = { sake: 0, whisky: 0, wine: 0, beer: 0 };
   for (const [iso, { named: expected }] of countries) {
     const named = read(`shards/${iso}.dogam`).filter((b) => b.nk || b.ne);
     assert.equal(named.length, expected, iso);
@@ -161,10 +165,10 @@ test('앱에 든 이름 데이터 — 개수가 맞고, 한국어·영어 이름
     assert.deepEqual(named.filter((b) => b.na && !(b.na.length && b.na.every((x) => x && x === x.trim()))).map((b) => b.na), []);
     for (const b of named) { byId.set(b.id, b); count[b.cat]++; }
   }
-  assert.ok(count.sake > 1400 && count.whisky > 2500, JSON.stringify(count));
+  assert.ok(count.sake > 1400 && count.whisky > 2500 && count.wine > 29000 && count.beer > 800, JSON.stringify(count));
   assert.ok(matchesName(byId.get('sake_0232'), '구보타')); // 다른 표기(na)도 들어 있다
-  const seeds = BU.list.filter((b) => b.cat === 'sake' || b.cat === 'whisky');
-  assert.equal(seeds.length, 34);
+  const seeds = BU.list.filter((b) => !b.src);
+  assert.equal(seeds.length, 55);
   const guided = [...STARTERS, ...GLASSES].filter((b) => b.cat === 'sake' || b.cat === 'whisky'); // 온보딩과 바틀 길잡이에 나오는 술
   for (const b of [...seeds, ...guided]) {
     const { n, nk, ne } = byId.get(b.id);

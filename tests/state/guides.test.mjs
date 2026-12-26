@@ -91,7 +91,7 @@ test('서버에 점수가 없으면 같은 종류에서 도수가 가까운 술�
   const heineken = await guidesFor(base('beer_1185', { cat: 'beer', abv: 5 }));
   assert.deepEqual(heineken.map((g) => g.id), ['beer_1308', 'beer_1098', 'beer_1017']);
   assert.equal(guideReason(heineken[0]), '같은 라거예요.');
-  assert.deepEqual([heineken[0], heineken[0].product].map((x) => displayName(x.names)), ['아사히 슈퍼드라이', '아사히 슈퍼드라이']);
+  assert.deepEqual([heineken[0], heineken[0].product].map((x) => displayName(x.names)), ['아사히 슈퍼 드라이', '아사히 슈퍼 드라이']);
   // 점수가 아직 없는 도감 바틀 — 종류는 스타일 이름에서만 읽는다
   assert.ok((await guidesFor(base('beer_x', { cat: 'beer', cl: 'hoppy', en: '블론드 에일 - 벨지안', abv: 7 }))).every((g) => kindOf(BU.get(g.id) ?? base(g.id, { cat: 'beer' })) === 'belgian'));
   // 와인은 추정 도수로 줄을 세우지 않는다 — 널리 알려진 술이 먼저
@@ -155,7 +155,7 @@ test('이름 찾기 — 한글·영어, 띄어쓰기 무시', () => {
   // 첫 잔 카드에 없는 바틀도 앱이 아는 술이면 바로 찾는다
   for (const [q, id] of [['라프로익', 'whisky_wp_0297'], ['보모어', 'whisky_wd_0273'], ['돔 페리뇽', 'wine_095065'], ['dom perignon', 'wine_095065'], ['듀벨', 'beer_2817'],
     ['獺祭', 'sake_0474'], ['맥켈란 셰리', 'whisky_wd_0695'], ['맥캘란 쉐리오크', 'whisky_wd_0695'], ['기네스', 'beer_2618']]) assert.equal(searchStarters(q)[0]?.id, id, q);
-  assert.deepEqual(starterRecord(searchStarters('듀벨')[0], 7), { id: 'beer_2817', iso: '056', cat: 'beer', cl: 'belgian', abv: 8.5, n: 'Duvel', nk: '듀벨', ne: null, at: 7 });
+  assert.deepEqual(starterRecord(searchStarters('듀벨')[0], 7), { id: 'beer_2817', iso: '056', cat: 'beer', cl: 'belgian', abv: 8.5, n: 'Duvel', nk: '듀벨', ne: 'Duvel', at: 7 });
   // 같은 술이 두 번 나오지 않고, 그 이름으로 시작하는 술이 먼저
   assert.equal(searchStarters('글렌피딕').length, 1);
   assert.equal(searchStarters('발').at(-1).id, 'whisky_wp_0280', '카발란은 발렌타인·발베니 뒤에');
