@@ -1,6 +1,7 @@
 import Accelerate
 import AVFoundation
 import ExpoModulesCore
+import ImageIO
 import Photos
 import UIKit
 
@@ -15,6 +16,7 @@ struct TextItem: Record {
   @Field var align: String = "center"
   @Field var tracking: Double = 0
   @Field var maxWidth: Double = 0
+  @Field var shadow: Double = 1
 }
 
 struct PicItem: Record {
@@ -145,6 +147,28 @@ public final class BuVideoModule: Module {
       return texts.map { Double(($0 as NSString).size(withAttributes: attributes).width) }
     }
 
+    // 상품 사진을 카드에 쓸 픽셀로 읽는다. 큰 사진은 읽을 때부터 줄여 메모리를 아낀다. 읽지 못하면 빈 배열을 돌려주고, 쓰는 쪽이 다른 그림을 고른다
+    Function("picture") { (url: URL, texts: [TextItem], pixels: Uint8Array, limit: Int) -> [Int] in
+      autoreleasepool {
+        let options: [CFString: Any] = [
+          kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: limit
+        ]
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return [] }
+        let w = image.width, h = image.height
+        guard pixels.byteLength >= w * h * 4, let ctx = CGContext(
+          data: pixels.rawPointer, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: self.rgb, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return [] }
+        ctx.clear(CGRect(x: 0, y: 0, width: w, height: h))
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        ctx.translateBy(x: 0, y: CGFloat(h))
+        ctx.scaleBy(x: 1, y: -1)
+        UIGraphicsPushContext(ctx)
+        for t in texts { self.draw(t) }
+        UIGraphicsPopContext()
+        return [w, h]
+      }
+    }
+
     AsyncFunction("save") { (url: URL, video: Bool) async throws in
       let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
       guard status == .authorized || status == .limited else { throw PhotosDeniedException() }
@@ -205,11 +229,13 @@ public final class BuVideoModule: Module {
     let hex = UInt32(t.color, radix: 16) ?? 0xffffff
     let color = UIColor(red: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: t.alpha)
     let shadow = NSShadow()
-    shadow.shadowColor = UIColor(white: 0, alpha: 0.6 * t.alpha)
+    shadow.shadowColor = UIColor(white: 0, alpha: 0.6 * t.alpha * t.shadow)
     shadow.shadowBlurRadius = t.size * 0.35
     shadow.shadowOffset = .zero
     func line(_ size: Double) -> NSAttributedString {
-      NSAttributedString(string: t.text, attributes: [.font: font(t.font, size), .foregroundColor: color, .kern: t.tracking, .shadow: shadow])
+      var attributes: [NSAttributedString.Key: Any] = [.font: font(t.font, size), .foregroundColor: color, .kern: t.tracking]
+      if t.shadow > 0 { attributes[.shadow] = shadow }
+      return NSAttributedString(string: t.text, attributes: attributes)
     }
     var text = line(t.size)
     if t.maxWidth > 0, text.size().width > t.maxWidth { text = line(t.size * t.maxWidth / text.size().width) }

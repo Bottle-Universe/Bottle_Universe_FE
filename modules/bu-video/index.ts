@@ -8,6 +8,7 @@ export interface Txt {
   font: string; color: string; alpha: number; // color 는 '#' 없는 여섯 자리
   align?: 'left' | 'center' | 'right'; tracking?: number;
   maxWidth?: number; // 넘치면 자르지 않고 들어갈 때까지 줄인다
+  shadow?: number; // 글자 뒤 그림자의 진하기(기본 1, 0이면 없음)
 }
 export interface Pic { uri: string; x: number; y: number; w: number; h: number; alpha: number }
 
@@ -19,6 +20,8 @@ export interface BuVideo {
   cancel(): void;
   still(uri: string, pixels: Uint8Array, width: number, height: number, texts: Txt[], pics: Pic[]): void;
   measure(texts: string[], font: string): number[]; // 글자 크기 100 일 때의 폭
+  // 그림 파일을 앞곱 RGBA(위쪽 행부터)로 읽고 글자를 얹은 뒤 [폭, 높이]를 준다. limit: 긴 변의 최대 px. 읽지 못하면 []
+  picture(uri: string, texts: Txt[], pixels: Uint8Array, limit: number): number[];
   save(uri: string, video: boolean): Promise<void>; // 사진 앱에 추가. 거부되면 ERR_PHOTOS_DENIED
 }
 
