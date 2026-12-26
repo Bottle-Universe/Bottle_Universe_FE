@@ -1,4 +1,4 @@
-import { useAtlasInsets } from '../theme/useAtlasInsets';
+import { useAtlasInsets, useScreenWidth } from '../theme/useAtlasInsets';
 // 향미 우주 / 원산지 지구본 — 3D(UniverseView) 위 오버레이 UI 전부
 // 레퍼런스: dc.html data-screen-label="향미 우주" (62–190행) + renderVals() 우주 관련 값
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -31,15 +31,18 @@ import { bus } from '../lib/events';
 import { isDrunk, useBU } from '../state/store';
 import { openAuthPatch } from '../state/authNav';
 import { useGuides } from '../state/useGuides';
+import WelcomeSky from '../components/welcome/WelcomeSky';
 import { SkyBuddy } from '../components/buddy/SkyBuddy';
 import { HINT_STARS } from '../components/buddy/spots';
+import { welcomeLayout } from '../components/welcome/layout';
+import { isValidNickname } from '../auth/nickname';
 import { track } from '../analytics/events';
 import { accountId } from '../data/db';
 import type { Guide } from '../data/guides';
 import { C, GINK, NEON, font, ink, paper, shadow } from '../theme/tokens';
 import { BottleName } from '../components/BottleName';
 import { Btn, Overline, T } from '../components/ui';
-import { Reveal } from '../components/Motion';
+import { FadePresence, Reveal } from '../components/Motion';
 import { FilterIcon, GlobeFabIcon, PlayIcon, SearchIcon, StarFabIcon } from '../components/Icons';
 import DogamSheet from './DogamSheet';
 import { useMyReview } from '../reviews/useMyReview';
@@ -325,7 +328,7 @@ function SearchPanel({ top, dark, pinSw, onClose, onPick }: {
 
 export default function UniverseScreen() {
   const insets = useAtlasInsets();
-  const { st, set, mode, dark, registerTasting } = useBU();
+  const { st, set, mode, dark, registerTasting, endWelcome } = useBU();
   const birth = st.birth;
   const presenting = !!birth && st.tab === 'universe' && dark && st.sel === birth.id &&
     !st.page && !st.introOn && !st.scanResultOn && !st.emailVerify && !st.searchOn && !st.filterOn;
@@ -371,7 +374,9 @@ export default function UniverseScreen() {
   const inkC = C.text;
   const mutedC = C.muted;
 
-  const uniTitle = dark ? tr('My Universe', '나의 우주') : tr('Origin Globe', '원산지 지구본');
+  // 가입할 때 정한 이름의 우주. 닉네임이 없는 계정(이메일로만 아는 계정)과 게스트는 그냥 '나의 우주'
+  const owner = st.profile && !st.profile.ghost && isValidNickname(st.profile.name) ? st.profile.name : null;
+  const uniTitle = !dark ? tr('Origin Globe', '원산지 지구본') : owner ? tr(`${owner}’s Universe`, `${owner}의 우주`) : tr('My Universe', '나의 우주');
   // 별자리 = 시음한 바틀 수, 지구본 = 도감 전체 데이터셋 수 (st.dataVersion으로 재계산)
   const tastedCount = tastedList.length;
   const countries = useMemo(() => new Set(tastedList.map(r => r.iso).filter(Boolean)).size, [tastedList]);
@@ -439,18 +444,33 @@ export default function UniverseScreen() {
   }, [st.page]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 길잡이 별 — 내 별을 고르면 그 둘레에 비슷한 술을 띄운다
-  const front = st.tab === 'universe' && !st.page && !st.introOn && !st.scanResultOn && !st.emailVerify;
-  const calm = dark && !presenting && !st.searchOn && !st.filterOn;
+  const front = st.tab === 'universe' && !st.page && !st.introOn && !st.scanResultOn && !st.emailVerify && !st.socialNicknamePrompt && st.welcome !== 'sea';
+  // 온보딩 끝에 바다가 물러나며 이 하늘이 드러난다. 다 드러난 뒤에 안내와 추천을 띄운다.
+  // 맛을 고르고 들어올 때는 하늘에 세 별이 모이기를 기다렸다가, 길잡이가 태어나면서 제목과 버튼이 함께 나타난다.
+  const guided = st.welcome === 'sky', gathering = st.welcome === 'gather' && !st.page;
+  const [skyReady, setSkyReady] = useState(false);
+  useEffect(() => {
+    if (!guided) { setSkyReady(false); return; }
+    const timer = setTimeout(() => setSkyReady(true), motion ? 1900 : 500);
+    return () => clearTimeout(timer);
+  }, [guided]); // eslint-disable-line react-hooks/exhaustive-deps
+  const calm = dark && !presenting && !st.searchOn && !st.filterOn && (!guided || skyReady);
   const mySky = calm && sb && isDrunk(sb.id) ? sb : null;
   const guides = useGuides(mySky, accountId(st.profile), st.dataVersion, front);
 
   const ctry = !dark && st.country ? st.country : null;
-  const showHint = !sb && !guides.picked && !st.searchOn && !st.filterOn && !ctry && !presenting;
+  const showHint = !sb && !guides.picked && !st.searchOn && !st.filterOn && !ctry && !presenting && !guided && !gathering;
+  const firstStar = guided ? tastedList[0]?.id ?? null : null;
+  const enter = (keep: boolean) => { track('onboarding', { step: 'done' }); if (keep) set({ welcome: null }); else endWelcome(); };
+  // 안내 중에 속 빈 별을 바로 눌러 보면 안내를 마치고 그 술의 카드를 보여 준다
+  useEffect(() => { if (guided && guides.picked) enter(true); }, [guided, guides.picked]); // eslint-disable-line react-hooks/exhaustive-deps
   // 국가를 고르거나 검색 중이면 헤더를 걷어 내 한 가지에 집중하게 한다(국가 이름·진행률은 시트가 보여 준다).
-  const headerFade = useRef(new Animated.Value(ctry ? 0 : 1)).current;
+  const headerFade = useRef(new Animated.Value(ctry ? 0 : 1)).current, arrived = useRef(true);
   useEffect(() => {
-    Animated.timing(headerFade, { toValue: ctry || st.searchOn ? 0 : 1, duration: 200, useNativeDriver: true }).start();
-  }, [!!ctry, st.searchOn]); // eslint-disable-line react-hooks/exhaustive-deps
+    const away = guided || gathering;
+    Animated.timing(headerFade, { toValue: ctry || st.searchOn || away ? 0 : 1, duration: away ? 0 : arrived.current ? 200 : 900, useNativeDriver: true }).start();
+    arrived.current = !gathering;
+  }, [!!ctry, st.searchOn, guided, gathering]); // eslint-disable-line react-hooks/exhaustive-deps
   // 두 장면이 완전히 가려진 순간에만 GL 모드를 바꾼다. 재탭하면 진행 중인 전환을 되돌린다.
   const veil = useRef(new Animated.Value(0)).current;
   const slide = useRef(new Animated.Value(dark ? 0 : 1)).current;
@@ -484,10 +504,11 @@ export default function UniverseScreen() {
   };
 
   // 작은 화면에서는 카드가 화면 가운데의 별 이름을 덮는다 — 덮는 만큼 하늘을 올린다
-  const { height: viewH } = useWindowDimensions();
+  const viewW = useScreenWidth(), { height: viewH } = useWindowDimensions();
   const [cardH, setCardH] = useState(0);
-  const cardOn = !presenting && !!(guides.picked || sb);
+  const cardOn = !presenting && !guided && !!(guides.picked || sb);
   const lift = dark && cardOn && cardH ? Math.max(0, Math.round(viewH / 2 + NAME_ROOM - (viewH - insets.bottom - 78 - cardH))) : 0;
+  const WL = useMemo(() => welcomeLayout(viewW, viewH, insets.headerTop, insets.bottom), [viewW, viewH, insets.headerTop, insets.bottom]);
   const onCard = (e: LayoutChangeEvent) => setCardH(e.nativeEvent.layout.height);
   const cardStyle: ViewStyle = {
     position: 'absolute', left: 12, right: 12, bottom: insets.bottom + 78, zIndex: 2,
@@ -498,7 +519,8 @@ export default function UniverseScreen() {
   const hintText = !dark && catsCsv === 'none'
     ? tr('Select a category above to show pins', '위에서 주종을 선택하면 핀이 표시돼요')
     : dark
-    ? tr('Drag to rotate · Tap a star for details', '드래그해 회전하고 별을 눌러 살펴보세요')
+    ? tastedCount === 1 ? tr('Next time, just scan the label', '다음 잔은 라벨만 찍으면 돼요')
+    : tr('Drag to rotate · Tap a star for details', '드래그해 회전하고 별을 눌러 살펴보세요')
     : tr('Tap a country to explore its bottles', '나라를 눌러 그곳의 바틀을 살펴보세요');
 
   return (
@@ -526,7 +548,7 @@ export default function UniverseScreen() {
       </Animated.View>
 
       {/* 헤더 — 텍스트는 터치 통과, 칩·아이콘만 auto */}
-      <Animated.View style={{ position: 'absolute', top: insets.headerTop, left: 20, right: 20, opacity: presenting ? 0.15 : headerFade }} pointerEvents={presenting || ctry || st.searchOn ? 'none' : 'box-none'}>
+      <Animated.View style={{ position: 'absolute', top: insets.headerTop, left: 20, right: 20, opacity: presenting ? 0.15 : headerFade }} pointerEvents={presenting || ctry || st.searchOn || guided || gathering ? 'none' : 'box-none'}>
         <View pointerEvents="none">
           <Overline color={mutedC}>Bottle Universe</Overline>
           <T sb numberOfLines={1} adjustsFontSizeToFit style={{ marginRight: insets.headerRight + (dark && tastedCount ? (canConnect ? 130 : 86) : 44), fontSize: 28, letterSpacing: -0.6, marginTop: 4, marginBottom: 3, color: inkC }}>{uniTitle}</T>
@@ -573,7 +595,7 @@ export default function UniverseScreen() {
       </Animated.View>
 
       {showHint && (
-        <View pointerEvents="box-none" style={{ position: 'absolute', bottom: insets.bottom + 82, alignSelf: 'center', alignItems: 'center', gap: 12 }}>
+        <Animated.View pointerEvents="box-none" style={{ position: 'absolute', bottom: insets.bottom + 82, alignSelf: 'center', alignItems: 'center', gap: 12, opacity: headerFade }}>
           {!filteredOut && (!dark || tastedCount > 0) && !(canRecap && tastedCount >= HINT_STARS) && (
             <Animated.View pointerEvents="none" style={{ opacity: Animated.subtract(1, veil), backgroundColor: paper(40), paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 }}>
               <T style={{ fontSize: 13, color: C.muted, textAlign: 'center' }}>{hintText}</T>
@@ -609,7 +631,7 @@ export default function UniverseScreen() {
               );
             })}
           </View>
-        </View>
+        </Animated.View>
       )}
 
       {/* 필터 시트 */}
@@ -719,12 +741,12 @@ export default function UniverseScreen() {
           </Reveal>
         </View>
       )}
-      {guides.picked && (
+      {guides.picked && !guided && (
         <Rise key={guides.picked.id} duration={250} style={cardStyle} onLayout={onCard}>
           <GuideCard guide={guides.picked} front={front} close={<XBtn size={15} onPress={() => guides.pick(null)} />} />
         </Rise>
       )}
-      {!presenting && !guides.picked && sb && selCard && (
+      {!presenting && !guides.picked && sb && selCard && !guided && (
         <Rise duration={250} style={cardStyle} onLayout={onCard}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: selCard.sw }} />
@@ -801,6 +823,12 @@ export default function UniverseScreen() {
           )}
         </Rise>
       )}
+
+      {/* 가입 직후 온보딩의 마지막 장면 */}
+      <FadePresence show={guided} through duration={380} style={StyleSheet.absoluteFill}>
+        <WelcomeSky show={guided} ready={skyReady} layout={WL} opened={!!mySky} list={guides.list}
+          onOpen={() => { if (firstStar) set({ sel: firstStar, focus: firstStar }); }} onDone={() => enter(false)} />
+      </FadePresence>
 
       {/* 검색 패널 — 다른 오버레이 위 */}
       {st.searchOn && (

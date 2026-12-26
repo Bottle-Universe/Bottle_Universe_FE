@@ -1,20 +1,20 @@
-import React, { useEffect } from 'react';
+import React from 'react';
 import { Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useAtlasInsets } from '../theme/useAtlasInsets';
 import { useBU } from '../state/store';
-import { isSignedIn, openAuthPatch } from '../state/authNav';
+import { isSignedIn } from '../state/authNav';
 import { C, brand } from '../theme/tokens';
 import { Btn, FormNotice, T } from '../components/ui';
 import { AppleSignInButton, SocialButton } from '../components/SocialButton';
 import { UnconfirmedDeletionBanner } from '../components/UnconfirmedDeletionBanner';
 import { LoginBackground } from '../components/LoginBackground';
-import { Reveal } from '../components/Motion';
+import { Hideable, Reveal } from '../components/Motion';
 import { openPrivacyPolicy, openSupportPage } from '../legal/privacy';
 import { tr } from '../i18n';
 
 // 첫 진입 랜딩 — 로그인돼 있으면 App 이 곧바로 닫아 앱으로 들어간다(이 화면은 세션 확인 동안만 비친다).
 // 로그인 안 됨(고스트·프로필 없음)이면 여기서 바로 카카오·Google 로그인 또는 게스트 둘러보기를 고른다.
-// 소셜 로그인에 성공하면 App 이 인트로를 닫는다. 신규 계정이라 닉네임이 필요하면 로그인 화면의 닉네임 단계로 넘긴다.
+// 소셜 로그인에 성공하면 App 이 인트로를 닫는다. 신규 계정이라 닉네임이 필요하면 글과 버튼만 거두고, 온보딩(WelcomeScreen)이 같은 바다 위에서 이어받는다.
 export default function IntroScreen() {
   const insets = useAtlasInsets();
   const { width, height } = useWindowDimensions();
@@ -24,16 +24,10 @@ export default function IntroScreen() {
   const guest = st.authReady && !isSignedIn(st.profile);
   const explore = () => set({ introOn: false, tab: 'universe', uniMode: 'space', authError: null, authErrorCode: null, authErrorSupport: false });
 
-  useEffect(() => {
-    if (!st.socialNicknamePrompt) return;
-    // openAuthPatch 는 닉네임 단계를 지우므로, 진행 중인 provider 를 다시 얹어 닉네임 화면으로 연다.
-    set((s) => ({ introOn: false, tab: 'universe', uniMode: 'space', ...openAuthPatch(s), socialNicknamePrompt: s.socialNicknamePrompt }));
-  }, [st.socialNicknamePrompt, set]);
-
   return (
     <View style={{ flex: 1, backgroundColor: C.night }}>
       <LoginBackground play={guest} />
-      <View style={{ flex: 1, paddingHorizontal: 26, paddingTop: Math.max(insets.headerTop + 24, height * 0.205), paddingBottom: insets.bottom + 14 }}>
+      <Hideable hidden={!!st.socialNicknamePrompt} style={{ flex: 1, paddingHorizontal: 26, paddingTop: Math.max(insets.headerTop + 24, height * 0.205), paddingBottom: insets.bottom + 14 }}>
         <Reveal index={0} delay={120} dy={18} style={{ alignItems: 'center' }}>
           <T accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit style={{
             fontFamily: Platform.OS === 'ios' ? 'Baskerville' : 'serif', fontSize: Math.min(52, width * 0.135), letterSpacing: -1.7, textAlign: 'center' }}>Bottle Universe</T>
@@ -80,7 +74,7 @@ export default function IntroScreen() {
             </Pressable>
           </Reveal>
         ) : <View style={{ height: 180 }} />}
-      </View>
+      </Hideable>
     </View>
   );
 }

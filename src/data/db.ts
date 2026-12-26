@@ -20,6 +20,11 @@ const recoFbKey = (accountId: string) => `bu:recofb:${accountId}`;
 const localOnlyKey = (accountId: string) => `bu:tasted-localonly:${accountId}`;
 const removedKey = (accountId: string) => `bu:tasted-removed:${accountId}`;
 const tastesKey = (accountId: string) => `bu:tastes:${accountId}`;
+const welcomeKey = (accountId: string) => `bu:welcome:${accountId}`;
+
+// 끝내지 못한 온보딩의 장면 — 첫 질문·맛 고르기(sea), 골라 둔 바틀이 있다고 길잡이가 말을 거는 하늘(guide), 첫 별이 뜬 하늘(sky)
+const WELCOMES = ['sea', 'guide', 'sky'] as const;
+export type WelcomeAt = (typeof WELCOMES)[number];
 
 // 추천 카드 피드백 — 바틀 id → like | dislike. dislike 는 다음 추천부터 제외된다(analytics/reco.ts hidden).
 export type RecoFeedback = Record<string, 'like' | 'dislike'>;
@@ -83,7 +88,7 @@ export const db = {
   // 다른 계정으로 이미 전환된 경우 새 계정의 PROFILE_KEY 는 건드리지 않는다.
   // 저장소 삭제 실패를 삼키지 않고 전파해 미완료 탈퇴 정리가 다음 실행에서 재시도되게 한다.
   async clearAccountData(id: string): Promise<void> {
-    const keys = [tastedKey(id), recoFbKey(id), localOnlyKey(id), removedKey(id), tastesKey(id)];
+    const keys = [tastedKey(id), recoFbKey(id), localOnlyKey(id), removedKey(id), tastesKey(id), welcomeKey(id)];
     const storedProfile = await this.getProfile();
     if (!storedProfile || accountId(storedProfile) === id) {
       keys.unshift(PROFILE_KEY);
@@ -148,5 +153,13 @@ export const db = {
   },
   async setTastes(id: string, tastes: readonly string[]): Promise<void> {
     try { await storage.setItem(tastesKey(id), JSON.stringify(tastes)); } catch { /* noop */ }
+  },
+
+  // 온보딩을 어디까지 했는지. 끝났거나 한 적이 없으면 null
+  async getWelcome(id: string): Promise<WelcomeAt | null> {
+    try { const at = await storage.getItem(welcomeKey(id)); return WELCOMES.find((w) => w === at) ?? null; } catch { return null; }
+  },
+  async setWelcome(id: string, at: WelcomeAt | null): Promise<void> {
+    try { await (at ? storage.setItem(welcomeKey(id), at) : storage.removeItem(welcomeKey(id))); } catch { /* noop */ }
   },
 };

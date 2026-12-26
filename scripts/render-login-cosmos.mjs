@@ -14,6 +14,14 @@
 //       -x264-params colorprim=bt709:transfer=bt709:colormatrix=bt709:keyint=300:min-keyint=300:scenecut=0:ipratio=1.1:pbratio=1.1 \
 //       -movflags +faststart assets/login-cosmos.mp4
 //     ffmpeg -i /tmp/master.mkv -frames:v 1 -q:v 4 assets/login-cosmos.jpg
+//
+// 온보딩은 같은 수평선·같은 인물의 정지 화면을 쓴다. SCENE으로 고른다.
+//   줄기가 그친 잔잔한 바다:   SCENE=calm  node scripts/render-login-cosmos.mjs still 0 1 /tmp/calm.png
+//                              ffmpeg -i /tmp/calm.png -q:v 4 assets/onboarding-sea.jpg
+//   바다에 비친 별빛(투명 배경): SCENE=glint node scripts/render-login-cosmos.mjs still 0 1 /tmp/glint-a.png
+//                              SCENE=glint node scripts/render-login-cosmos.mjs still 1 1 /tmp/glint-b.png
+//     앱이 두 장을 번갈아 밝히며 주종 색으로 물들인다. 화면 가운데(x=540)에서 아래로 뻗은 자리만 잘라 쓴다:
+//                              ffmpeg -i /tmp/glint-a.png -vf crop=640:800:220:1340,scale=480:-1 -pred mixed assets/onboarding-glint-a.png
 import { spawn } from 'node:child_process';
 
 const [mode, a1, a2, a3, a4] = process.argv.slice(2);
@@ -21,6 +29,8 @@ const SCALE = +(mode === 'still' ? a2 : a3) || 0.5;
 export const FW = 1080, FH = 2340, T = 10, FPS = 30;
 const W = Math.round(FW * SCALE), H = Math.round(FH * SCALE);
 const HORIZON = 1345;
+const SCENE = process.env.SCENE || 'pour';
+const CALM = SCENE !== 'pour';
 
 // ---------- random & noise ----------
 function mulberry(seed) {
@@ -223,7 +233,15 @@ function seaY(y0, x) {
   return y0 + d * .13 * fbm(xw * .38 + 3, (1 / q) * .16 + y0 * .0005, 3);
 }
 const LAND = [478, 1338];
+// 줄기가 그친 뒤 — 수평선 쪽에만 옅은 빛이 남고 앞으로 올수록 어두워진다
+function calmLight(x, y) {
+  const d = y - HORIZON;
+  const ripple = .3 + 1.2 * smooth(-.25, .5, fbm(x / 240 + 2, y / 50, 3));
+  const middle = .55 + .45 * Math.exp(-(((x - 500) / 460) ** 2));
+  return (.12 + .62 * Math.exp(-d / 130)) * middle * ripple * lerp(1, .3, smooth(1500, 2340, y)) * (d < 4 ? smooth(-2, 4, d) : 1);
+}
 function seaLight(x, y) {
+  if (CALM) return calmLight(x, y);
   const d = y - HORIZON;
   const pool = Math.exp(-(((x - LAND[0]) / 330) ** 2 + ((y - LAND[1] - 30) / 170) ** 2))
     + .55 * Math.exp(-(((x - LAND[0] - 10) / (60 + (y - HORIZON) * .22)) ** 2 + ((y - HORIZON) / 560) ** 2));
@@ -319,6 +337,7 @@ function buildStatic() {
     const c = pickColor(WHITE, .02);
     splat(buf, x, y, e, c[0], c[1], c[2], big ? .9 : 0);
   }
+  if (CALM) return calmStatic(buf);
   // 줄기의 가는 흐름선
   const haze = newBuf();
   for (const L of lines) {
@@ -362,6 +381,72 @@ function buildStatic() {
   return buf;
 }
 
+// 줄기가 그친 하늘과 바다 — 위의 잔별은 그대로 두고(두 화면을 겹쳐 바꿀 때 별이 튀지 않게) 빈 하늘을 더 채운다.
+function calmStatic(buf) {
+  const r = mulberry(20261225);
+  for (let i = 0; i < 9000; i++) {
+    const x = r() * FW, y = r() * (HORIZON - 20);
+    const u = r(), v = r();
+    // 위쪽 끝은 비워 둔다 — 화면이 아래로 미끄러질 때 가장자리가 보이지 않게
+    if (u > .3 * smooth(30, 420, y) * smooth(HORIZON - 10, HORIZON - 260, y) + .02 * smooth(30, 420, y)) continue;
+    const big = v < .03;
+    const e = big ? 1.1 + 1.6 * r() : .06 + .5 * r() ** 3;
+    const t = r() * .5;
+    splat(buf, x, y, e, lerp(WHITE[0], 1, t), lerp(WHITE[1], 1, t), 1, big ? 1 : 0);
+  }
+  const haze = newBuf();
+  for (const y0 of seaLines) {
+    for (let x = -10; x < FW + 10; x += .8) {
+      const y = seaY(y0, x);
+      const e = .0042 * seaLight(x, y);
+      splat(buf, x, y, e, .72, .8, .96);
+      if (((x * 10) | 0) % 30 === 0) splat(haze, x, y, e * 3.5, .7, .79, .96);
+    }
+  }
+  addUp(buf, blur(down(haze), LW, LH, 9 * SCALE * 2), .8);
+  // 수평선 위로 번지는 옅은 밤빛 — 사람의 윤곽이 여기에 걸린다
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const fx = (x + .5) / SCALE, d = (y + .5) / SCALE - HORIZON;
+    const g = (d < 0 ? .017 * Math.exp(d / 120) + .012 * Math.exp(d / 26) : .013 * Math.exp(-d / 60)) * (.45 + .55 * Math.exp(-(((fx - 500) / 420) ** 2)));
+    const q = (y * W + x) * 3;
+    buf[q] += g * .62; buf[q + 1] += g * .74; buf[q + 2] += g;
+  }
+  return buf;
+}
+
+// 별빛이 물 위에 부서지는 길 — 화면 가운데에서 앞으로 올수록 넓어지고 물결마다 끊어진다. 밝기만 투명도로 내보낸다.
+function renderGlint(t) {
+  const r = mulberry(77 + Math.round(t * 10));
+  const buf = newBuf();
+  const light = (x, d) => {
+    const wave = smooth(-.16, .46, fbm(x / (56 + d * .16) + t * 3.1, d / (6 + d * .035) + t * 5.7, 2));
+    return 1.7 * Math.exp(-(((x - 540) / (26 + d * .24)) ** 2)) * wave * smooth(0, 7, d) * Math.exp(-d / 330) * smooth(780, 560, d);
+  };
+  for (let i = 0; i < 1500; i++) {
+    const y0 = HORIZON + 2 + 780 * r() ** 1.9, half = 60 + (y0 - HORIZON) * .52;
+    for (let x = 540 - half; x < 540 + half; x += .8) {
+      const y = seaY(y0, x), e = .03 * light(x, y - HORIZON);
+      if (e > 1e-5) splat(buf, x, y, e, 1, 1, 1);
+    }
+  }
+  for (let i = 0; i < 5200; i++) {
+    const y0 = HORIZON + 3 + 760 * r() ** 1.7, d = y0 - HORIZON;
+    const x = 540 + (r() + r() + r() - 1.5) * (60 + d * .5), y = seaY(y0, x);
+    const e = (r() < .06 ? 5 : .5 + 1.6 * r() ** 2) * light(x, d);
+    if (e > .01) splat(buf, x, y, e, 1, 1, 1, .7 + 1.5 * d / F + r() * .4);
+  }
+  const low = down(buf);
+  addUp(buf, blur(low, LW, LH, 3 * SCALE * 2), .5);
+  addUp(buf, blur(low, LW, LH, 14 * SCALE * 2), .6);
+  const out = Buffer.alloc(W * H * 4);
+  for (let i = 0; i < W * H; i++) {
+    const a = Math.pow(1 - Math.exp(-buf[i * 3] * 1.25), 1 / 2.2) * 1.06 - .06; // 끝자락은 완전히 투명하게
+    out[i * 4] = out[i * 4 + 1] = out[i * 4 + 2] = 255;
+    out[i * 4 + 3] = Math.max(0, Math.min(255, Math.round(a * 255)));
+  }
+  return out;
+}
+
 // 사람 실루엣 (화면 공간, 발끝 기준)
 const FIG = { x: 448, y: 1372, h: 34 };
 function figureMask(x, y) {
@@ -388,6 +473,8 @@ function renderFrame(t) {
   const dots = newBuf(), warm = newBuf();
   const SUB = 3, SHUTTER = 1 / 60;
   for (const p of parts) {
+    if (CALM && p.kind === 0) continue;
+    const col = CALM ? ICE : p.col;
     for (let s = 0; s < SUB; s++) {
       const ts = t - SHUTTER * s / (SUB - 1 || 1);
       const f = ((ts / T * p.life + p.phase) % 1 + 1) % 1;
@@ -409,9 +496,9 @@ function renderFrame(t) {
         y = seaY(y0, x);
         e *= seaLight(x, y);
       }
-      splat(dots, x, y, e, p.col[0], p.col[1], p.col[2], p.rad);
+      splat(dots, x, y, e, col[0], col[1], col[2], p.rad);
       // 금빛 점은 둘레에 주황 빛무리를 남긴다 — 압축 뒤에도 색이 살아남게
-      if (p.col === AMBER || p.col === GOLD) splat(warm, x, y, e * 2.2, 1, .58, .26);
+      if (col === AMBER || col === GOLD) splat(warm, x, y, e * 2.2, 1, .58, .26);
     }
   }
   for (let i = 0; i < buf.length; i++) buf[i] += dots[i];
@@ -449,8 +536,9 @@ function renderFrame(t) {
 
 if (mode === 'still') {
   const t = +a1;
-  const ff = spawn('ffmpeg', ['-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', `${W}x${H}`, '-i', '-', a3]);
-  ff.stdin.end(renderFrame(t));
+  const glint = SCENE === 'glint';
+  const ff = spawn('ffmpeg', ['-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', glint ? 'rgba' : 'rgb24', '-s', `${W}x${H}`, '-i', '-', a3]);
+  ff.stdin.end(glint ? renderGlint(t) : renderFrame(t));
   await new Promise(r => ff.on('close', r));
 } else if (mode === 'stats') {
   const from = +a1, to = +a2;

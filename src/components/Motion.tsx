@@ -51,8 +51,9 @@ export function PressScale({ children, style, scaleTo = 0.97, ...rest }: Omit<Pr
 }
 
 // show가 꺼지면 페이드아웃이 끝난 뒤에 언마운트한다.
-export function FadePresence({ show, children, style, duration = 360 }: {
-  show: boolean; children: React.ReactNode; style?: StyleProp<ViewStyle>; duration?: number;
+// through 는 빈자리를 눌렀을 때 뒤의 화면이 받게 한다.
+export function FadePresence({ show, children, style, duration = 360, through }: {
+  show: boolean; children: React.ReactNode; style?: StyleProp<ViewStyle>; duration?: number; through?: boolean;
 }) {
   const [mounted, setMounted] = useState(show);
   const v = useRef(new Animated.Value(show ? 1 : 0)).current;
@@ -64,8 +65,19 @@ export function FadePresence({ show, children, style, duration = 360 }: {
   }, [show, v, duration]);
   if (!mounted) return null;
   return (
-    <Animated.View pointerEvents={show ? 'auto' : 'none'} style={[style, { opacity: v }]}>{children}</Animated.View>
+    <Animated.View pointerEvents={!show ? 'none' : through ? 'box-none' : 'auto'} style={[style, { opacity: v }]}>{children}</Animated.View>
   );
+}
+
+// 언마운트하지 않고 잠시 거뒀다가 되돌린다(뒤에 깔린 화면의 글자와 버튼을 치울 때).
+export function Hideable({ hidden, children, style }: { hidden: boolean; children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
+  const v = useRef(new Animated.Value(hidden ? 0 : 1)).current;
+  useEffect(() => {
+    const a = Animated.timing(v, { toValue: hidden ? 0 : 1, duration: hidden ? 260 : 420, easing: ease.inOut, useNativeDriver: true });
+    a.start();
+    return () => a.stop();
+  }, [hidden, v]);
+  return <Animated.View pointerEvents={hidden ? 'none' : 'auto'} style={[style, { opacity: v }]}>{children}</Animated.View>;
 }
 
 // 풀스크린 페이지 — 아래에서 올라오며 나타난다(닫힐 때는 즉시).

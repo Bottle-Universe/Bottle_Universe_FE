@@ -12,6 +12,7 @@ export type EventType =
   | 'detail_view'   // 바틀 상세 열람 { id, cat, dataset }
   | 'country_open'  // 지구본 국가 도감 열람 { iso }
   | 'reco'          // U2 추천 상호작용 { kind: impression|tap|like|dislike, id, cl } · 길잡이 별 { kind: guide_open|guide_tap|guide_detail|guide_tasted, id } · 바틀 길잡이 { kind: list_open|list_tab|list_tap, first?, view?, id? } (first = 온보딩 뒤 처음 엶)
+  | 'onboarding'    // 가입 직후 온보딩 { step: ask|skip · 떠오르는 잔 pick|birth|near · 맛 고르기 taste, again? · 끝 done, from? } — 어디까지 갔는지. again = 나중에 맛을 다시 고름, done 의 from: 'taste' = 맛을 고르고 내 우주로 들어감
   | 'search'        // 검색 { qlen }
   | 'tab';          // 탭 전환 { tab }
 
