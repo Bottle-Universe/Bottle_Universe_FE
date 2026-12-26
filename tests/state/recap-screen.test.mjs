@@ -7,6 +7,7 @@ import { native } from '../auth/stubs/expo.mjs';
 import * as recapMake from '../auth/stubs/recap-make.mjs';
 import * as secure from '../auth/stubs/expo-secure-store.mjs';
 import * as asyncStore from '../auth/stubs/async-storage.mjs';
+import { player } from '../auth/stubs/expo-video.mjs';
 import { shared } from '../auth/stubs/react-native.mjs';
 
 process.env.EXPO_PUBLIC_AUTH_API_URL = 'http://api.test';
@@ -52,7 +53,7 @@ function find(match) { // 조건에 맞는 첫 요소의 props
 }
 const says = (node, text) => (Array.isArray(node) ? node.some((n) => says(n, text)) : node === text || (!!node?.props && says(node.props.children, text)));
 const press = async (label) => {
-  const hit = find((p) => p.onPress && (p.label === label || (p.accessibilityRole === 'tab' && says(p.children, label))));
+  const hit = find((p) => p.onPress && (p.label === label || p.accessibilityLabel === label || (p.accessibilityRole === 'tab' && says(p.children, label))));
   assert.ok(hit && !hit.disabled, `${label} 버튼`);
   await act(async () => { hit.onPress(); });
   await settle();
@@ -88,6 +89,18 @@ test('이름을 숨겨 이미지가 없으면 탭 없이 영상만 보여 준다
   assert.equal(find((p) => p.accessibilityRole === 'tablist'), null);
   await press('공유하기');
   assert.deepEqual(shared.map((s) => s.url), [FILMS.video]);
+});
+
+test('미리보기는 소리를 끈 채로 시작하고, 이미지를 보는 동안에는 소리 버튼이 없다', async () => {
+  await preview();
+  assert.equal(player.muted, true);
+  await press('소리 켜기');
+  assert.equal(player.muted, false);
+  await press('이미지');
+  assert.equal(find((p) => /^소리/.test(p.accessibilityLabel)), null);
+  await press('영상');
+  await press('소리 끄기');
+  assert.equal(player.muted, true);
 });
 
 test('화면을 열 때와 닫을 때 파일을 지우고, 만들던 중이면 멈춘다', async () => {

@@ -12,6 +12,7 @@ import { dress } from './cast';
 import { makeOverlay } from './overlay';
 import { makePoster } from './poster';
 import { RecapScene } from './scene';
+import { HALL, makeScore } from './score';
 import { catsOf, planOf, toStars } from './stars';
 import { H, PACE, timeline, W } from './timeline';
 
@@ -55,8 +56,8 @@ export function makeRecap(o: RecapOptions): { cancel: () => void; done: Promise<
     clearRecap();
     const place = new Directory(folder(), String(Date.now())); // 다시 만들었을 때 앞의 이미지가 캐시에서 나오지 않게 매번 새 자리에 쓴다
     place.create({ intermediates: true });
-    const [logo, icon, sea, whisky, clear, red, white, spark, beer, sake] = await Promise.all([
-      require('../../assets/splash-icon.png'), require('../../assets/recap/icon.png'), require('../../assets/recap/sea.jpg'),
+    const [logo, icon, sea, sound, whisky, clear, red, white, spark, beer, sake] = await Promise.all([
+      require('../../assets/splash-icon.png'), require('../../assets/recap/icon.png'), require('../../assets/recap/sea.jpg'), require('../../assets/recap/sound.m4a'),
       require('../../assets/recap/bottles/whisky.png'), require('../../assets/recap/bottles/clear.png'), require('../../assets/recap/bottles/red.png'), require('../../assets/recap/bottles/white.png'),
       require('../../assets/recap/bottles/spark.png'), require('../../assets/recap/bottles/beer.png'), require('../../assets/recap/bottles/sake.png'),
     ].map(local));
@@ -71,6 +72,7 @@ export function makeRecap(o: RecapOptions): { cancel: () => void; done: Promise<
     try {
       const view = scene = new RecapScene(gl, stars, time, radar, deck);
       const options = { records: o.records, names: o.names, nickname: o.nickname, art: { logo, icon }, measure: native.measure }, overlay = makeOverlay(view, options);
+      await native.mix(sound, makeScore(view, overlay.names), HALL, time.film);
       const frames = Math.round(time.film * FPS), total = frames + (o.names ? 8 : 0);
       const pixels = new Uint8Array(W * H * 4);
       const video = new File(place, `${tr('My Universe', '나의 우주')}.mp4`).uri;
@@ -86,7 +88,7 @@ export function makeRecap(o: RecapOptions): { cancel: () => void; done: Promise<
           const t = i / FPS / PACE;
           view.render(t);
           view.read(pixels);
-          const { texts, pics } = overlay(t);
+          const { texts, pics } = overlay.draw(t);
           native.append(pixels, i, texts, pics);
         }
         await native.finish();

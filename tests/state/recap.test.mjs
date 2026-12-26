@@ -6,7 +6,7 @@ import { short, shortAll } from '../../src/recap/names.ts';
 import { fitLines, inside } from '../../src/recap/overlay.ts';
 import { CENTER, orbsOf, shares } from '../../src/recap/palate.ts';
 import { crests, LABEL, logoAt, lookAt, pairs } from '../../src/recap/shapes.ts';
-import { birthTimes, H, PACE, timeline, W } from '../../src/recap/timeline.ts';
+import { BEAT, birthTimes, H, PACE, timeline, W } from '../../src/recap/timeline.ts';
 import { gap, lonOf, makeTour, routeOf } from '../../src/recap/tour.ts';
 import { build, FOOT, left, tilesAt } from '../../src/recap/wall.ts';
 import { tasteShift } from '../../src/analytics/taste.ts';
@@ -37,7 +37,7 @@ test('줄이면 서로 같아지는 이름은 구별될 만큼만 덜 줄인다'
 // ── 시간표 ──
 const PLANS = [8, 30].flatMap((far) => [0, 0.2, 0.8, 1.5, 3.1].flatMap((globe) => [0, 1, 2, 3].flatMap((cast) => [true, false].flatMap((mix) => [true, false].map((taste) => ({ far, globe, cast, mix, taste }))))));
 
-test('어떤 장면이 빠져도 남은 장면이 차례대로 이어지고, 영상이 35초를 넘지 않는다', () => {
+test('어떤 장면이 빠져도 남은 장면이 차례대로 이어지고, 영상이 36초를 넘지 않는다', () => {
   for (const plan of PLANS) {
     const T = timeline(plan), why = JSON.stringify(plan);
     const wall = plan.cast > 1 ? T.stops : []; // 카드가 한 장이면 벽 없이 바로 커진다
@@ -45,7 +45,17 @@ test('어떤 장면이 빠져도 남은 장면이 차례대로 이어지고, 영
     order.forEach((t, i) => assert.ok(!i || t > order[i - 1], `${why} ${order.map((x) => x.toFixed(2))}`));
     for (const [on, at] of [[plan.globe, T.globe], [plan.cast, T.cast], [plan.mix, T.bands], [plan.taste, T.taste]]) assert.equal(at < T.end, !!on, why);
     assert.equal(T.film, T.end * PACE);
-    assert.ok(T.film > 15 && T.film < 35, `${why} ${T.film}`);
+    assert.ok(T.film > 15 && T.film < 36, `${why} ${T.film}`);
+  }
+});
+
+test('장면은 모두 음악의 박자에 맞춰 넘어간다', () => {
+  // 음악은 이 빠르기로 미리 연주해 두었다(scripts/film-sound/render.mjs 의 BEAT · BORN). 여기를 바꾸면 음악도 다시 만들어야 한다
+  assert.ok(Math.abs(BEAT * PACE - 0.72) < 1e-9);
+  for (const plan of PLANS) {
+    const T = timeline(plan), scenes = [T.grow, T.grown, T.fall, T.globe, T.cast, ...T.stops, T.zoom, ...T.turns, T.bands, T.taste, T.finale, T.outro, T.end].filter((t) => t <= T.end);
+    assert.ok(Math.abs(T.born * PACE - 1.74) < 1e-9);
+    for (const t of scenes) { const beat = (t - T.born) / BEAT; assert.ok(Math.abs(beat * 4 - Math.round(beat * 4)) < 1e-6, `${JSON.stringify(plan)} ${beat}박`); }
   }
 });
 

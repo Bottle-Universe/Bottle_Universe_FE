@@ -1,6 +1,7 @@
 // 내 우주 영상 전체 — 앱의 장면(RecapScene)을 그대로, 그리기만 흉내 내는 GL 로 돌려 모든 순간의 글자와 이미지를 살핀다
 import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import * as THREE from 'three';
 import { fakeGL } from '../auth/stubs/expo-gl.mjs';
@@ -8,9 +9,10 @@ globalThis.require = createRequire(new URL('../../src/three/places.ts', import.m
 const { RecapScene } = await import('../../src/recap/scene.ts');
 const { makeOverlay } = await import('../../src/recap/overlay.ts');
 const { HORIZON, makePoster, SHORE, waves } = await import('../../src/recap/poster.ts');
+const { makeScore, noteOf } = await import('../../src/recap/score.ts');
 const { broadside, catsOf, CHART, frameOf, planOf, SKY, toStars } = await import('../../src/recap/stars.ts');
 const { dress } = await import('../../src/recap/cast.ts');
-const { FOCUS, H, MIDDLE, POLE, timeline, VIEW, W } = await import('../../src/recap/timeline.ts');
+const { FOCUS, H, MIDDLE, PACE, POLE, timeline, VIEW, W } = await import('../../src/recap/timeline.ts');
 const { GLOBE_R } = await import('../../src/three/places.ts');
 const { tasteProfile } = await import('../../src/analytics/taste.ts');
 const { clearFavorites, markFavorite } = await import('../../src/collection/favorites.ts');
@@ -41,7 +43,8 @@ async function setup(records, { names = true, nickname = null } = {}) {
   const props = { photo: async () => null, picture: bottle, measure, art: {} };
   const deck = names ? await dress(stars, catsOf(stars), radar, props) : { cards: [], main: 0 }, time = timeline(planOf(stars, radar, deck.main));
   const stage = new RecapScene(gl, stars, time, radar, deck), options = { records, names, nickname, measure, art: { logo: 'logo', icon: 'icon' } };
-  return { stage, time, options, overlay: makeOverlay(stage, options) };
+  const { draw, names: called } = makeOverlay(stage, options);
+  return { stage, time, options, overlay: draw, called };
 }
 const frames = ({ time, overlay }) => Array.from({ length: Math.ceil(time.end * 30) }, (_, i) => ({ t: i / 30, ...overlay(i / 30) }));
 const spoken = (s) => [...new Set(frames(s).flatMap((f) => f.texts.map((x) => x.text)))];
@@ -273,5 +276,45 @@ test('이미지의 별자리는 제목과 수평선 사이에 들어오고, 유�
     const xy = stage.spots(0), lines = stage.scene.children.find((c) => c.geometry?.attributes.aShort), at = (i) => [xy[i * 2], xy[i * 2 + 1]];
     stage.stars.forEach((s, i) => { const [x, y] = at(i); assert.ok(x > 140 && x < W - 140 && y > 505 && y < HORIZON - 140, `${records.length} ${s.id} ${x} ${y}`); });
     if (lines) stage.edges.forEach((e, k) => { if (Math.hypot(at(e.a)[0] - at(e.b)[0], at(e.a)[1] - at(e.b)[1]) <= 150) assert.equal(lines.geometry.attributes.aShort.getX(k * 18), 1); });
+  }
+});
+
+// ── 배경 음악 ── 악보가 가리키는 소리 조각을 이름과 음으로 되돌려 살핀다
+const PIECES = JSON.parse(readFileSync(new URL('../../assets/recap/sound.json', import.meta.url), 'utf8'));
+const heard = (notes) => notes.map((q) => {
+  const [name, [from, long]] = Object.entries(PIECES).find(([, [a, n]]) => q.from >= a && q.from < a + n), base = parseInt(name.replace(/^\D+/, ''), 10);
+  return { ...q, name, end: q.at + q.long, over: q.from + q.long * q.rate - (from + long), midi: base + 12 * Math.log2(q.rate) };
+});
+const nowhere = (list) => list.map((r) => ({ ...r, iso: null }));
+
+for (const [why, records, o] of [...[1, 2, 3, 6, 8, 42, 300].map((n) => [`기록 ${n}개`, sample(n)]), ['이름 숨김', sample(42), { names: false }], ['하나뿐인데 이름 숨김', sample(1), { names: false }], ['원산지를 모름', nowhere(sample(8))], ['하나뿐인데 원산지를 모름', nowhere(sample(1))]]) {
+  test(`음악이 장면마다 제때 바뀌며 끝까지 이어진다 — ${why}`, async () => {
+    const { stage, time: T, called } = await setup(records, o), notes = heard(makeScore(stage, called));
+    for (const q of notes) assert.ok(Object.values(q).slice(0, 11).every(Number.isFinite) && q.at >= 0 && q.at < T.film && q.long > 0 && q.over < 1e-6, JSON.stringify(q)); // 파일에 있는 소리를 영상이 끝나기 전에 낸다
+    const beds = notes.filter((q) => PIECES[q.name][1] > 3 && !/^(ring|hall)/.test(q.name) && q.gain > 0), at = (name) => beds.filter((q) => q.name === name).map((q) => q.at + 0.1);
+    for (const [name, t] of [['fall', T.fall], ['globe1', T.globe], ['wall', stage.cast.length > 1 ? T.cast : Infinity], ['look1', T.zoom], ['bands', T.bands], ['taste', T.taste], ['bloom', T.finale], ['finale', T.finale], ['logo', T.outro]]) {
+      if (t > T.end) assert.deepEqual(at(name), [], name); else assert.ok(Math.abs(at(name)[0] - t * PACE) < 1e-6, `${name} ${at(name)} ${t * PACE}`);
+    }
+    let until = 0;
+    for (const q of beds.sort((a, b) => a.at - b.at)) { assert.ok(!until || q.at < until - 1.5, `${q.name} 앞이 빈다`); until = Math.max(until, q.end); } // 앞 조각의 여운 속에서 다음 조각이 시작한다
+    assert.ok(until > T.film - 0.01);
+  });
+}
+
+test('술마다 자기 음이 있다 — 앱 언어나 함께 모인 술이 달라져도 같고, 어느 음이든 서로 어울린다', async () => {
+  const notes = (n) => new Map(toStars(sample(n)).map((s) => [s.id, noteOf(s)])), many = notes(300);
+  setLang('ko');
+  for (const [id, note] of notes(8)) assert.equal(note, many.get(id));
+  const used = { whisky: [59, 68], beer: [59, 68], wine: [71, 80], sake: [83, 92] };
+  for (const s of toStars(sample(300))) { const [low, top] = used[s.cat], note = noteOf(s); assert.ok(note >= low && note <= top && [59, 61, 63, 66, 68].includes(59 + (note - 59) % 12), `${s.name} ${note}`); }
+  for (const k of [0, 2, 4, 7, 9]) assert.ok([...many.values()].filter((n) => (n - 59) % 12 === k).length > 30, `${k}`); // 한 음에 몰리지 않는다
+});
+
+test('이름이 뜰 때마다 그 술의 음이 울린다', async () => {
+  const { stage, called } = await setup(sample(42)), notes = heard(makeScore(stage, called));
+  assert.ok(called.length > 2);
+  for (const { star, at } of called) {
+    const now = notes.filter((q) => q.name.startsWith('glass') && Math.abs(q.at - at * PACE) < 1e-6).map((q) => Math.round(q.midi) % 12);
+    assert.ok(now.filter((k) => k === noteOf(stage.stars[star]) % 12).length > 1, `${stage.stars[star].name} ${now}`); // 그 음과 한 옥타브 아래
   }
 });

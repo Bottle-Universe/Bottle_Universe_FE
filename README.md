@@ -17,7 +17,7 @@ Expo(React Native) 기반이며 iOS·Android·웹에서 동작합니다.
 | **바틀 길잡이** | 살짝 취해 볼이 발그레한 별이 우주 화면에 떠서 그때그때 다른 말을 검. 잡아서 원하는 자리로 옮길 수 있고, 누르면 추천 리스트로 함께 뛰어가 머리에 앉아서 고른 맛에 어울리는 바틀을 소개함. 하단 탭에서 고른 맛과 상관없이 처음 마시기 좋은 **입문 바틀**로 전환 |
 | **향미 우주 (별자리)** | 시음한 바틀을 향미 임베딩 좌표로 3D 투영. 별을 탭해 상세 확인, 가까운 향미 이웃 연결. 별 둘레에는 비슷한 술이 **길잡이 별**(속 빈 별)로 떠오르고, 마셔 봤으면 바로 내 별이 됨 |
 | **원산지 지구본 (도감)** | 4096×2048 지도 텍스처의 3D 구. 국가를 탭하면 그 나라 컬렉션 열람. 시음할수록 국가가 흰색→초록으로. 미시음은 `???` 마스킹 |
-| **내 우주 영상** (iOS) | 첫 별에서 시작해 원산지·주종·취향까지 담은 30초 남짓한 세로 영상과, 내 별자리 아래 바다에 술 이름이 비치는 이미지를 만들어 저장·공유. 전부 기기 안에서 만들고, 술 이름은 숨길 수 있음 |
+| **내 우주 영상** (iOS) | 첫 별에서 시작해 원산지·주종·취향까지 담은 30초 남짓한 세로 영상과, 내 별자리 아래 바다에 술 이름이 비치는 이미지를 만들어 저장·공유. 영상에는 장면에 맞춘 배경 음악이 담기고, 술마다 이름과 잔에 따라 정해진 자기 음이 울림. 전부 기기 안에서 만들고, 술 이름은 숨길 수 있음 |
 | **도전과제** | 실제 시음 기록에서 파생되는 주별/전체 과제·배지 |
 | **계정·취향 프로필** | 대표 주종·향미 계열·평균 도수·시음 국가 통계 (로컬 저장, 백엔드 교체 가능) |
 
@@ -101,19 +101,21 @@ src/                       프론트엔드 (Expo / React Native / TypeScript)
   data/         데이터 계층 — 시드 바틀, 시음 레코드, 도감 로더, 저장 추상화(storage/db), 길잡이 별 고르기(guides), 이름을 아는 술 목록(starter), 도수 보여 주기(abv), 좋아하는 맛(tastes), 바틀 길잡이의 추천 리스트(bottleGuide)
   scan/         스캔 인식 클라이언트 — recognizer(백엔드 API 호출 + 응답→내부 타입 매핑)
   three/        3D 엔진 — UniverseEngine(코어) · UniverseView(GL+터치) · textures(지도 래스터라이저) · places·sky(별 자리와 배경, 영상과 공용)
-  recap/        내 우주 영상 — timeline(장면 시간표) · scene(별과 지구) · shapes(카드·띠·행성) · overlay(영상의 글자) · poster(이미지의 글자) · make(만들기)
+  recap/        내 우주 영상 — timeline(장면 시간표) · scene(별과 지구) · shapes(카드·띠·행성) · overlay(영상의 글자) · score(배경 음악의 악보) · poster(이미지의 글자) · make(만들기)
   screens/      화면 — Welcome(온보딩) · Universe · BottleGuide · Atlas · Scanner · Quests · Account · Detail · ScanResult · DogamSheet
   components/   공용 UI · 커스텀 탭바 · 아이콘(SVG) · welcome/(온보딩의 바다·별가루·첫 별·맛 별자리) · buddy/(바틀 길잡이의 그림·몸짓·말풍선·오가는 길)
   state/        전역 스토어(store.tsx) · 이벤트 버스(lib/events)
   theme/        Night Atlas 디자인 토큰
-modules/bu-video/          로컬 네이티브 모듈(iOS, Swift) — 그린 장면에 글자를 얹어 MP4·PNG 로 저장
+modules/bu-video/          로컬 네이티브 모듈(iOS, Swift) — 그린 장면에 글자를 얹고 배경 음악을 섞어 MP4·PNG 로 저장
 assets/
   countries-50m.json     세계 지도(topojson)
   dogam/index.json       국가별 도감 요약(번들 즉시)
   dogam/shards/*.dogam   국가별 바틀 목록(지연 로드)
+  recap/sound.m4a        내 우주 영상의 배경 음악 조각(자리는 sound.json)
 scripts/build-dogam.js   원본 CSV → 도감 샤드 전처리기
 scripts/dogam-names.js   이름 CSV → 도감 샤드에 한국어·영어 이름 붙이기
 scripts/render-guide.mjs 바틀 길잡이 그림(assets/guide-*.webp) 생성기
+scripts/film-sound/      내 우주 영상의 배경 음악 생성기
 
 backend/                   백엔드 (Python / FastAPI) — 라벨 인식 서버
   bottleuniverse/
@@ -139,6 +141,14 @@ docs/개발계획서.md         개발 계획서
 - 런타임에 통짜 파싱이 불가하므로 빌드 시 `scripts/build-dogam.js`가 원본 CSV → 국가별 샤드 + 요약 인덱스 + 정적 require 맵을 생성합니다.
 - 원본 CSV(100MB+)는 용량 때문에 저장소에서 제외되며, **전처리된 샤드가 포함되어 앱은 그대로 실행**됩니다. 데이터셋을 갱신하려면 CSV를 상위 폴더에 두고 `node scripts/build-dogam.js`를 실행하세요.
 - 한국어·영어 이름과 검색용 다른 표기는 서버에 넣는 이름 CSV(`product_id,name,name_ko,name_en,aliases`)로 `node scripts/dogam-names.js <CSV 경로>`를 실행해 붙입니다. 샤드를 새로 만들면 이름이 사라지므로, 같은 CSV를 상위 폴더에 `주류_이름.csv`로 두면 `build-dogam.js`가 다시 붙입니다.
+
+---
+
+## 🎵 내 우주 영상의 배경 음악
+
+- 연주는 장면별 조각으로 미리 만들어 앱에 담아 둡니다(`assets/recap/sound.m4a`). 영상을 만들 때 기기 안에서 장면에 맞춰 이어 놓고, 그 위에 술마다의 음을 얹습니다(`src/recap/score.ts`).
+- 조각은 `node scripts/film-sound/render.mjs <녹음을 받아 둘 폴더>`로 다시 만듭니다(macOS, ffmpeg 필요). 장면은 음악의 박자에 맞춰 넘어가므로, 시간표(`src/recap/timeline.ts`)의 박을 바꾸면 조각도 다시 만들어야 합니다.
+- 소리는 직접 합성했거나 CC0 1.0으로 공개된 녹음입니다 — [FreePats Glass](https://github.com/freepats/glass) · [VCSL](https://github.com/sgossner/VCSL) · [VSCO 2 CE](https://github.com/sgossner/VSCO-2-CE) · [Sneaky Bass](https://github.com/sfzinstruments/karoryfer.sneakybass) · [Swirly Drums](https://github.com/sfzinstruments/karoryfer.swirly-drums)
 
 ---
 

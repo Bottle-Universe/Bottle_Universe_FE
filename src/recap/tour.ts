@@ -1,6 +1,7 @@
 // 별들의 고향 — 지구본이 도는 길과, 별이 내려앉아 나라가 켜지는 차례.
 // 첫 별의 고향을 보며 시작해, 고향들이 한 번씩 앞에 올 만큼만 한쪽으로 돈다. 이름을 보여 줄 나라가 길잡이라, 이름이 뜰 때 그 나라가 화면에 있다.
 import type { Star } from './stars';
+import { BEAT } from './timeline';
 import type { Timeline } from './timeline';
 
 const TAU = Math.PI * 2;
@@ -54,11 +55,11 @@ export function routeOf(stars: Star[]) {
     return { iso, n: own.length, at: own[Math.floor(own.length / 2)] }; // at: 길 위의 자리
   });
   const guides = rest.filter((c) => c.at <= far + FRONT).sort((a, b) => b.n - a.n).slice(0, NAMED - 1).sort((a, b) => a.at - b.at);
-  // 이름마다 읽을 틈을 주고, 멀리 떨어진 나라로는 휙 지나가지 않게 더 천천히 간다
+  // 이름마다 읽을 틈을 주고, 멀리 떨어진 나라로는 휙 지나가지 않게 더 천천히 간다. 나라는 반 박에 맞춰 켜진다
   const stops = [{ t: 0, p: 0 }];
   guides.forEach((c, i) => {
     const last = stops[i], p = Math.max(last.p, Math.min(far, c.at - LEAD));
-    stops.push({ t: last.t + Math.max(READ, (i ? 0 : HOLD) + (p - last.p) / FAST), p });
+    stops.push({ t: last.t + (Math.ceil(Math.max(READ, (i ? 0 : HOLD) + (p - last.p) / FAST) / (BEAT / 2) - 1e-6) * BEAT) / 2, p });
   });
   const last = stops[guides.length];
   return { from, dir, far, home, rest, guides, stops, stay: last.t + (far - last.p) / FAST };

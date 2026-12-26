@@ -15,7 +15,7 @@ import { AROMA, LABEL, logoAt, TONES } from './shapes';
 import { FOOT } from './wall';
 import type { Look } from './shapes';
 import type { Star } from './stars';
-import { FEW, glide, H, mix, out, seg, W } from './timeline';
+import { BEAT, FEW, glide, H, mix, out, seg, W } from './timeline';
 import type { Timeline } from './timeline';
 import type { Home } from './tour';
 
@@ -145,7 +145,8 @@ function place(stage: Stage, width: Ruler, tags: Tag[], i: number, from: number,
 // 이름을 먼저 보여 줄 순서 — 관심(★), 그다음 짧은 이름
 const rank = (a: Star, b: Star) => Number(isFavorite(b.id)) - Number(isFavorite(a.id)) || a.name.length - b.name.length;
 
-export function makeOverlay(stage: Stage, o: Options): (t: number) => { texts: Txt[]; pics: Pic[] } {
+// draw: 시각 t 의 글자와 그림 · names: 마지막 장면에서 이름이 뜨는 별과 그때 — 음악이 함께 울린다
+export function makeOverlay(stage: Stage, o: Options): { draw: (t: number) => { texts: Txt[]; pics: Pic[] }; names: { star: number; at: number }[] } {
   const { stars: list, births, cats, time: T } = stage, width = ruler(o.measure), wide = ruler(o.measure, NUM), n = list.length;
   const top = cats[0].cat, tie = cats.filter((c) => c.count === cats[0].count).length > 1;
   const families: Record<string, number> = {};
@@ -185,9 +186,9 @@ export function makeOverlay(stage: Stage, o: Options): (t: number) => { texts: T
     }
     if (pick) born.push(pick);
   }
-  // 마지막에 우주가 도는 동안에도 이름이 하나둘 떴다 사라진다. 아직 안 나온 이름부터, 주종을 돌아가며 고른다
+  // 마지막에 우주가 도는 동안에도 박자마다 이름이 하나둘 떴다 사라진다. 아직 안 나온 이름부터, 주종을 돌아가며 고른다
   const later: Tag[] = [], seen = new Set([...born.map((g) => g.i), ...stage.cast.map((c) => c.star)]);
-  for (let k = 0, slot = T.finale + 1.1; o.names && slot < T.outro - 0.9; k++, slot += 0.5) {
+  for (let k = 0, slot = T.finale + BEAT * 2; o.names && slot < T.outro - 0.9; k++, slot += BEAT) {
     const cat = cats[k % cats.length].cat, first = (i: number) => (seen.has(i) ? 2 : 0) + (list[i].cat === cat ? 0 : 1);
     let pick = null as Tag | null;
     for (const i of byName([...everyone].filter((i) => !later.some((g) => g.i === i))).sort((a, b) => first(a) - first(b)).slice(0, 24)) for (const max of few ? TAG_WIDE : TAG_WIDE.slice(0, 1)) {
@@ -228,7 +229,7 @@ export function makeOverlay(stage: Stage, o: Options): (t: number) => { texts: T
   const likes = orbs.slice(0, orbs[1] && orbs[1].share >= 0.7 * orbs[0].share ? 2 : 1).map((p) => axes[p.axis]).join(' · '); // 두 번째가 첫 번째에 버금가면 함께 쓴다
   const lately = !turn ? '' : turn.early === turn.recent ? tr(`${clan(turn.recent)} keeps growing`, `${clan(turn.recent)} 취향이 뚜렷해지는 중`) : tr(`Lately, more ${clan(turn.recent)}`, `요즘은 ${clan(turn.recent)} 쪽으로`);
 
-  return (t) => {
+  const draw = (t: number) => {
     const texts: Txt[] = [];
     const add = (text: string, x: number, y: number, size: number, font: string, color: string, alpha: number, more: Partial<Txt> = {}) => { if (text && alpha > 0.004) texts.push({ text, x, y, size, font, color, alpha, ...more }); };
     // a초에 떠올라 b초에 사라지는 글자
@@ -350,4 +351,5 @@ export function makeOverlay(stage: Stage, o: Options): (t: number) => { texts: T
     put(tr('App Store is a service mark of Apple Inc., registered in the U.S. and other countries.', 'App Store는 미국 및 다른 국가에 등록된 Apple Inc.의 서비스 마크입니다.'), LABEL, 24, RG, hex(C.neutral600), T.outro + 1.2, T.end + 9);
     return { texts, pics: [{ uri: o.art.logo, x: logo.x - logo.size / 2, y: logo.y - logo.size / 2, w: logo.size, h: logo.size, alpha: mix(0.95, 1, k) }] };
   };
+  return { draw, names: later.map((g) => ({ star: g.i, at: g.from })) };
 }
