@@ -37,30 +37,31 @@ export function readTastes(raw: string | null): Taste[] {
   } catch { return []; }
 }
 
-// ── 술 ── 도감 소개 글에 그 맛이 적혀 있는 것만 넣었다. 똑같이 어울리면 앞에 있는 술을 먼저 보여 준다
+// ── 술 ── 공식 시음 노트나 널리 알려진 평에 나오는 대표 맛만 적는다. 도감 소개 글은 리뷰 한 건이라 그것만 믿지 않고,
+// 처음 마신 사람이 느끼기 어려운 희미한 맛은 뺀다. 똑같이 어울리면 앞에 있는 술을 먼저 보여 준다
 const ROWS: [string, string][] = [
-  ['beer_3101', 'citrus'], ['beer_2619', 'coffee caramel'], ['beer_2618', 'coffee'], ['beer_13305', 'peach'], ['beer_2817', 'orchard citrus'],
+  ['beer_3101', 'citrus'], ['beer_2619', 'coffee caramel'], ['beer_2618', 'coffee'], ['beer_13305', 'citrus'], ['beer_2817', 'orchard citrus'],
   ['beer_2818', 'orchard'], ['beer_0588', 'raisin caramel'], ['beer_18363', 'raisin caramel'], ['beer_0802', 'citrus'], ['beer_07217', 'peach'],
   ['beer_07567', 'berry'], ['beer_20313', 'honey'], ['beer_22960', 'chocolate'], ['beer_1492', 'campfire'], ['beer_2982', 'caramel nuts'],
   ['beer_24288', 'vanilla'], ['beer_1984', 'chocolate caramel coffee'],
 
-  ['wine_030728', 'orchard citrus'], ['wine_033554', 'citrus nuts'], ['wine_114347', 'citrus'], ['wine_072420', 'berry'], ['wine_037250', 'berry'],
-  ['wine_124788', 'honey peach'], ['sake_0474', 'orchard'], ['sake_0010', 'orchard'], ['sake_0413', 'citrus'], ['wine_069666', 'berry chocolate'],
-  ['wine_069275', 'berry campfire'], ['wine_098238', 'orchard peach vanilla'], ['wine_037440', 'honey nuts raisin caramel'],
-  ['wine_005240', 'raisin chocolate'], ['wine_038911', 'honey nuts caramel coffee'], ['wine_050448', 'coffee berry vanilla'],
-  ['wine_092651', 'citrus orchard vanilla'], ['wine_049252', 'orchard nuts vanilla'], ['wine_094598', 'vanilla honey'],
-  ['wine_093940', 'coffee chocolate vanilla berry'], ['wine_110907', 'campfire vanilla'], ['wine_080169', 'nuts orchard citrus campfire'],
-  ['wine_087743', 'caramel campfire'], ['wine_063758', 'caramel vanilla peach honey'], ['wine_055559', 'vanilla peach citrus'],
+  ['wine_030728', 'orchard citrus'], ['wine_033554', 'citrus'], ['wine_114347', 'citrus'], ['wine_072420', 'berry'], ['wine_037250', 'berry'],
+  ['wine_124788', 'honey peach'], ['sake_0474', 'orchard'], ['sake_0010', 'orchard'], ['wine_069666', 'berry chocolate'],
+  ['wine_069275', 'berry vanilla'], ['wine_098238', 'orchard peach vanilla'], ['wine_037440', 'honey nuts raisin caramel'],
+  ['wine_005240', 'raisin chocolate'], ['wine_038911', 'honey nuts caramel raisin'], ['wine_050448', 'coffee berry vanilla'],
+  ['wine_092651', 'citrus orchard vanilla'], ['wine_049252', 'orchard vanilla'], ['wine_094598', 'vanilla orchard'],
+  ['wine_093940', 'vanilla berry'], ['wine_110907', 'vanilla berry'], ['wine_080169', 'orchard citrus'],
+  ['wine_087743', 'caramel nuts raisin'], ['wine_063758', 'peach honey citrus'], ['wine_055559', 'berry'],
 
-  ['whisky_wd_0547', 'honey nuts raisin'], ['whisky_wp_0329', 'vanilla caramel orchard'], ['whisky_0777', 'caramel nuts campfire'],
-  ['jpwhisky_001', 'honey orchard'], ['whisky_1260', 'orchard raisin nuts'], ['whisky_wd_0695', 'raisin caramel vanilla'],
-  ['whisky_0731', 'caramel honey chocolate'], ['whisky_wp_0438', 'citrus chocolate caramel nuts'], ['whisky_wp_0152', 'honey vanilla chocolate'],
-  ['whisky_wp_0262', 'honey vanilla'], ['whisky_wp_0113', 'vanilla caramel'], ['whisky_wd_0273', 'campfire peach honey citrus'],
-  ['whisky_wd_0467', 'vanilla honey nuts chocolate'], ['whisky_wp_0395', 'campfire citrus'], ['whisky_wp_0293', 'campfire caramel citrus'],
-  ['whisky_wd_0162', 'campfire chocolate coffee citrus'], ['whisky_wp_0231', 'orchard honey caramel vanilla'],
-  ['whisky_wd_0582', 'chocolate coffee caramel raisin'], ['whisky_1197', 'vanilla caramel chocolate nuts'],
-  ['whisky_wp_0002', 'honey vanilla chocolate citrus'], ['whisky_wd_0561', 'vanilla peach honey campfire'],
-  ['whisky_wd_0186', 'chocolate nuts orchard berry'],
+  ['whisky_wd_0547', 'honey nuts raisin'], ['whisky_wp_0329', 'vanilla caramel'], ['whisky_0777', 'caramel campfire vanilla'],
+  ['jpwhisky_001', 'honey citrus'], ['whisky_1260', 'orchard caramel'], ['whisky_wd_0695', 'raisin caramel vanilla'],
+  ['whisky_0731', 'caramel honey vanilla'], ['whisky_wp_0438', 'citrus chocolate caramel'], ['whisky_wp_0152', 'honey vanilla chocolate'],
+  ['whisky_wp_0262', 'honey vanilla'], ['whisky_wp_0113', 'vanilla caramel'], ['whisky_wd_0273', 'campfire honey citrus'],
+  ['whisky_wd_0467', 'vanilla honey nuts chocolate'], ['whisky_wp_0395', 'campfire'], ['whisky_wp_0293', 'campfire caramel raisin'],
+  ['whisky_wd_0162', 'campfire citrus'], ['whisky_wp_0231', 'honey caramel vanilla citrus peach'],
+  ['whisky_wd_0582', 'chocolate coffee caramel raisin citrus'], ['whisky_1197', 'vanilla caramel nuts honey orchard'],
+  ['whisky_wp_0002', 'honey vanilla'], ['whisky_wd_0561', 'vanilla honey'],
+  ['whisky_wd_0186', 'chocolate nuts berry citrus'],
 ];
 
 export interface Glass extends Starter { tastes: Taste[] }

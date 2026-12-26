@@ -62,10 +62,10 @@ test('제목과 까닭 — 고른 맛을 앞에 두고 그 맛만 색을 입힌�
 });
 
 test('숨긴 술은 빼고, 마셔 본 술은 묶음 끝에 표시한다. 도감의 id 가 달라도 같은 술로 본다', () => {
-  const picks = ['honey', 'nuts', 'caramel'], first = idsOf(tasteSections(picks, NEW));
-  const [a, b] = first.slice(0, 2).map((id) => glass.get(id)); // 세 맛이 모두 만나는 두 술
+  const picks = ['honey', 'nuts', 'caramel'], [first, ...rest] = idsOf(tasteSections(picks, NEW).slice(0, 1)), a = glass.get(first); // 세 맛이 모두 만나는 술
   const list = tasteSections(picks, { hidden: new Set(), tasted: [record(a, 'scan_1')] });
-  assert.deepEqual(list[0].rows.map((r) => [r.drink.id, r.had]), [[b.id, false], [a.id, true]]);
+  assert.ok(rest.length);
+  assert.deepEqual(list[0].rows.map((r) => [r.drink.id, r.had]), [...rest.map((id) => [id, false]), [a.id, true]]);
   assert.ok(!idsOf(tasteSections(picks, { hidden: new Set([a.id]), tasted: [] })).includes(a.id));
   // 마셔 본 술은 자리가 모자라면 새로운 술에 양보하고, 남더라도 끝에 놓인다
   for (const p of TRIPLES) {

@@ -56,30 +56,30 @@ export function tasteSections(picks: Taste[], known: Known): GuideSection[] {
   ].filter((s) => s.rows.length);
 }
 
-// ── 입문 바틀 ── 순하거나 맛이 분명해 처음에 마시기 좋은 술. 까닭은 도감 소개 글에 적힌 맛에서만 옮겼다. 저마다 가벼운 술(사케는 달콤한 술)부터
+// ── 입문 바틀 ── 순하거나 맛이 분명해 처음에 마시기 좋은 술. 까닭은 공식 시음 노트에 나오는 맛과 성격만 적는다. 저마다 가볍고 마시기 쉬운 술부터
 const BASIC: [string, string, string][] = [
   ['beer_07217', 'A fruit beer made with peach juice.', '복숭아즙을 넣은 과일 맥주예요.'],
-  ['beer_2619', 'A dark beer with almost no bitterness and a creamy finish.', '쓴맛이 거의 없고 크림처럼 부드러운 흑맥주예요.'],
+  ['beer_2619', 'A smooth, creamy dark beer with softer bitterness.', '쓴맛이 덜하고 크림처럼 부드러운 흑맥주예요.'],
   ['beer_3101', 'A wheat beer with refreshing citrus.', '시트러스 향이 상큼한 밀맥주예요.'],
   ['beer_1308', 'A light, clean finish that goes well with food.', '뒷맛이 가볍고 깔끔해서 음식과 잘 어울려요.'],
-  ['beer_1185', 'A lager with a fruity note.', '과일 향이 살짝 나는 라거예요.'],
+  ['beer_1185', 'A crisp lager with a mild hoppy bitterness.', '깔끔하고 은은한 쌉싸름함이 있는 라거예요.'],
 
   ['wine_124788', 'Honey and sweet peach, with soft bubbles.', '꿀과 복숭아 향이 나는 달콤한 와인이에요. 거품도 부드러워요.'],
-  ['wine_095138', 'Silky, with gentle citrus.', '감촉이 매끄럽고 시트러스 향이 은은해요.'],
-  ['wine_076698', 'Black cherry, round and soft.', '블랙체리 맛에, 둥글고 부드럽게 넘어가요.'],
-  ['wine_037250', 'Dark berries with a fresh, crisp feel.', '짙은 베리 맛이면서도 산뜻해요.'],
-  ['wine_072420', 'Full of blueberry, and a little sweet.', '블루베리 맛이 가득하고 살짝 달콤해요.'],
+  ['wine_095138', 'Crisp and zesty, with bright passionfruit and citrus.', '열대과일과 시트러스 향이 또렷하고 상큼한 화이트 와인이에요.'],
+  ['wine_076698', 'Dark berries and sweet vanilla, round and soft.', '짙은 베리와 바닐라 향이 나고 부드럽게 넘어가요.'],
+  ['wine_037250', 'Dark berries and cassis, with balanced tannins.', '짙은 베리 향에 적당한 떫은맛이 있는 레드 와인이에요.'],
+  ['wine_072420', 'A velvety red full of ripe blueberry and blackberry.', '블루베리와 블랙베리 향이 짙고 부드러운 레드 와인이에요.'],
 
-  ['sake_0586', 'Sweet and fruity, like peach and melon.', '복숭아와 멜론 같은 과일 향에 단맛이 있어요.'],
-  ['sake_0413', 'Sweet, with a lemony freshness.', '단맛에 레몬 같은 상큼함이 있어요.'],
   ['sake_0189', 'Light and easy, almost like water.', '물처럼 가볍고 산뜻하게 넘어가요.'],
   ['sake_0474', 'Fruity and fragrant, with a clean finish.', '과일 향이 화려하고 뒷맛이 깔끔해요.'],
+  ['sake_0586', 'A light, dry sake with a clean finish.', '가볍고 달지 않아 뒷맛이 깔끔한 사케예요.'],
+  ['sake_0413', 'Soft rice flavor with a clean finish.', '부드러운 쌀 맛에 뒷맛이 깔끔한 사케예요.'],
   ['sake_0232', 'Dry, with a clean, crisp finish.', '달지 않고 깔끔하게 떨어져요.'],
 
   ['whisky_wp_0262', 'Light and mild, with honey and vanilla.', '가볍고 순해요. 꿀과 바닐라 맛이 나요.'],
   ['whisky_1260', 'Apple and pear, sweet and well balanced.', '사과와 배 향에 단맛이 있고, 균형이 좋아요.'],
-  ['whisky_0777', 'Caramel and almond, with a wisp of smoke.', '캐러멜과 아몬드 맛에 연기 향이 살짝 감돌아요.'],
-  ['whisky_wd_0547', 'Honey and almond, silky on the palate.', '꿀과 아몬드 향이 나고 감촉이 비단처럼 부드러워요.'],
+  ['whisky_0777', 'Sweet caramel and vanilla, with a gentle wisp of smoke.', '달콤한 캐러멜과 바닐라 향에 은은한 연기 향이 어우러져요.'],
+  ['whisky_wd_0547', 'Honey, gentle nuttiness and soft sherry notes.', '꿀과 고소한 견과, 은은한 셰리 향이 부드럽게 어우러져요.'],
   ['whisky_wp_0329', 'A bourbon with vanilla and caramel.', '바닐라와 캐러멜 맛이 나는 버번이에요.'],
 ];
 export const BASIC_CATS: Cat[] = ['beer', 'wine', 'sake', 'whisky'];
