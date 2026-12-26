@@ -319,3 +319,49 @@ test('내 리뷰: 카드 대신 섹션 제목 + 수정 링크, 삭제는 ⋯ 메
   assert.ok(after.includes('어떤 맛이었나요?'), '리뷰가 없어져 향미 버블로');
   assert.ok(BU.getTasted(ID), '시음 기록은 그대로');
 });
+
+test('위쪽 배치: 사진이 없으면 병 그림, 있으면 같은 크기 칸에 사진. 사진을 누르면 크게 보고 닫는다', async () => {
+  const IMG = 'https://img.test/bottle.jpg';
+  let withPhoto = false;
+  serve({ [`/v1/products/${ID}`]: () => reply(200, { ...PRODUCT, image_url: withPhoto ? IMG : null }) });
+  const ctx = await mount({});
+  taste();
+  const slot = () => findProps((p) => p?.style?.width === 116 && p?.style?.height === 148);
+  const photo = () => findProps((p) => p?.source?.uri === IMG && p?.onLoad);
+  await act(async () => { ctx.set({ detailId: ID }); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+  assert.ok(slot(), '사진 없는 술의 그림 칸');
+  assert.equal(photo(), null);
+
+  withPhoto = true;
+  await act(async () => { ctx.set({ detailId: 'whisky_wp_0274' }); });
+  await act(async () => { ctx.set({ detailId: ID }); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+  assert.ok(slot(), '사진 있는 술도 같은 칸');
+  const big = 'Westmalle Tripel 사진 크게 보기';
+  assert.equal(findProps((p) => p?.accessibilityLabel === big), null, '사진이 뜨기 전에는 누를 수 없다');
+  await act(async () => { photo().onLoad(); });
+  await pressLabel(big);
+  assert.equal(findProps((p) => p?.onRequestClose)?.visible, true);
+  await pressLabel('사진 닫기');
+  assert.equal(findProps((p) => p?.onRequestClose)?.visible, false);
+  // 사진 주소가 깨졌으면 병 그림으로 돌아간다
+  await act(async () => { photo().onError(); });
+  assert.equal(photo(), null);
+  assert.ok(slot());
+});
+
+test('서버 추천이 없으면 앱이 고른 바틀: 같은 스타일은 비슷한 바틀, 같은 스타일이 없으면 다른 주종 이름으로', async () => {
+  serve({ [`/v1/products/${ID}/recommendations`]: () => reply(200, { status: 'insufficient_flavor_data', base: { known_axes: 0 }, items: [] }) });
+  const ctx = await mount({});
+  taste();
+  await act(async () => { ctx.set({ detailId: ID }); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+  assert.ok(text().includes('비슷한 바틀') && text().includes('Chimay Grande Réserve (Blue)'), text().slice(-200));
+  assert.ok(!text().includes('다른 맥주'));
+
+  BU.resetTasted([{ id: 'beer_lager_test', iso: '203', cat: 'beer', cl: 'lager', abv: 4.4, n: 'Test Pils', at: Date.now() }]);
+  await act(async () => { ctx.set({ detailId: 'beer_lager_test' }); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+  assert.ok(text().includes('다른 맥주') && !text().includes('비슷한 바틀'), text().slice(-200));
+});
