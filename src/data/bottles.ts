@@ -1,6 +1,7 @@
 // bottles.ts — Bottle Universe 시드(데모) 데이터. price/delta/hero.delta 등은 비활성 필드로 UI에 표시하지 않음(가짜 시세·감정 제거).
 import { CAT_INK } from '../theme/tokens';
 import { getLang, tr } from '../i18n';
+import { withKoName } from './localNames';
 import { displayName, matchesName } from './names';
 import type { Names, Rename } from './names';
 export type Cat = 'sake' | 'wine' | 'beer' | 'whisky';
@@ -60,7 +61,7 @@ const CL: Record<string, { c: number[]; s: number; readonly ko: string }> = {
   brandy: { c: [2.8, -0.4, -0.6], s: 0.8, get ko() { return tr('Brandy · Cognac', CL_KR.brandy); } },
 };
 
-// [id, ko, en, cat, cluster, abv, price(KRW), notes, label3D?] — ko 가 en 과 같으면 아직 한국어 이름이 없는 바틀
+// [id, ko, en, cat, cluster, abv, price(KRW), notes, label3D?] — ko 가 en 과 같으면 서버에 아직 한국어 이름이 없는 바틀(localNames.ts 의 이름을 쓴다)
 type Row = [string, string, string, Cat, string, number, number, string, number?];
 const ROWS: Row[] = [
   ['whisky_wp_0281', '카발란 솔리스트 비노 바리끄', 'Kavalan Solist Vinho Barrique', 'whisky', 'sherry', 58.6, 385000, 'Sherry·dried plum·dark chocolate', 1],
@@ -229,7 +230,7 @@ const list: Bottle[] = ROWS.map((r) => {
   const hero: Hero | null = h ? { delta: h.delta, radar: h.radar, get body() { return tr(h.body, HERO_KO[r[0]] || h.body); } } : null;
   const notes = r[7].split('·');
   const named = r[1] !== r[2];
-  const names: Names = { n: LABEL[r[0]] ?? r[2], nk: named ? r[1] : null, ne: named ? r[2] : null };
+  const names: Names = withKoName(r[0], { n: LABEL[r[0]] ?? r[2], nk: named ? r[1] : null, ne: named ? r[2] : null });
   return {
     id: r[0], names, get ko() { return displayName(names); }, en: r[2], cat: r[3], cl: r[4], abv: r[5], price: r[6],
     get notes() { return notes.map(noteText); }, lbl: !!r[8], pos, fpos: fp, country: CBY[r[0]] || null,
@@ -243,9 +244,10 @@ list.forEach((b) => { byId[b.id] = b; });
 
 // 시드 바틀의 기록은 이름을 시드에 맞춘다 — 카드·검색은 시드의 이름을, 목록·별자리는 기록의 이름을 보여 주므로 다르면
 // 같은 술이 두 이름으로 나온다. 예전 기록에는 로마자나 상품 ID가 이름으로 들어 있다.
+// 시드가 아니어도 앱이 한국어 이름을 아는 맥주·와인이면 채운다 — 온보딩·스캔·다른 기기, 어디서 온 기록이든 별 이름이 같다.
 const withSeedNames = (r: TastedRecord): TastedRecord => {
   const seed = byId[r.id];
-  return seed && !seed.src ? { ...r, ...seed.names } : r;
+  return seed && !seed.src ? { ...r, ...seed.names } : withKoName(r.id, r);
 };
 
 // 시음 레코드 → 표시용 Bottle. 데이터셋(도감) 바틀은 seed 목록에 없어 카드·상세에서 이걸로 폴백.

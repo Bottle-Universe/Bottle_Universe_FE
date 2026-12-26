@@ -1,5 +1,5 @@
 // 로그인 화면 — Google/카카오 소셜 로그인이 메인. 이메일 로그인은 EMAIL_AUTH_ENABLED 로 켜고 끈다(지금은 꺼 둠).
-// 신규 소셜 계정은 서버가 nickname_required 로 답하면 닉네임 화면(SocialNicknameScreen)으로 이어진다.
+// 신규 소셜 계정은 서버가 nickname_required 로 답하면 닉네임 화면(WelcomeScreen)으로 이어진다.
 // 로그인 전용 화면(AuthScreen)이 st.authView==='login' 일 때 렌더한다.
 import React from 'react';
 import { Platform, Pressable, View } from 'react-native';

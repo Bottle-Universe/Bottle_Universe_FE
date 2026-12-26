@@ -1,7 +1,7 @@
 // auth — 소셜 로그인 공개 API. 화면/스토어는 이 모듈만 import 한다.
 import type { Provider } from './config';
 import type { Profile } from '../data/db';
-import type { AuthUser, StoredSession } from './types';
+import type { AuthUser, LoginResponse, StoredSession } from './types';
 import { authApi, emailAuthApi } from './api';
 import { authorize } from './social';
 import type { AuthorizeOptions } from './social';
@@ -18,6 +18,7 @@ export type { AuthUser, LoginResponse, StoredSession } from './types';
 export { AuthError, availableAuthProviders, usableExistingProviders, authErrorNeedsSupport } from './errors';
 export type { AuthErrorCode, ExistingAuthProvider, AvailableAuthMethodsOptions, AuthErrorMessageOptions } from './errors';
 export { runAuthExclusive } from './mutex';
+export { clearPendingSignup, loadPendingSignup, savePendingSignup } from './storage';
 export {
   restoreSession,
   getSession,
@@ -70,9 +71,17 @@ export interface AppleFullNameCache {
   fullName: string;
 }
 
+// 세션을 저장하기 직전에 부른다 — 여기서 먼저 적어 둔 것은 세션만 저장된 채 앱이 꺼져도 남는다
+export type BeforeSave = (user: AuthUser) => Promise<void>;
 export interface SocialLoginOptions extends AuthorizeOptions {
   appleFullName?: AppleFullNameCache; // 현재 가입 재시도(reauth) + 동일 Apple 사용자(user/sub)일 때만 폴백
   onAppleFullName?: (cache: AppleFullNameCache) => void;
+  beforeSave?: BeforeSave;
+}
+
+async function enter(login: LoginResponse, beforeSave?: BeforeSave): Promise<StoredSession> {
+  await beforeSave?.(login.user);
+  return setSession(login);
 }
 
 export async function socialLogin(provider: SocialProvider, nickname?: string, opts: SocialLoginOptions = {}): Promise<StoredSession> {
@@ -98,8 +107,7 @@ export async function socialLogin(provider: SocialProvider, nickname?: string, o
     };
     if (fullName) payload.full_name = fullName.slice(0, 100);
     if (trimmedNickname) payload.nickname = trimmedNickname;
-    const login = await authApi.appleOAuth(payload);
-    return setSession(login);
+    return enter(await authApi.appleOAuth(payload), opts.beforeSave);
   }
   const res = await authorize(provider, opts);
   const payload: { code: string; redirect_uri: string; code_verifier?: string; nickname?: string } = {
@@ -108,14 +116,12 @@ export async function socialLogin(provider: SocialProvider, nickname?: string, o
   };
   if (res.codeVerifier) payload.code_verifier = res.codeVerifier; // PKCE 안 썼으면 필드 생략(문서 §2)
   if (trimmedNickname) payload.nickname = trimmedNickname;
-  const login = await authApi.oauth(provider, payload);
-  return setSession(login);
+  return enter(await authApi.oauth(provider, payload), opts.beforeSave);
 }
 
 // 소셜 신규 가입 2단계 — 1차 로그인에서 받은 signup_token 과 닉네임으로 재로그인 없이 가입 완료.
-export async function completeSocialSignup(signupToken: string, nickname: string): Promise<StoredSession> {
-  const login = await authApi.oauthComplete({ signup_token: signupToken, nickname: nickname.trim() });
-  return setSession(login);
+export async function completeSocialSignup(signupToken: string, nickname: string, beforeSave?: BeforeSave): Promise<StoredSession> {
+  return enter(await authApi.oauthComplete({ signup_token: signupToken, nickname: nickname.trim() }), beforeSave);
 }
 
 // 이메일 로그인 — 성공하면 세션 저장까지 완료.

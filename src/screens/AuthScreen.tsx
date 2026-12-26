@@ -9,11 +9,10 @@ import { closeAuthPatch, isSignedIn } from '../state/authNav';
 import { CloseBar, Overline, T } from '../components/ui';
 import { Cosmos } from '../components/Cosmos';
 import { LoginBackground } from '../components/LoginBackground';
-import { Reveal } from '../components/Motion';
+import { Hideable, Reveal } from '../components/Motion';
 import { UnconfirmedDeletionBanner } from '../components/UnconfirmedDeletionBanner';
 import LoginScreen from './LoginScreen';
 import SignUpScreen from './SignUpScreen';
-import SocialNicknameScreen from './SocialNicknameScreen';
 import { tr } from '../i18n';
 import { EMAIL_AUTH_ENABLED } from '../auth/features';
 
@@ -29,12 +28,13 @@ export default function AuthScreen() {
   }, [st.profile, set]);
 
   // 이메일 가입이 꺼져 있으면 가입 화면 대신 로그인(소셜) 화면을 보여 준다 — 소셜은 첫 로그인 때 계정이 만들어진다.
-  const view = st.socialNicknamePrompt ? 'nickname' : EMAIL_AUTH_ENABLED && st.authView === 'signup' ? 'signup' : 'login';
-  const title = view === 'signup' ? tr('Create account', '회원가입') : tr('Set a nickname', '닉네임 설정');
+  // 닉네임이 필요한 새 계정이면 글과 버튼만 거두고, 온보딩(WelcomeScreen)이 이 화면 위에서 이어받는다.
+  const view = EMAIL_AUTH_ENABLED && st.authView === 'signup' ? 'signup' : 'login';
 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       {view === 'login' ? <LoginBackground /> : <Cosmos />}
+      <Hideable hidden={!!st.socialNicknamePrompt} style={{ flex: 1 }}>
       <CloseBar onPress={close} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         {view === 'login' ? (
@@ -52,14 +52,15 @@ export default function AuthScreen() {
           >
             <Reveal index={0} key={view}>
               <Overline>Bottle Universe</Overline>
-              <T sb accessibilityRole="header" style={{ fontSize: 28, letterSpacing: -0.6, marginTop: 4, marginBottom: 6 }}>{title}</T>
+              <T sb accessibilityRole="header" style={{ fontSize: 28, letterSpacing: -0.6, marginTop: 4, marginBottom: 6 }}>{tr('Create account', '회원가입')}</T>
             </Reveal>
             <Reveal index={1} key={view + '-form'}>
-              {view === 'nickname' ? <SocialNicknameScreen /> : <SignUpScreen />}
+              <SignUpScreen />
             </Reveal>
           </ScrollView>
         )}
       </KeyboardAvoidingView>
+      </Hideable>
     </View>
   );
 }

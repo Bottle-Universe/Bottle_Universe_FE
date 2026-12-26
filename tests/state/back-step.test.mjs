@@ -8,7 +8,7 @@ const { backStep } = await import('../../src/state/useHardwareBack.ts');
 const base = {
   tab: 'universe', page: null, backTo: null, scanResultOn: false, emailVerify: null,
   searchOn: false, q: '', filterOn: false, hintOn: false, sel: null, focus: null, country: null, uniMode: null,
-  profile: null, socialNicknamePrompt: null, authView: 'login',
+  profile: null, socialNicknamePrompt: null, authView: 'login', welcome: null,
 };
 // 상태에 패치를 계속 적용하며 뒤로가기를 끝까지 누른다 → 단계별로 무엇을 닫았는지
 function pressUntilExit(state) {
@@ -41,6 +41,12 @@ test('[원칙 B] 탈퇴 진행 중(accountDeleting=true)에는 Android 뒤로가
   const handled = backStep({ ...base, page: 'settings', accountDeleting: true }, () => { touched = true; }, () => { touched = true; });
   assert.equal(handled, true);
   assert.equal(touched, false);
+});
+
+test('바틀 길잡이에서 연 상세 → 바틀 길잡이 → 우주 → 종료', () => {
+  const { steps, s } = pressUntilExit({ page: 'detail', backTo: 'bottleguide' });
+  assert.deepEqual(steps, ['page', 'page', 'EXIT']);
+  assert.equal(s.page, null);
 });
 
 test('설정에서 연 인사이트 콘솔 → 설정 → 탭 화면 → 첫 탭 → 종료', () => {
@@ -127,4 +133,19 @@ test('Android 뒤로가기로 닉네임 화면을 닫을 때 authError·authErro
   assert.equal(handledViaCallback, true);
   assert.equal(cancelled, 1);
   assert.equal(setCalled, 0);
+
+  // 이름을 보내고 답을 기다리는 동안에는 화면의 취소 버튼처럼 잠근다 — 닫았는데 뒤늦게 가입되지 않게
+  assert.equal(backStep({ ...base, socialNicknamePrompt: 'google', authBusy: 'google' }, () => { setCalled += 1; }, () => {}, () => { cancelled += 1; }), true);
+  assert.deepEqual([cancelled, setCalled], [1, 0]);
+});
+
+test('첫 화면에서 가입할 때도 뒤로가기는 닉네임 입력부터 닫는다(로그인 화면이 열려 있지 않다)', () => {
+  const { steps } = pressUntilExit({ introOn: true, page: null, socialNicknamePrompt: 'kakao' });
+  assert.deepEqual(steps, ['socialNicknamePrompt', 'EXIT']);
+});
+
+test('온보딩 중에는 뒤에 가려진 화면을 건드리지 않는다', () => {
+  for (const welcome of ['sea', 'sky', 'taste', 'list']) {
+    assert.equal(backStep({ ...base, tab: 'atlas', searchOn: true, sel: 'x', page: 'settings', welcome }, () => { throw new Error('no set'); }, () => { throw new Error('no clear'); }), false);
+  }
 });

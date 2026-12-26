@@ -360,7 +360,7 @@ export function authErrorMessage(e: AuthError, opts?: AuthErrorMessageOptions): 
     case 'session_changed':
       return tr('Your account session changed, so the request was cancelled.', '계정 세션이 변경되어 요청이 중단되었어요.');
     case 'nickname_required':
-      // 정상 흐름(첫 시도)에서는 이 메시지가 안 뜬다(SocialNicknameScreen 이 조용히 뜸) —
+      // 정상 흐름(첫 시도)에서는 이 메시지가 안 뜬다(WelcomeScreen 이 조용히 뜸) —
       // 닉네임을 이미 보냈는데도 이 코드가 다시 나온 예외적인 경우에만 노출된다.
       return tr('Couldn’t set your nickname. Please try again shortly.', '닉네임 설정에 실패했습니다. 잠시 후 다시 시도해 주세요.');
     case 'nickname_already_taken':

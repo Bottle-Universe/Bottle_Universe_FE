@@ -13,13 +13,15 @@ Expo(React Native) 기반이며 iOS·Android·웹에서 동작합니다.
 | 기능 | 설명 |
 |---|---|
 | **라벨 스캐너** | 카메라/사진 → 백엔드 비전 모델이 브랜드·제품명·주종·원산지·도수 추출 → 데이터셋 후보 매칭 → 사용자 확인 후 등록 |
-| **향미 우주 (별자리)** | 시음한 바틀을 향미 임베딩 좌표로 3D 투영. 별을 탭해 상세 확인, 가까운 향미 이웃 연결 |
+| **첫 별 온보딩** | 새 계정은 닉네임을 정한 바다에서 그대로 이어져, 기억에 남는 한 잔을 고르면 첫 별이 됨. 떠오르는 잔이 없으면 좋아하는 맛 세 가지를 고름. 고른 세 별이 모인 자리에서 바틀 길잡이가 태어나, 바로 내 우주에서 추천을 건넴. 도중에 앱을 끄면 다음에 이름·첫 질문·첫 별 가운데 하던 단계부터 이어짐 |
+| **바틀 길잡이** | 살짝 취해 볼이 발그레한 별이 우주 화면에 떠서 그때그때 다른 말을 검. 잡아서 원하는 자리로 옮길 수 있고, 누르면 추천 리스트로 함께 뛰어가 머리에 앉아서 고른 맛에 어울리는 바틀을 소개함. 하단 탭에서 고른 맛과 상관없이 처음 마시기 좋은 **입문 바틀**로 전환 |
+| **향미 우주 (별자리)** | 시음한 바틀을 향미 임베딩 좌표로 3D 투영. 별을 탭해 상세 확인, 가까운 향미 이웃 연결. 별 둘레에는 비슷한 술이 **길잡이 별**(속 빈 별)로 떠오르고, 마셔 봤으면 바로 내 별이 됨 |
 | **원산지 지구본 (도감)** | 4096×2048 지도 텍스처의 3D 구. 국가를 탭하면 그 나라 컬렉션 열람. 시음할수록 국가가 흰색→초록으로. 미시음은 `???` 마스킹 |
 | **내 우주 영상** (iOS) | 첫 별에서 시작해 원산지·주종·취향까지 담은 30초 남짓한 세로 영상과, 모든 이름을 담은 '나의 별 지도' 이미지를 만들어 저장·공유. 전부 기기 안에서 만들고, 술 이름은 숨길 수 있음 |
 | **도전과제** | 실제 시음 기록에서 파생되는 주별/전체 과제·배지 |
 | **계정·취향 프로필** | 대표 주종·향미 계열·평균 도수·시음 국가 통계 (로컬 저장, 백엔드 교체 가능) |
 
-첫 접속 시에는 시음 기록이 비어 있어 **별자리는 텅 비고, 지구본은 국가별 `???` 상태**에서 시작합니다.
+게스트로 둘러보거나 온보딩을 건너뛰면 시음 기록이 비어 있어 **별자리는 텅 비고, 지구본은 국가별 `???` 상태**에서 시작합니다.
 
 ---
 
@@ -96,12 +98,12 @@ npx expo start --clear        # QR을 Expo Go(실기기)로 스캔
 
 ```
 src/                       프론트엔드 (Expo / React Native / TypeScript)
-  data/         데이터 계층 — 시드 바틀, 시음 레코드, 도감 로더, 저장 추상화(storage/db)
+  data/         데이터 계층 — 시드 바틀, 시음 레코드, 도감 로더, 저장 추상화(storage/db), 길잡이 별 고르기(guides), 이름을 아는 술 목록(starter), 좋아하는 맛(tastes), 바틀 길잡이의 추천 리스트(bottleGuide)
   scan/         스캔 인식 클라이언트 — recognizer(백엔드 API 호출 + 응답→내부 타입 매핑)
   three/        3D 엔진 — UniverseEngine(코어) · UniverseView(GL+터치) · textures(지도 래스터라이저) · places·sky(별 자리와 배경, 영상과 공용)
   recap/        내 우주 영상 — timeline(장면 시간표) · scene(별과 지구) · shapes(카드·띠·행성) · overlay(글자·별 지도 배치) · make(만들기)
-  screens/      화면 — Universe · Atlas · Scanner · Quests · Account · Detail · ScanResult · DogamSheet
-  components/   공용 UI · 커스텀 탭바 · 아이콘(SVG)
+  screens/      화면 — Welcome(온보딩) · Universe · BottleGuide · Atlas · Scanner · Quests · Account · Detail · ScanResult · DogamSheet
+  components/   공용 UI · 커스텀 탭바 · 아이콘(SVG) · welcome/(온보딩의 바다·별가루·첫 별·맛 별자리) · buddy/(바틀 길잡이의 그림·몸짓·말풍선·오가는 길)
   state/        전역 스토어(store.tsx) · 이벤트 버스(lib/events)
   theme/        Night Atlas 디자인 토큰
 modules/bu-video/          로컬 네이티브 모듈(iOS, Swift) — 그린 장면에 글자를 얹어 MP4·PNG 로 저장
@@ -111,6 +113,7 @@ assets/
   dogam/shards/*.dogam   국가별 바틀 목록(지연 로드)
 scripts/build-dogam.js   원본 CSV → 도감 샤드 전처리기
 scripts/dogam-names.js   이름 CSV → 도감 샤드에 한국어·영어 이름 붙이기
+scripts/render-guide.mjs 바틀 길잡이 그림(assets/guide-*.webp) 생성기
 
 backend/                   백엔드 (Python / FastAPI) — 라벨 인식 서버
   bottleuniverse/

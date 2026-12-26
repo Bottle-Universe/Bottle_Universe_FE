@@ -3,6 +3,7 @@ export type CountryInfo = { id: string; name: string; ko: string; total: number;
 
 export type BusEvents = {
   'bottle-select': { id: string | null };
+  'guide-select': { id: string }; // 별자리에서 길잡이 별(추천)을 누름
   'bu-country': CountryInfo | null;
   'bu-country-clear': void;
   'bu-pulse': { id: string };
