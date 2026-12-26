@@ -163,3 +163,12 @@ export function RecoFabIcon({ size = 21, color }: IconProps) {
     </Svg>
   );
 }
+
+// 재생 — 우주 화면의 '영상으로 공유'와 영상 미리보기
+export function PlayIcon({ size = 14, color }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d="M8 5.2v13.6L19 12z" fill={color} stroke={color} strokeWidth={2.4} strokeLinejoin="round" />
+    </Svg>
+  );
+}
