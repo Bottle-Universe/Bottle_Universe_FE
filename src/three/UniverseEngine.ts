@@ -13,8 +13,8 @@ import { C, CAT_INK } from '../theme/tokens';
 import { BU } from '../data/bottles';
 import { bus, CountryInfo } from '../lib/events';
 import { countryEn, DogamBottle } from '../data/dogam';
-import { atlasIndex, atlasTotal, countryPins } from '../data/atlas';
 import { displayName } from '../data/names';
+import { atlasIndex, atlasTotal, countryPins } from '../data/atlas';
 import { dotTexture, glowTexture, ringTexture, MapTexture, Feature, Ring } from './textures';
 // world-atlas countries-50m (오프라인 번들)
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -781,7 +781,7 @@ export class UniverseEngine {
       const f = this._country;
       if (!f) return [];
       const pins: PointB[] = this._countryBottles.map((d) => ({
-        id: d.id, cat: d.cat, cl: d.cl, get ko() { return displayName(BU.getTasted(d.id) ?? d); }, lbl: false,
+        id: d.id, cat: d.cat, cl: d.cl, ko: d.n, lbl: false,
         pos: this.globePos(d.id, f, d.rg),
       }));
       // 내 시음 바틀이 데이터셋 슬라이스(PIN_CAP=600) 밖이거나 데이터셋에 아예 없어도(웹검색·직접등록 user:*)
@@ -790,7 +790,7 @@ export class UniverseEngine {
       BU.tastedList().forEach((r) => {
         if (r.iso !== f.id || have.has(r.id)) return;
         pins.push({
-          id: r.id, cat: r.cat, cl: r.cl, get ko() { return displayName(r); }, lbl: true,
+          id: r.id, cat: r.cat, cl: r.cl, ko: r.n, lbl: true,
           pos: this.globePos(r.id, f, r.rg),
         });
       });
@@ -799,7 +799,7 @@ export class UniverseEngine {
     // 별자리 — 시음한 바틀(시드+데이터셋)만 별로
     return BU.tastedList().map((r) => {
       const pos = this._byId[r.id]?.fpos ?? this.flavPos(r.id, r.cl, r.fpos);
-      return { id: r.id, cat: r.cat, cl: r.cl, get ko() { return displayName(r); }, lbl: true, pos };
+      return { id: r.id, cat: r.cat, cl: r.cl, ko: r.n, lbl: true, pos };
     });
   }
 
@@ -1326,7 +1326,7 @@ export class UniverseEngine {
       for (const p of placed) { if (Math.abs(p[0] - lx) < 52 && Math.abs(p[1] - ly) < 15) { clash = true; break; } }
       if (clash) continue;
       placed.push([lx, ly]);
-      const text = (!spaceNow && !BU.drunk.has(b.id)) ? '???' : b.ko;
+      const text = (!spaceNow && !BU.drunk.has(b.id)) ? '???' : displayName(BU.getTasted(b.id) ?? { n: b.ko });
       out.push({ id: b.id, text, x: lx, y: ly });
     }
     // 글자도 넣는다 — 별이 멈춰 있을 때 앱 언어를 바꿔도 라벨이 바뀌게
