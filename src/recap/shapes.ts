@@ -180,7 +180,7 @@ const HALO_FRAG = `
     gl_FragColor = vec4(max(vec3(0.0), c + grain * 0.012) * uOn, 0.0);
   }`;
 
-const display = (hex: string) => new THREE.Color(hex).convertLinearToSRGB(); // 색 변환 없이 그대로 내보낼 값
+export const display = (hex: string) => new THREE.Color(hex).convertLinearToSRGB(); // 색 변환 없이 그대로 내보낼 값
 
 export class Shapes {
   readonly group = new THREE.Group(); // 밤하늘 → 카드 → 지평선 차례로 겹친다

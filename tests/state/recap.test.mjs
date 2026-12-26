@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { artOf, CARD, CROWD, dress, frame, label, MOST, seats } from '../../src/recap/cast.ts';
 import { short, shortAll } from '../../src/recap/names.ts';
-import { fitLines, flow, inside } from '../../src/recap/overlay.ts';
+import { fitLines, inside } from '../../src/recap/overlay.ts';
 import { CENTER, orbsOf, shares } from '../../src/recap/palate.ts';
 import { crests, LABEL, logoAt, lookAt, pairs } from '../../src/recap/shapes.ts';
 import { birthTimes, H, PACE, timeline, W } from '../../src/recap/timeline.ts';
@@ -284,12 +284,6 @@ test('선분이 상자 안을 지나는 길이', () => {
   assert.equal(inside(-10, 5, 30, 5, [0, 0, 20, 10]), 20);
   assert.equal(inside(-10, 50, 30, 50, [0, 0, 20, 10]), 0);
   assert.equal(inside(5, 5, 9, 8, [0, 0, 20, 10]), 5);
-});
-
-test('별 지도의 이름은 폭을 넘지 않고, 적을수록 크게 쓴다', () => {
-  const few = flow([['Yebisu', 'Guinness Draught']], measure), many = flow([starsOf(50).map((s) => `${s.label} Sherry Oak`)], measure);
-  assert.ok(few.size > many.size && many.size > 12, `${few.size} ${many.size}`);
-  many.rows.flat().forEach((line) => assert.ok(width(line, many.size) <= 956.5, line));
 });
 
 test('취향 변화는 기록이 여섯은 있어야, 시간순 앞뒤 절반을 견주어 말한다', () => {

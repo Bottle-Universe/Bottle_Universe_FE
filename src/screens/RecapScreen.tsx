@@ -1,7 +1,7 @@
 // 내 우주 영상 — 고르기(우주가 비치는 아래 시트) → 만드는 중 → 미리보기(저장·공유).
-// 영상과 별 지도는 이 기기에서 만들고, 사용자가 저장하거나 공유할 때만 앱 밖으로 나간다.
+// 영상과 이미지는 이 기기에서 만들고, 사용자가 저장하거나 공유할 때만 앱 밖으로 나간다.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Animated, AppState, Easing, Image, Linking, Pressable, ScrollView, Share, StyleSheet, Switch, View, useWindowDimensions } from 'react-native';
+import { Alert, Animated, AppState, Easing, Image, Linking, Pressable, Share, StyleSheet, Switch, View, useWindowDimensions } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import BuVideo from '../../modules/bu-video';
@@ -112,7 +112,7 @@ function Setup({ names, onNames, onClose, onMake }: { names: boolean; onNames: (
             <View style={{ flex: 1 }}>
               <T sb style={{ fontSize: 15 }}>{tr('Show drink names', '술 이름 보이기')}</T>
               <T style={{ fontSize: 12.5, color: C.muted, marginTop: 2 }}>
-                {names ? tr('Also makes a star map with every name', '모든 이름을 담은 별 지도도 함께 만들어요') : tr('Shows only types, countries and taste', '주종, 나라, 취향만 보여요')}
+                {names ? tr('Also makes an image filled with your drink names', '술 이름이 비치는 이미지도 함께 만들어요') : tr('Shows only types, countries and taste', '주종, 나라, 취향만 보여요')}
               </T>
             </View>
             <Switch value={names} onValueChange={onNames} trackColor={{ false: C.neutral300, true: C.gold }} style={{ alignSelf: 'center' }} accessibilityLabel={tr('Show drink names', '술 이름 보이기')} />
@@ -178,23 +178,18 @@ function Ring({ v }: { v: Animated.Value }) {
 function Ready({ recap, onClose, onEdit }: { recap: Recap; onClose: () => void; onEdit: () => void }) {
   const { bottom } = useAtlasInsets();
   const { width, height } = useWindowDimensions();
-  const [map, setMap] = useState(false); // 영상 | 별 지도
-  const [page, setPage] = useState(0);
+  const [still, setStill] = useState(false); // 영상 | 이미지
   const [kept, setKept] = useState<string[]>([]); // 사진 앱에 넣은 파일
   const [busy, setBusy] = useState(false);
-  const { video, posters } = recap;
-  const tabs = posters.length > 0;
-  const h = Math.min(height - CLOSE_BAR_H - (tabs ? 56 : 0) - (bottom + 90), ((width - 44) * 16) / 9), w = (h * 9) / 16;
-  const files = map ? posters : [video], done = files.every((uri) => kept.includes(uri));
-  const show = (v: boolean) => { if (v !== map) { setMap(v); setPage(0); } }; // 별 지도는 열 때마다 첫 장부터 보인다
+  const { video, image } = recap;
+  const h = Math.min(height - CLOSE_BAR_H - (image ? 56 : 0) - (bottom + 90), ((width - 44) * 16) / 9), w = (h * 9) / 16;
+  const file = still && image ? image : video, done = kept.includes(file); // 지금 보이는 것을 저장하고 공유한다
 
   const save = async () => {
     setBusy(true);
     try {
-      for (const uri of files) if (!kept.includes(uri)) { // 도중에 실패한 뒤 다시 누르면 남은 장만 넣는다
-        await BuVideo!.save(uri, !map);
-        setKept((k) => [...k, uri]);
-      }
+      await BuVideo!.save(file, !still);
+      setKept((k) => [...k, file]);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     } catch (e) {
       if ((e as { code?: string }).code === 'ERR_PHOTOS_DENIED') {
@@ -209,37 +204,27 @@ function Ready({ recap, onClose, onEdit }: { recap: Recap; onClose: () => void; 
   return (
     <Reveal style={{ flex: 1 }}>
       <CloseBar onPress={busy ? () => {} : onClose} right={<Btn kind="ghost" label={tr('Change', '바꾸기')} disabled={busy} onPress={onEdit} />} />
-      {tabs && (
+      {!!image && (
         <View accessibilityRole="tablist" style={{ alignSelf: 'center', flexDirection: 'row', padding: 3, borderRadius: radius, backgroundColor: C.card, marginTop: 4, marginBottom: 12 }}>
           {[false, true].map((v) => (
-            <Pressable key={String(v)} onPress={() => show(v)} accessibilityRole="tab" accessibilityState={{ selected: map === v }}
-              style={{ minWidth: 104, minHeight: 37, alignItems: 'center', justifyContent: 'center', borderRadius: radius - 3, backgroundColor: map === v ? C.accent100 : 'transparent' }}>
-              <T sb style={{ fontSize: 14, color: map === v ? C.accent800 : ink(60) }}>{v ? tr('Star map', '별 지도') : tr('Video', '영상')}</T>
+            <Pressable key={String(v)} onPress={() => setStill(v)} accessibilityRole="tab" accessibilityState={{ selected: still === v }}
+              style={{ minWidth: 104, minHeight: 37, alignItems: 'center', justifyContent: 'center', borderRadius: radius - 3, backgroundColor: still === v ? C.accent100 : 'transparent' }}>
+              <T sb style={{ fontSize: 14, color: still === v ? C.accent800 : ink(60) }}>{v ? tr('Image', '이미지') : tr('Video', '영상')}</T>
             </Pressable>
           ))}
         </View>
       )}
       <View style={{ flex: 1, alignItems: 'center' }}>
         <View style={{ width: w, height: h, borderRadius: 18, borderWidth: 1, borderColor: C.neutral200, overflow: 'hidden', backgroundColor: C.night }}>
-          {/* 영상은 별 지도를 보는 동안에도 남겨 둔다 — 돌아왔을 때 검은 화면이 스치지 않게 */}
-          <Player uri={video} on={!map} />
-          {map && (
-            <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false} style={StyleSheet.absoluteFill} scrollEventThrottle={32}
-              onScroll={(e) => setPage(Math.max(0, Math.min(posters.length - 1, Math.round(e.nativeEvent.contentOffset.x / w))))}>
-              {posters.map((uri) => <Image key={uri} source={{ uri }} fadeDuration={0} style={{ width: w, height: h }} accessibilityLabel={tr('My Star Map', '나의 별 지도')} />)}
-            </ScrollView>
-          )}
-          {map && posters.length > 1 && (
-            <View pointerEvents="none" style={{ position: 'absolute', bottom: 10, alignSelf: 'center', flexDirection: 'row', gap: 6 }}>
-              {posters.map((uri, i) => <View key={uri} style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: ink(i === page ? 95 : 35) }} />)}
-            </View>
-          )}
+          {/* 영상은 이미지를 보는 동안에도 남겨 둔다 — 돌아왔을 때 검은 화면이 스치지 않게 */}
+          <Player uri={video} on={!still} />
+          {still && !!image && <Image source={{ uri: image }} fadeDuration={0} style={[StyleSheet.absoluteFill, { width: w, height: h }]} accessibilityLabel={tr('Image of my universe', '나의 우주 이미지')} />}
         </View>
       </View>
       <View style={{ flexDirection: 'row', gap: 10, paddingHorizontal: 22, paddingBottom: bottom + 14 }}>
         <Btn kind="secondary" block disabled={busy || done} onPress={save} style={{ flex: 1 }}
-          label={done ? tr('Saved', '저장됨') : map && posters.length > 1 ? tr('Save all', '모두 저장') : tr('Save', '저장')} />
-        <Btn block onPress={() => { Share.share({ url: map ? posters[page] : video }).catch(() => {}); }} style={{ flex: 1.5 }} label={tr('Share', '공유하기')} />
+          label={done ? tr('Saved', '저장됨') : tr('Save', '저장')} />
+        <Btn block onPress={() => { Share.share({ url: file }).catch(() => {}); }} style={{ flex: 1.5 }} label={tr('Share', '공유하기')} />
       </View>
     </Reveal>
   );
