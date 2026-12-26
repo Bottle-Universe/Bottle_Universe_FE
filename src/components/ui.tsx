@@ -17,6 +17,9 @@ export function T({ sb, it, style, ...rest }: TextProps & { sb?: boolean; it?: b
   );
 }
 
+// 한글은 낱말 단위로 줄을 바꾼다("만나" / "요." ✕) — lineBreakStrategyIOS="hangul-word" 와 함께 쓴다
+export const KEEP_WORDS = Platform.OS === 'web' ? ({ wordBreak: 'keep-all' } as object) : null;
+
 // 오버라인 — BOTTLE UNIVERSE 9.5px .14em uppercase
 export function Overline({ children, color, style }: { children: string; color?: string; style?: StyleProp<TextStyle> }) {
   return (
@@ -127,7 +130,7 @@ export function Btn({
 // 흐림은 문서 안내대로 스크롤 내용보다 나중에 그려야 갱신되므로, 떠 있는 막대는 ScrollView 뒤에 둔다.
 export const CLOSE_BAR_H = 58 + 44 + 4; // 위 여백 + 버튼 + 아래 여백
 // right: 오른쪽 끝에 둘 작은 동작(예: 상세의 저장 별). 없으면 지금과 같다.
-export function CloseBar({ onPress, right, scrolled }: { onPress: () => void; right?: React.ReactNode; scrolled?: boolean }) {
+export function CloseBar({ onPress, label = tr('← Close', '← 닫기'), right, scrolled }: { onPress: () => void; label?: string; right?: React.ReactNode; scrolled?: boolean }) {
   const floating = scrolled !== undefined;
   const veil = React.useRef(new Animated.Value(scrolled ? 1 : 0)).current;
   React.useEffect(() => {
@@ -147,7 +150,7 @@ export function CloseBar({ onPress, right, scrolled }: { onPress: () => void; ri
           <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: StyleSheet.hairlineWidth, backgroundColor: ink(14) }} />
         </Animated.View>
       )}
-      <Btn kind="ghost" label={tr('← Close', '← 닫기')} onPress={onPress} style={{ alignSelf: 'flex-start', marginLeft: -5 }} />
+      <Btn kind="ghost" label={label} onPress={onPress} style={{ alignSelf: 'flex-start', marginLeft: -5 }} />
       {right}
     </View>
   );

@@ -4,7 +4,7 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { store } from '../auth/stubs/async-storage.mjs';
 
-const { getLang, setLang, loadLang, subscribeLang, tr, locale } = await import('../../src/i18n/index.ts');
+const { getLang, setLang, loadLang, subscribeLang, tr, locale, josa, keepUnits } = await import('../../src/i18n/index.ts');
 const { BU } = await import('../../src/data/bottles.ts');
 const { AXIS_INFO } = await import('../../src/reviews/axes.ts');
 const { categoryLabel } = await import('../../src/scan/label.ts');
@@ -21,6 +21,12 @@ test('tr: 현재 언어의 문구, 날짜 로캘도 함께', () => {
   assert.equal(getLang(), 'ko');
   assert.equal(tr('Scan', '스캔'), '스캔');
   assert.equal(locale(), 'ko-KR');
+});
+
+test('조사는 앞말의 받침에 맞추고, 줄이 바뀌어도 숫자와 단위는 붙어 있다', () => {
+  assert.deepEqual(['꿀', '커피', 'IPA'].map((w) => w + josa(w, '이', '가')), ['꿀이', '커피가', 'IPA가']);
+  assert.equal(keepUnits('글렌모렌지 오리지널 10년'), '글렌모렌지 오리지널 10\u2060년');
+  for (const s of ['19 크라임스 레드', '오퍼스 원 2006', 'Glenfiddich 12 Year Old']) assert.equal(keepUnits(s), s);
 });
 
 test('setLang: 구독자에게 알리고 기기에 저장, loadLang 으로 다시 불러온다', async () => {

@@ -1,4 +1,4 @@
-import { useAtlasInsets } from '../theme/useAtlasInsets';
+import { useAtlasInsets, useScreenWidth } from '../theme/useAtlasInsets';
 // 향미 우주 / 원산지 지구본 — 3D(UniverseView) 위 오버레이 UI 전부
 // 레퍼런스: dc.html data-screen-label="향미 우주" (62–190행) + renderVals() 우주 관련 값
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -13,10 +13,13 @@ import {
   TextInput,
   View,
   ViewStyle,
+  useWindowDimensions,
 } from 'react-native';
+import type { LayoutChangeEvent } from 'react-native';
 import BirthLight from '../components/BirthLight';
+import GuideCard, { HollowDot } from '../components/GuideCard';
 import Slider from '@react-native-community/slider';
-import { birthDuration } from '../three/starBirth';
+import { birthDuration, FLIGHT_MS } from '../three/starBirth';
 import { skyFilters } from '../three/skyFilters';
 import UniverseView from '../three/UniverseView';
 import { BU, Bottle, Cat, subtitleOf } from '../data/bottles';
@@ -27,9 +30,19 @@ import { isSyncableId } from '../collection/api';
 import { bus } from '../lib/events';
 import { isDrunk, useBU } from '../state/store';
 import { openAuthPatch } from '../state/authNav';
+import { useGuides } from '../state/useGuides';
+import WelcomeSky from '../components/welcome/WelcomeSky';
+import { SkyBuddy } from '../components/buddy/SkyBuddy';
+import { HINT_STARS } from '../components/buddy/spots';
+import { welcomeLayout } from '../components/welcome/layout';
+import { isValidNickname } from '../auth/nickname';
+import { track } from '../analytics/events';
+import { accountId } from '../data/db';
+import type { Guide } from '../data/guides';
 import { C, GINK, NEON, font, ink, paper, shadow } from '../theme/tokens';
 import { BottleName } from '../components/BottleName';
 import { Btn, Overline, T } from '../components/ui';
+import { FadePresence, Reveal } from '../components/Motion';
 import { FilterIcon, GlobeFabIcon, PlayIcon, SearchIcon, StarFabIcon } from '../components/Icons';
 import DogamSheet from './DogamSheet';
 import { useMyReview } from '../reviews/useMyReview';
@@ -41,19 +54,20 @@ import { countryName } from '../data/dogam';
 import { PRODUCT_DESCRIPTION_ENABLED } from '../auth/features';
 import BuVideo from '../../modules/bu-video';
 
-const HINT_STARS = 5; // 별이 이만큼 모이면 조작 안내를 거두고 '영상으로 공유'만 남긴다
-
 // ── 로컬 헬퍼 ──────────────────────────────────────────────
+const NAME_ROOM = 54; // 고른 별 아래에 이름 두 줄이 들어갈 높이
 
 // 등장 애니메이션 bu-rise — translateY 16→0 + opacity 0→1, 0.22–0.32s ease
 function Rise({
   children,
   duration = 250,
   style,
+  onLayout,
 }: {
   children: React.ReactNode;
   duration?: number;
   style?: StyleProp<ViewStyle>;
+  onLayout?: (e: LayoutChangeEvent) => void;
 }) {
   const v = useRef(new Animated.Value(0)).current;
   useEffect(() => {
@@ -66,6 +80,7 @@ function Rise({
   }, [v, duration]);
   return (
     <Animated.View
+      onLayout={onLayout}
       style={[
         style,
         { opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [16, 0] }) }] },
@@ -213,6 +228,20 @@ function SelReviewStatus({ review }: { review: MyReviewState }) {
   return <T style={{ fontSize: 12, color: C.muted, marginTop: 8 }}>{detail}</T>;
 }
 
+// 내 별 카드의 한 줄 — 둘레에 떠오른 길잡이 별(추천)이 무엇인지 알려 준다. 고리 모양은 하늘의 추천 별과 같다.
+function GuideNote({ list, color }: { list: Guide[] | null; color: string }) {
+  return (
+    <View accessibilityLiveRegion="polite" style={{ flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 9 }}>
+      <HollowDot color={list && !list.length ? C.neutral600 : color} size={10} />
+      <T style={{ fontSize: 13, lineHeight: 18, color: C.muted, flex: 1 }}>
+        {!list ? tr('Looking for similar bottles…', '비슷한 술을 찾는 중이에요…')
+          : list.length ? tr(`${list.length} similar ${list.length > 1 ? 'bottles' : 'bottle'} nearby. Tap a hollow star.`, `비슷한 술 ${list.length}개가 떴어요. 속 빈 별을 눌러 보세요.`)
+            : tr('No suggestions near this star yet.', '가까운 추천이 아직 없어요.')}
+      </T>
+    </View>
+  );
+}
+
 // ── 검색 패널 ──────────────────────────────────────────────
 // 입력값은 패널 안에서만 관리한다 — 글자마다 앱 전체 상태를 바꾸면 3D 화면까지 다시 그려져 타이핑이 끊긴다.
 // 키보드는 패널이 자리 잡은 뒤에 올린다 — 등장 애니메이션과 키보드 애니메이션이 겹치면 버벅여 보인다.
@@ -299,7 +328,7 @@ function SearchPanel({ top, dark, pinSw, onClose, onPick }: {
 
 export default function UniverseScreen() {
   const insets = useAtlasInsets();
-  const { st, set, mode, dark, registerTasting } = useBU();
+  const { st, set, mode, dark, registerTasting, endWelcome } = useBU();
   const birth = st.birth;
   const presenting = !!birth && st.tab === 'universe' && dark && st.sel === birth.id &&
     !st.page && !st.introOn && !st.scanResultOn && !st.emailVerify && !st.searchOn && !st.filterOn;
@@ -334,6 +363,10 @@ export default function UniverseScreen() {
   const { catsCsv, onlyIds, visCount, canConnect, fltActive } = useMemo(
     () => skyFilters(tastedList, st.cats, flt), [tastedList, st.cats, flt],
   );
+  const openGuide = () => {
+    track('reco', { kind: 'list_open', first: st.newcomer || undefined });
+    set({ page: 'bottleguide', withGuide: motion, newcomer: false }); // 동작 줄이기에서는 길잡이가 뛰어가지 않고 리스트에 바로 앉아 있다
+  };
   const resetFilters = () => set({
     cats: { sake: true, whisky: true, wine: true, beer: true },
     flt: { cl: null, abvMin: 0, abvMax: 70 },
@@ -341,7 +374,9 @@ export default function UniverseScreen() {
   const inkC = C.text;
   const mutedC = C.muted;
 
-  const uniTitle = dark ? tr('My Universe', '나의 우주') : tr('Origin Globe', '원산지 지구본');
+  // 가입할 때 정한 이름의 우주. 닉네임이 없는 계정(이메일로만 아는 계정)과 게스트는 그냥 '나의 우주'
+  const owner = st.profile && !st.profile.ghost && isValidNickname(st.profile.name) ? st.profile.name : null;
+  const uniTitle = !dark ? tr('Origin Globe', '원산지 지구본') : owner ? tr(`${owner}’s Universe`, `${owner}의 우주`) : tr('My Universe', '나의 우주');
   // 별자리 = 시음한 바틀 수, 지구본 = 도감 전체 데이터셋 수 (st.dataVersion으로 재계산)
   const tastedCount = tastedList.length;
   const countries = useMemo(() => new Set(tastedList.map(r => r.iso).filter(Boolean)).size, [tastedList]);
@@ -408,13 +443,34 @@ export default function UniverseScreen() {
     prevPage.current = st.page;
   }, [st.page]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const ctry = !dark && st.country ? st.country : null;
-  const showHint = !sb && !st.searchOn && !st.filterOn && !ctry && !presenting;
-  // 국가를 고르거나 검색 중이면 헤더를 걷어 내 한 가지에 집중하게 한다(국가 이름·진행률은 시트가 보여 준다).
-  const headerFade = useRef(new Animated.Value(ctry ? 0 : 1)).current;
+  // 길잡이 별 — 내 별을 고르면 그 둘레에 비슷한 술을 띄운다
+  const front = st.tab === 'universe' && !st.page && !st.introOn && !st.scanResultOn && !st.emailVerify && !st.socialNicknamePrompt && st.welcome !== 'sea';
+  // 온보딩 끝에 바다가 물러나며 이 하늘이 드러난다. 다 드러난 뒤에 안내와 추천을 띄운다.
+  // 맛을 고르고 들어올 때는 하늘에 세 별이 모이기를 기다렸다가, 길잡이가 태어나면서 제목과 버튼이 함께 나타난다.
+  const guided = st.welcome === 'sky', gathering = st.welcome === 'gather' && !st.page;
+  const [skyReady, setSkyReady] = useState(false);
   useEffect(() => {
-    Animated.timing(headerFade, { toValue: ctry || st.searchOn ? 0 : 1, duration: 200, useNativeDriver: true }).start();
-  }, [!!ctry, st.searchOn]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!guided) { setSkyReady(false); return; }
+    const timer = setTimeout(() => setSkyReady(true), motion ? 1900 : 500);
+    return () => clearTimeout(timer);
+  }, [guided]); // eslint-disable-line react-hooks/exhaustive-deps
+  const calm = dark && !presenting && !st.searchOn && !st.filterOn && (!guided || skyReady);
+  const mySky = calm && sb && isDrunk(sb.id) ? sb : null;
+  const guides = useGuides(mySky, accountId(st.profile), st.dataVersion, front);
+
+  const ctry = !dark && st.country ? st.country : null;
+  const showHint = !sb && !guides.picked && !st.searchOn && !st.filterOn && !ctry && !presenting && !guided && !gathering;
+  const firstStar = guided ? tastedList[0]?.id ?? null : null;
+  const enter = (keep: boolean) => { track('onboarding', { step: 'done' }); if (keep) set({ welcome: null }); else endWelcome(); };
+  // 안내 중에 속 빈 별을 바로 눌러 보면 안내를 마치고 그 술의 카드를 보여 준다
+  useEffect(() => { if (guided && guides.picked) enter(true); }, [guided, guides.picked]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 국가를 고르거나 검색 중이면 헤더를 걷어 내 한 가지에 집중하게 한다(국가 이름·진행률은 시트가 보여 준다).
+  const headerFade = useRef(new Animated.Value(ctry ? 0 : 1)).current, arrived = useRef(true);
+  useEffect(() => {
+    const away = guided || gathering;
+    Animated.timing(headerFade, { toValue: ctry || st.searchOn || away ? 0 : 1, duration: away ? 0 : arrived.current ? 200 : 900, useNativeDriver: true }).start();
+    arrived.current = !gathering;
+  }, [!!ctry, st.searchOn, guided, gathering]); // eslint-disable-line react-hooks/exhaustive-deps
   // 두 장면이 완전히 가려진 순간에만 GL 모드를 바꾼다. 재탭하면 진행 중인 전환을 되돌린다.
   const veil = useRef(new Animated.Value(0)).current;
   const slide = useRef(new Animated.Value(dark ? 0 : 1)).current;
@@ -447,12 +503,24 @@ export default function UniverseScreen() {
     });
   };
 
+  // 작은 화면에서는 카드가 화면 가운데의 별 이름을 덮는다 — 덮는 만큼 하늘을 올린다
+  const viewW = useScreenWidth(), { height: viewH } = useWindowDimensions();
+  const [cardH, setCardH] = useState(0);
+  const cardOn = !presenting && !guided && !!(guides.picked || sb);
+  const lift = dark && cardOn && cardH ? Math.max(0, Math.round(viewH / 2 + NAME_ROOM - (viewH - insets.bottom - 78 - cardH))) : 0;
+  const WL = useMemo(() => welcomeLayout(viewW, viewH, insets.headerTop, insets.bottom), [viewW, viewH, insets.headerTop, insets.bottom]);
+  const onCard = (e: LayoutChangeEvent) => setCardH(e.nativeEvent.layout.height);
+  const cardStyle: ViewStyle = {
+    position: 'absolute', left: 12, right: 12, bottom: insets.bottom + 78, zIndex: 2,
+    backgroundColor: C.sheet, borderRadius: 14, paddingVertical: 14, paddingHorizontal: 16, ...shadow.lg,
+  };
   const filteredOut = dark && tastedCount > 0 && visCount === 0;
   const canRecap = !!BuVideo && dark && tastedCount > 0 && !filteredOut;
   const hintText = !dark && catsCsv === 'none'
     ? tr('Select a category above to show pins', '위에서 주종을 선택하면 핀이 표시돼요')
     : dark
-    ? tr('Drag to rotate · Tap a star for details', '드래그해 회전하고 별을 눌러 살펴보세요')
+    ? tastedCount === 1 ? tr('Next time, just scan the label', '다음 잔은 라벨만 찍으면 돼요')
+    : tr('Drag to rotate · Tap a star for details', '드래그해 회전하고 별을 눌러 살펴보세요')
     : tr('Tap a country to explore its bottles', '나라를 눌러 그곳의 바틀을 살펴보세요');
 
   return (
@@ -472,17 +540,19 @@ export default function UniverseScreen() {
           onlyIds={dark ? onlyIds : ''}
           motion={motion}
           autoRotate={motion && !presenting}
-          visible={st.tab === 'universe' && !st.page && !st.introOn && !st.scanResultOn && !st.emailVerify}
+          visible={front}
           showCatLines={showCatLines}
+          guides={guides.request}
+          lift={lift}
         />
       </Animated.View>
 
       {/* 헤더 — 텍스트는 터치 통과, 칩·아이콘만 auto */}
-      <Animated.View style={{ position: 'absolute', top: insets.headerTop, left: 20, right: 20, opacity: presenting ? 0.15 : headerFade }} pointerEvents={presenting || ctry || st.searchOn ? 'none' : 'box-none'}>
+      <Animated.View style={{ position: 'absolute', top: insets.headerTop, left: 20, right: 20, opacity: presenting ? 0.15 : headerFade }} pointerEvents={presenting || ctry || st.searchOn || guided || gathering ? 'none' : 'box-none'}>
         <View pointerEvents="none">
           <Overline color={mutedC}>Bottle Universe</Overline>
           <T sb numberOfLines={1} adjustsFontSizeToFit style={{ marginRight: insets.headerRight + (dark && tastedCount ? (canConnect ? 130 : 86) : 44), fontSize: 28, letterSpacing: -0.6, marginTop: 4, marginBottom: 3, color: inkC }}>{uniTitle}</T>
-          <T style={{ fontSize: 14, color: mutedC }}>{uniSub}</T>
+          {(!dark || tastedCount > 0) && <T style={{ fontSize: 14, color: mutedC }}>{uniSub}</T>}
         </View>
         <View style={{ flexDirection: 'row', gap: 6, marginTop: 10, flexWrap: 'wrap' }} pointerEvents="box-none">
           {(!dark || tastedCount > 0) && catKeys.map((c) => (
@@ -519,19 +589,13 @@ export default function UniverseScreen() {
         </View>
       )}
 
-      {dark && tastedCount === 0 && showHint && (
-        <View style={{ position: 'absolute', left: 32, right: 32, top: '31%', alignItems: 'center', gap: 8 }}>
-          <T style={{ fontSize: 36, color: C.gold, textShadowColor: C.gold, textShadowRadius: 18 }}>✦</T>
-          <T sb style={{ fontSize: 21, textAlign: 'center' }}>{tr('Your first star awaits', '첫 별을 기록해 보세요')}</T>
-          <T style={{ fontSize: 14, textAlign: 'center', color: C.muted, marginBottom: 10 }}>{tr('Each tasting adds a star to your sky.', '시음한 바틀 하나가 별 하나가 돼요.')}</T>
-          <Btn block style={{ maxWidth: 300, width: '100%', alignSelf: 'center' }} label={tr('Scan a label', '라벨 스캔하기')} onPress={() => set({ tab: 'scan' })} />
-          <Btn kind="ghost" label={tr('Search by name', '이름으로 검색하기')} onPress={() => set({ searchOn: true })} />
-        </View>
-      )}
-
+      {/* 바틀 길잡이 — 누르면 추천 리스트. 아직 별이 없는 하늘에서는 한가운데에 길잡이만 둔다 */}
+      <Animated.View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { opacity: Animated.subtract(1, veil) }]}>
+        <SkyBuddy show={dark && showHint && front} sky={dark} empty={tastedCount === 0} onOpen={openGuide} />
+      </Animated.View>
 
       {showHint && (
-        <View pointerEvents="box-none" style={{ position: 'absolute', bottom: insets.bottom + 82, alignSelf: 'center', alignItems: 'center', gap: 12 }}>
+        <Animated.View pointerEvents="box-none" style={{ position: 'absolute', bottom: insets.bottom + 82, alignSelf: 'center', alignItems: 'center', gap: 12, opacity: headerFade }}>
           {!filteredOut && (!dark || tastedCount > 0) && !(canRecap && tastedCount >= HINT_STARS) && (
             <Animated.View pointerEvents="none" style={{ opacity: Animated.subtract(1, veil), backgroundColor: paper(40), paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 }}>
               <T style={{ fontSize: 13, color: C.muted, textAlign: 'center' }}>{hintText}</T>
@@ -567,7 +631,7 @@ export default function UniverseScreen() {
               );
             })}
           </View>
-        </View>
+        </Animated.View>
       )}
 
       {/* 필터 시트 */}
@@ -667,29 +731,23 @@ export default function UniverseScreen() {
       )}
 
       {/* 바틀 선택 카드 */}
-      {presenting && motion && <BirthLight key={birth.id} duration={birthDuration(birth.first)} />}
+      {presenting && motion && !birth.guide && <BirthLight key={birth.id} duration={birthDuration(birth.first)} />}
       {presenting && sb && (
-        <View pointerEvents="none" accessibilityLiveRegion="polite" style={{ position: 'absolute', left: 24, right: 24, bottom: 126, alignItems: 'center', gap: 8 }}>
-          <T sb style={{ color: C.gold, fontSize: 16 }}>✦  {birth.first ? tr('Your first star', '첫 번째 별이 탄생했어요') : tr('A new star', '새로운 별이 탄생했어요')}</T>
-          <T sb numberOfLines={2} style={{ fontSize: 24, textAlign: 'center' }}>{sb.ko}</T>
+        <View pointerEvents="none" accessibilityLiveRegion="polite" style={{ position: 'absolute', left: 24, right: 24, bottom: 126 }}>
+          {/* 추천에서 기록했으면 빛이 날아가 별에 닿을 즈음에 */}
+          <Reveal key={birth.id} dy={8} delay={birth.guide ? FLIGHT_MS * 0.45 : 0} style={{ alignItems: 'center', gap: 8 }}>
+            <T sb style={{ color: C.gold, fontSize: 16 }}>✦  {birth.first ? tr('Your first star', '첫 번째 별이 탄생했어요') : tr('A new star', '새로운 별이 탄생했어요')}</T>
+            <T sb numberOfLines={2} style={{ fontSize: 24, textAlign: 'center' }}>{sb.ko}</T>
+          </Reveal>
         </View>
       )}
-      {!presenting && sb && selCard && (
-        <Rise
-          duration={250}
-          style={{
-            position: 'absolute',
-            left: 12,
-            right: 12,
-            bottom: insets.bottom + 78,
-            zIndex: 2,
-            backgroundColor: C.sheet,
-            borderRadius: 14,
-            paddingVertical: 14,
-            paddingHorizontal: 16,
-            ...shadow.lg,
-          }}
-        >
+      {guides.picked && !guided && (
+        <Rise key={guides.picked.id} duration={250} style={cardStyle} onLayout={onCard}>
+          <GuideCard guide={guides.picked} front={front} close={<XBtn size={15} onPress={() => guides.pick(null)} />} />
+        </Rise>
+      )}
+      {!presenting && !guides.picked && sb && selCard && !guided && (
+        <Rise duration={250} style={cardStyle} onLayout={onCard}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: selCard.sw }} />
             <T style={{ fontSize: 12, color: C.muted, flex: 1 }}>{selCard.sub}</T>
@@ -698,6 +756,7 @@ export default function UniverseScreen() {
           <T sb style={{ fontSize: 21, marginTop: 6 }}>{!!sb && isFavorite(sb.id) && <T style={{ color: C.accent700 }}>★ </T>}{selCard.ko}</T>
           {!!selCard.en && <T style={{ fontSize: 11, color: ink(55) }}>{selCard.en}</T>}
           {!!selCard.notes && <T style={{ fontSize: 14, marginTop: 7, color: ink(75) }}>{selCard.notes}</T>}
+          {mySky && <GuideNote list={guides.list} color={NEON[mySky.cat]} />}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12 }}>
             {selMasked ? (
               <Btn
@@ -764,6 +823,12 @@ export default function UniverseScreen() {
           )}
         </Rise>
       )}
+
+      {/* 가입 직후 온보딩의 마지막 장면 */}
+      <FadePresence show={guided} through duration={380} style={StyleSheet.absoluteFill}>
+        <WelcomeSky show={guided} ready={skyReady} layout={WL} opened={!!mySky} list={guides.list}
+          onOpen={() => { if (firstStar) set({ sel: firstStar, focus: firstStar }); }} onDone={() => enter(false)} />
+      </FadePresence>
 
       {/* 검색 패널 — 다른 오버레이 위 */}
       {st.searchOn && (

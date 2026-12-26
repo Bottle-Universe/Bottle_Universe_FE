@@ -45,7 +45,7 @@ export const Switch = () => null;
 export const TextInput = React.forwardRef(function TextInputStub({ value }, ref) {
   return React.createElement('input', { ref, defaultValue: value ?? '' });
 });
-export const Image = Object.assign(host('img'), { getSize: (_u, ok) => ok?.(100, 100) });
+export const Image = Object.assign(host('img'), { getSize: (_u, ok) => ok?.(100, 100), prefetch: async () => true });
 export const ActivityIndicator = () => React.createElement('span', null);
 export const Modal = ({ visible, children }) => (visible ? React.createElement('div', null, children) : null);
 export const Pressable = React.forwardRef(function PressableStub({ children, onPress, disabled, accessibilityLabel }, ref) {
@@ -57,16 +57,18 @@ class AnimatedValue {
   constructor(v) { this._v = v; }
   setValue(v) { this._v = v; }
   stopAnimation() {}
-  interpolate() { return this._v; }
+  interpolate() { return new AnimatedValue(this._v); }
 }
 export const Animated = {
   Value: AnimatedValue,
   View,
   Text,
   timing: () => ({ start: (cb) => cb?.({ finished: true }), stop: () => {} }),
+  spring: () => ({ start: (cb) => cb?.({ finished: true }), stop: () => {} }),
   parallel: () => ({ start: (cb) => cb?.({ finished: true }), stop: () => {} }),
   sequence: () => ({ start: (cb) => cb?.({ finished: true }), stop: () => {} }),
   loop: () => ({ start: () => {}, stop: () => {} }),
+  delay: () => ({ start: (cb) => cb?.({ finished: true }), stop: () => {} }),
   multiply: () => 0,
   add: () => 0,
   subtract: () => 0,
@@ -74,10 +76,14 @@ export const Animated = {
 };
 export const Easing = {
   bezier: () => (t) => t,
+  in: (f) => f,
   out: (f) => f,
   inOut: (f) => f,
   ease: (t) => t,
+  linear: (t) => t,
   quad: (t) => t,
+  cubic: (t) => t,
+  sin: (t) => t,
 };
 export const LayoutAnimation = {
   configureNext() {},
@@ -98,4 +104,4 @@ export const useWindowDimensions = () => ({ width: 390, height: 844, scale: 3, f
 export const Dimensions = { get: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }) };
 // 넘긴 핸들러를 그대로 panHandlers 로 돌려줘 테스트가 끌기 이벤트를 직접 부를 수 있게 한다
 export const PanResponder = { create: (config) => ({ panHandlers: config }) };
-export const Keyboard = { dismiss() {} };
+export const Keyboard = { dismiss() {}, addListener: () => ({ remove() {} }) };

@@ -83,6 +83,8 @@ export async function resolve(specifier, context, nextResolve) {
     (specifier === '../data/dogam' && (context.parentURL?.includes('/src/screens/') || context.parentURL?.includes('/src/components/') || context.parentURL?.includes('/src/recap/') || context.parentURL?.endsWith('/src/analytics/insights.ts'))) ||
     (specifier === './dogam' && context.parentURL?.includes('/src/data/demo.ts')) ||
     (specifier === '../components/Cosmos' && context.parentURL?.includes('/src/screens/')) ||
+    (specifier === '../components/welcome/SeaScene' && context.parentURL?.includes('/src/screens/WelcomeScreen.tsx')) || // 그림 파일을 require 한다
+    (specifier === './art' && context.parentURL?.includes('/src/components/buddy/Buddy.tsx')) || // 〃
     (specifier === '../three/UniverseView' && context.parentURL?.includes('/src/screens/UniverseScreen.tsx'))
   ) {
     const stub = specifier === '../data/atlas' ? './stubs/atlas.mjs' : './stubs/ui-mocks.mjs';
@@ -91,7 +93,7 @@ export async function resolve(specifier, context, nextResolve) {
   if (specifier === '../recap/make' && context.parentURL?.includes('/src/screens/RecapScreen.tsx')) {
     return { url: new URL('./stubs/recap-make.mjs', import.meta.url).href, shortCircuit: true };
   }
-  if (specifier === '../collection/records' && context.parentURL?.includes('/src/state/store.tsx')) {
+  if (specifier === '../collection/records' && (context.parentURL?.includes('/src/state/store.tsx') || context.parentURL?.includes('/src/components/GuideCard.tsx'))) {
     return { url: new URL('./stubs/collection-records.mjs', import.meta.url).href, shortCircuit: true };
   }
   // records.ts(시음 기록 이름 채우기)·atlas.ts(오프라인 목록) — 이름이 붙은 작은 도감 데이터로 대체

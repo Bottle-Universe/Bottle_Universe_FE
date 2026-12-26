@@ -53,6 +53,13 @@ export function useLang(): Lang {
 export function tr(en: string, ko: string): string {
   return cur === 'ko' ? ko : en;
 }
+// 앞말에 맞는 조사 — josa('꿀', '은', '는') → '은'. 받침이 있으면 앞의 것을 쓴다
+export function josa(word: string, closed: string, open: string): string {
+  const c = word.charCodeAt(word.length - 1);
+  return c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 > 0 ? closed : open;
+}
+// 줄이 바뀌어도 숫자와 뒤에 붙은 말은 떨어지지 않게("오리지널 10" / "년" ✕) — 사이에 보이지 않는 이음 글자를 넣는다
+export const keepUnits = (s: string): string => s.replace(/(\d)(?=[가-힣])/g, '$1\u2060');
 // 날짜 표기 로캘
 export function locale(): string {
   return cur === 'ko' ? 'ko-KR' : 'en-US';

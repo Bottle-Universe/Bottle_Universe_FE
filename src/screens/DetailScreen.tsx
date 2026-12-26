@@ -39,8 +39,8 @@ export default function DetailScreen() {
     || (st.detailBottle && st.detailBottle.id === st.detailId
       ? BU.dogamToBottle(st.detailBottle, st.detailBottle.iso)
       : undefined);
-  // 미시음 도감 바틀 → 이름·소개 마스킹(리스트의 ??? 잠금 규칙과 일관)
-  const masked = !!d && d.src === 'dataset' && !isDrunk(st.detailId);
+  // 미시음 도감 바틀 → 이름·소개 마스킹(리스트의 ??? 잠금 규칙과 일관). 이름을 보고 고른 추천은 가리지 않는다
+  const masked = !!d && d.src === 'dataset' && !isDrunk(st.detailId) && st.detailNamed !== st.detailId;
 
   // 등장 bu-rise — translateY 16→0 + opacity 0→1, .3s cubic-bezier(.2,.7,.2,1)
   const rise = useRef(new Animated.Value(0)).current;

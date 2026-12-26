@@ -8,5 +8,6 @@ export function atlasIndex() {
 }
 export function atlasTotal() { return 0; }
 export function cachedCountryList() { return null; }
-export async function loadCountryList() { return { source: 'local', rows: [], cursor: null, total: 0 }; }
+export const lists = { rows: [] }; // 나라의 바틀 목록 — 테스트가 채운다
+export async function loadCountryList() { return { source: 'local', rows: lists.rows, cursor: null, total: 0 }; }
 export async function previewCountryList() { return { source: 'local', rows: [], cursor: null, total: 0 }; }

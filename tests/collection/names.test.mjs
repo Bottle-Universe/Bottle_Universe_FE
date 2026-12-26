@@ -13,6 +13,8 @@ const C = await import('../../src/collection/api.ts');
 const { setLang } = await import('../../src/i18n/index.ts');
 const { displayName, matchesName, originalName, squash, toNames } = await import('../../src/data/names.ts');
 const { BU } = await import('../../src/data/bottles.ts');
+const { STARTERS } = await import('../../src/data/starter.ts');
+const { GLASSES } = await import('../../src/data/tastes.ts');
 const { bundledNames, serverToDogam } = await import('../../src/collection/records.ts');
 const { loaded } = await import('../auth/stubs/dogam-names.mjs');
 
@@ -163,7 +165,8 @@ test('앱에 든 이름 데이터 — 개수가 맞고, 한국어·영어 이름
   assert.ok(matchesName(byId.get('sake_0232'), '구보타')); // 다른 표기(na)도 들어 있다
   const seeds = BU.list.filter((b) => b.cat === 'sake' || b.cat === 'whisky');
   assert.equal(seeds.length, 34);
-  for (const b of seeds) {
+  const guided = [...STARTERS, ...GLASSES].filter((b) => b.cat === 'sake' || b.cat === 'whisky'); // 온보딩과 바틀 길잡이에 나오는 술
+  for (const b of [...seeds, ...guided]) {
     const { n, nk, ne } = byId.get(b.id);
     assert.deepEqual(b.names, { n, nk, ne }, b.id);
   }

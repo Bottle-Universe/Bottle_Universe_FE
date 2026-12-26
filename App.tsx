@@ -16,6 +16,8 @@ import { BUProvider, useBU } from './src/state/store';
 import AtlasScreen from './src/screens/AtlasScreen';
 import { Cosmos } from './src/components/Cosmos';
 import TabBar from './src/components/TabBar';
+import { ListBuddy } from './src/components/buddy/ListBuddy';
+import { loadPlace } from './src/components/buddy/place';
 import { isCropping } from './src/scan/crop';
 import UniverseScreen from './src/screens/UniverseScreen';
 import ScannerScreen from './src/screens/ScannerScreen';
@@ -24,6 +26,7 @@ import AccountScreen from './src/screens/AccountScreen';
 import ScanResult from './src/screens/ScanResult';
 import { ScanReadyToast, showScanReady } from './src/components/ScanReadyToast';
 import DetailScreen from './src/screens/DetailScreen';
+import BottleGuideScreen from './src/screens/BottleGuideScreen';
 import InsightsScreen from './src/screens/InsightsScreen';
 import RecapScreen from './src/screens/RecapScreen';
 import ReportScreen from './src/screens/ReportScreen';
@@ -33,17 +36,18 @@ import { useHardwareBack } from './src/state/useHardwareBack';
 import MyReviewsScreen from './src/screens/MyReviewsScreen';
 import AuthScreen from './src/screens/AuthScreen';
 import IntroScreen from './src/screens/IntroScreen';
+import WelcomeScreen from './src/screens/WelcomeScreen';
 import EmailVerifyScreen from './src/screens/EmailVerifyScreen';
 import { EMAIL_AUTH_ENABLED } from './src/auth/features';
 import { loadLang, tr, useLang } from './src/i18n';
 import { loadAiConsent } from './src/legal/aiConsent';
-import { FadePresence, SheetIn, ease, motionReduced } from './src/components/Motion';
+import { FadePresence, SheetIn, SheetPresence, ease, motionReduced } from './src/components/Motion';
 import type { Tab } from './src/state/store';
 import { isSignedIn } from './src/state/authNav';
 
 // 실행 화면(병 로고, app.json expo-splash-screen)이 뚝 끊기지 않고 같은 배경색(C.bg) 위에서 서서히 사라지게 한다.
 SplashScreen.setOptions({ fade: true, duration: 400 });
-const INTRO_FADE = 520;
+const INTRO_FADE = 520, SEA_MS = 2100; // 인트로, 온보딩의 바다가 다 나타나기까지
 
 function Shell() {
   const { st, set, cancelSocialNickname } = useBU();
@@ -52,16 +56,21 @@ function Shell() {
   useEffect(() => {
     if (st.introOn && st.authReady && isSignedIn(st.profile)) set({ introOn: false });
   }, [st.introOn, st.authReady, st.profile, set]);
-  // 앱을 켠 직후 — 세션 확인이 끝나고 인트로가 다 나타날 때까지 어두운 바탕으로 덮어, 뒤의 우주 화면이 스치지 않게 한다.
+  // 온보딩이 화면을 덮고 있는 동안
+  const welcoming = !!st.socialNicknamePrompt || st.welcome === 'sea';
+  // 온보딩의 마지막 장면 — 하늘은 보이지만 탭 바는 아직 나오지 않는다
+  const arriving = st.welcome === 'sky' || (st.welcome === 'gather' && !st.page);
+  // 앱을 켠 직후 — 세션 확인이 끝나고 첫 화면(인트로, 또는 지난번에 하다 만 온보딩)이 다 나타날 때까지 어두운 바탕으로 덮어, 뒤의 우주 화면이 스치지 않게 한다.
   const [bootCover, setBootCover] = useState(true);
   useEffect(() => {
     if (!st.authReady) return;
-    if (!st.introOn) { setBootCover(false); return; }
-    const t = setTimeout(() => setBootCover(false), INTRO_FADE);
+    const wait = st.introOn ? INTRO_FADE : welcoming ? SEA_MS : 0;
+    if (!wait) { setBootCover(false); return; }
+    const t = setTimeout(() => setBootCover(false), wait);
     return () => clearTimeout(t);
-  }, [st.authReady, st.introOn]);
+  }, [st.authReady, st.introOn]); // eslint-disable-line react-hooks/exhaustive-deps
   useHardwareBack(st, set, cancelSocialNickname); // Android 뒤로가기 — 열린 것부터 닫고, 마지막엔 두 번 눌러 종료
-  const uniVisible = st.tab === 'universe' && !st.page && !st.scanResultOn;
+  const uniVisible = st.tab === 'universe' && !st.page && !st.scanResultOn && !welcoming;
 
   // 안드로이드(갤럭시 등): 시스템 내비게이션 하단 바를 immersive로 숨김 — 스와이프하면 잠깐 나타났다 자동 숨김.
   // dynamic import + catch: 모듈이 포함 안 된 구버전 dev-client APK에서도 크래시 없이 무시되도록.
@@ -84,7 +93,7 @@ function Shell() {
       <SecondaryStage tab={st.tab} />
 
       {/* z3 — 플로팅 탭 바 */}
-      {st.authReady && !st.introOn && !isCropping(st) && <TabBar />}
+      {st.authReady && !st.introOn && st.welcome !== 'sea' && !arriving && !isCropping(st) && <TabBar />}
 
       {/* z4 — 스캔 결과(후보 확인) 팝업 */}
       {st.scanResultOn && (
@@ -92,6 +101,13 @@ function Shell() {
           <ScanResult />
         </SheetIn>
       )}
+
+      {/* z5 — 바틀 길잡이 (추천 리스트, 풀스크린 push). 여기서 연 상세의 뒤에도 남겨 두어, 닫으면 보던 자리로 돌아온다 */}
+      <SheetPresence show={st.page === 'bottleguide' || (st.page === 'detail' && st.backTo === 'bottleguide')} top={st.page === 'bottleguide'}
+        style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 5 }}>
+        <BottleGuideScreen />
+      </SheetPresence>
+      <ListBuddy />
 
       {/* z5 — 바틀 상세 (풀스크린 push) */}
       {st.page === 'detail' && (
@@ -149,14 +165,19 @@ function Shell() {
       {showScanReady(st) && <ScanReadyToast />}
 
       {/* z6 — 앱을 켠 직후 덮는 어두운 바탕. 인트로보다 먼저 그려 인트로 아래에 깔린다 */}
-      {bootCover && (
-        <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 6, backgroundColor: C.bg }} />
-      )}
+      <FadePresence show={bootCover} duration={1} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 6 }}>
+        <View pointerEvents="none" style={{ flex: 1, backgroundColor: C.bg }} />
+      </FadePresence>
 
       {/* z6 — 첫 진입 랜딩(로고·로그인) — 세션 확인(authReady) 완료 후 비로그인일 때만 표시해 로그인 화면 스침 방지 */}
       <FadePresence show={st.authReady && st.introOn} duration={INTRO_FADE} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 6 }}>
         <IntroScreen />
       </FadePresence>
+
+      {/* z6 — 가입 직후 온보딩(닉네임 → 첫 별 또는 좋아하는 맛 셋 → 내 우주). 인트로·로그인 화면 위에서 같은 바다로 이어진다 */}
+      <View pointerEvents="box-none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 6 }}>
+        <WelcomeScreen />
+      </View>
 
       {/* z7 — 이메일 인증 딥링크 결과 — 언제 열려도(인트로 위에도) 보이도록 최상위 */}
       {EMAIL_AUTH_ENABLED && st.emailVerify && (
@@ -267,7 +288,7 @@ export default function App() {
     BUSerifKR: require('./assets/fonts/BUSerifKR-Regular.ttf'),
   });
   const [langReady, setLangReady] = useState(false);
-  useEffect(() => { Promise.all([loadLang(), loadAiConsent()]).finally(() => setLangReady(true)); }, []);
+  useEffect(() => { Promise.all([loadLang(), loadAiConsent(), loadPlace()]).finally(() => setLangReady(true)); }, []);
   if ((!loaded && !fontError) || !langReady) return <View style={{ flex: 1, backgroundColor: C.bg }} />;
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>

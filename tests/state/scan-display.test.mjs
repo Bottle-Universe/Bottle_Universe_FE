@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 
 const { cleanField, categoryLabel } = await import('../../src/scan/label.ts');
 const { BU } = await import('../../src/data/bottles.ts');
+const { productToCandidate } = await import('../../src/scan/recognizer.ts');
 
 test('cleanField: 서버 자리표시자(<UNKNOWN> 등)는 빈 값', () => {
   for (const v of ['<UNKNOWN>', '< unknown >', 'UNKNOWN', 'N/A', 'none', 'null', '-', '??', '  ', '', null, undefined]) {
@@ -45,4 +46,30 @@ test('BU.search: 스캔으로 등록한 바틀도 찾고, 시음한 것이 먼�
   } finally {
     BU.resetTasted([]);
   }
+});
+
+test('서버가 위스키라고 한 상품은 위스키 계열로만 — 소개 글의 낱말 때문에 진·럼·리큐르가 되지 않는다', () => {
+  const cl = (over) => productToCandidate({ id: 'x', name: 'X', category: '위스키', country: 'Scotland', ...over }, 1, '826').cl;
+  assert.equal(cl({ name: 'Glenmorangie 10 Original', variety: '싱글몰트 스카치' }), 'light', '"Original" 속 gin');
+  assert.equal(cl({ variety: '싱글몰트 스카치', description: 'Rum cask finish, creamy and tropical.' }), 'light');
+  assert.equal(cl({ variety: '버번', description: 'Creamy, with a hint of gin botanicals.' }), 'bourbon');
+  assert.equal(cl({ variety: '싱글몰트 스카치', description: 'Heavily peated, smoky.' }), 'peat', '위스키 안의 계열은 그대로');
+});
+
+test('맥주의 계열은 서버의 스타일 이름이 먼저 — 소개 글에 hop 이 나온다고 라거가 호피가 되지 않는다', () => {
+  const cl = (variety, description = 'Brewed with noble hops, coffee and Belgian yeast.') => productToCandidate({ id: 'x', name: 'X', category: '맥주', variety, description }, 1, '').cl;
+  assert.equal(cl('저먼 필스너'), 'lager');
+  assert.equal(cl('라거 - 유러피안 페일'), 'lager');
+  assert.equal(cl('러시안 임페리얼 스타우트'), 'stout');
+  assert.equal(cl('벨지안 세종'), 'belgian');
+  assert.equal(cl('아메리칸 임페리얼 IPA'), 'hoppy');
+  assert.equal(cl('프루트 비어', 'A sour ale with raspberries.'), 'belgian', '스타일만으로 모르면 소개 글로');
+});
+
+test('앱이 아는 술은 적어 둔 계열을 쓴다 — 첫 별, 추천 카드, 자세히, 서버에서 받은 기록이 서로 같게', () => {
+  const cl = (id, category, description) => productToCandidate({ id, name: 'X', category, description }, 1, '').cl;
+  assert.equal(cl('beer_1185', '맥주', 'mild hop bitterness'), 'lager', '하이네켄');
+  assert.equal(cl('whisky_0777', '위스키', 'a hint of smoke'), 'light', '조니워커 블랙 라벨');
+  assert.equal(cl('sake_0209', '사케', ''), 'ginjo', '핫카이산');
+  assert.equal(cl('whisky_wp_0124', '위스키', 'sherry'), 'peat', '쿨일라 — 앱의 기본 바틀');
 });

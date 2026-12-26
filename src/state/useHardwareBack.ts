@@ -23,14 +23,17 @@ export function backStep(
 ): boolean {
   if (s.accountDeleting) return true;
   if (s.emailVerify) { set({ emailVerify: null }); return true; }
+  // 닉네임 입력 — 첫 화면과 로그인 화면 어느 쪽에서든 그 위에 뜬다. 닫으면 그 화면으로
+  if (s.socialNicknamePrompt) {
+    if (s.authBusy) return true; // 이름을 보내고 답을 기다리는 중 — 화면의 취소 버튼처럼 잠근다
+    if (onCancelSocialNickname) onCancelSocialNickname();
+    else set({ socialNicknamePrompt: null, authName: '', authError: null, authErrorCode: null, authErrorSupport: false });
+    return true;
+  }
+  if (s.welcome) return false; // 온보딩 — 안쪽 단계는 WelcomeScreen 이 처리한다. 뒤에 가려진 화면은 건드리지 않는다
   if (s.scanResultOn) { set({ scanResultOn: false }); return true; }
   if (s.page === 'auth') {
-    // 로그인 화면 안쪽부터: 닉네임 입력 → 가입 화면 → 로그인 화면 닫기(열기 전 화면으로)
-    if (s.socialNicknamePrompt) {
-      if (onCancelSocialNickname) onCancelSocialNickname();
-      else set({ socialNicknamePrompt: null, authName: '', authError: null, authErrorCode: null, authErrorSupport: false });
-      return true;
-    }
+    // 로그인 화면 안쪽부터: 가입 화면 → 로그인 화면 닫기(열기 전 화면으로)
     if (s.authView === 'signup') { set({ authView: 'login', authError: null, authErrorCode: null, authErrorSupport: false }); return true; }
     set(closeAuthPatch(s)); return true;
   }

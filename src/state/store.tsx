@@ -3,8 +3,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { BU, TastedRecord, Cat } from '../data/bottles';
 import { DogamBottle } from '../data/dogam';
+import { readTastes } from '../data/tastes';
+import type { Taste } from '../data/tastes';
 import { bus, CountryInfo } from '../lib/events';
 import { db, accountId } from '../data/db';
+import type { WelcomeAt } from '../data/db';
 import { recognizeImage, recognizeText, recognizeExtract, Candidate, RecognitionResult } from '../scan/recognizer';
 import { countryToIso } from '../scan/match';
 import { clusterFor } from '../data/adapter';
@@ -24,8 +27,8 @@ import { tr } from '../i18n';
 
 export type Tab = 'atlas' | 'scan' | 'universe' | 'quests' | 'acct';
 // 상세에서 돌아갈 수 있는 서브 화면
-export type BackPage = 'insights' | 'report' | 'scans' | 'myreviews';
-const BACK_PAGES: BackPage[] = ['insights', 'report', 'scans', 'myreviews'];
+export type BackPage = 'insights' | 'report' | 'scans' | 'myreviews' | 'bottleguide';
+const BACK_PAGES: BackPage[] = ['insights', 'report', 'scans', 'myreviews', 'bottleguide'];
 export const isBackPage = (p: unknown): p is BackPage => BACK_PAGES.includes(p as BackPage);
 export type UniMode = 'space' | 'globe';
 export type AtlasView = 'reco' | 'mine'; // 도감 탭 하단 전환 — 추천 | 내 도감
@@ -42,13 +45,14 @@ export interface EmailVerifyState { status: 'verifying' | 'success' | 'error'; m
 
 export interface BUState {
   tab: Tab;
-  page: null | 'detail' | 'insights' | 'report' | 'scans' | 'myreviews' | 'settings' | 'auth' | 'recap'; // auth=로그인·회원가입 전용 화면, report=U1 취향 리포트, scans=스캔 기록, myreviews=내 리뷰, settings=설정, insights=관리자 콘솔, recap=내 우주 영상 (풀스크린 push)
+  page: null | 'detail' | 'insights' | 'report' | 'scans' | 'myreviews' | 'bottleguide' | 'settings' | 'auth' | 'recap'; // auth=로그인·회원가입 전용 화면, report=U1 취향 리포트, scans=스캔 기록, myreviews=내 리뷰, bottleguide=바틀 길잡이(추천 리스트), settings=설정, insights=관리자 콘솔, recap=내 우주 영상 (풀스크린 push)
   scanning: boolean;
   scanStartedAt: number; // 마지막 스캔을 시작한 시각(ms) — 탭을 오가도 지연 안내가 이어지게 한다
   sel: string | null; // 우주에서 선택된 바틀
   focus: string | null; // 카메라 포커스 대상
   detailId: string;
   detailBottle: (DogamBottle & { iso: string }) | null; // 도감 시트에서 탭한 바틀 (미시음 상세 접속용)
+  detailNamed: string | null; // 이름을 이미 보여 준 추천(길잡이 별)에서 연 바틀 — 마시기 전이라도 상세에서 이름을 가리지 않는다
   backTo: BackPage | null; // 상세를 닫으면 돌아갈 서브 화면(목록에서 열었을 때). null 이면 탭 화면으로
   cats: Record<'sake' | 'wine' | 'beer' | 'whisky', boolean>;
   photo: string | null; // 사진첩에서 고른 사진의 작업용 복사본 uri (자르기 전 원본 크기)
@@ -60,7 +64,7 @@ export interface BUState {
   camErr: CamErr;
   capture: string | null; // 스캔 크롭 uri
   hasScan: boolean;
-  birth: { id: string; first: boolean } | null;
+  birth: { id: string; first: boolean; guide?: boolean } | null; // guide = 길잡이 별에서 기록함(추천 자리의 빛이 날아가 별이 된다)
   registered: string[]; // 이번 세션 등록 바틀
   scanResultOn: boolean; // 스캔 결과 팝업 (후보 확인)
   scanResult: RecognitionResult | null; // 인식 결과
@@ -95,11 +99,19 @@ export interface BUState {
   // 상세 화면을 열 때 리뷰로 바로 이동 — 'add' = 리뷰 작성 창 열기, 'view' = My review 위치로 스크롤.
   // 스캔 후 우주 화면 선택 카드의 리뷰 버튼이 설정하고, DetailScreen 이 처리한 뒤 비운다.
   reviewIntent: null | 'add' | 'view';
+  // 가입 직후 온보딩. 'sea' = 별의 바다(첫 질문~첫 별), 'sky' = 우주 화면 위에서 길잡이 별을 처음 만나는 장면.
+  // 닉네임을 정하는 화면(socialNicknamePrompt)도 같은 바다라 이어서 보인다. 신규 소셜 가입에서만 켜지고, 끝내기 전에 앱을 끄면 다음에 이어 간다.
+  // 'taste' = 바틀 길잡이에서 연 맛 고르기 — 같은 바다의 맛 고르기 장면만 보여 준다.
+  // 'gather' = 고른 맛 셋이 길잡이에게 모여드는 중 — 온보딩이면 우주 화면의 하늘로, 리스트에서 열었으면 그 머리로. 다 모이면 null 이 된다.
+  welcome: null | 'sea' | 'sky' | 'taste' | 'gather';
+  newcomer: boolean; // 온보딩에서 맛을 고르고 들어와, 아직 길잡이를 눌러 추천을 보지 않았다 — 길잡이가 골라 둔 바틀이 있다고 말을 건다
+  tastes: Taste[]; // 좋아하는 맛 셋(고른 순서). 고르기 전에는 빈 배열. 계정별로 이 기기에 저장
+  withGuide: boolean; // 추천 리스트를 우주 화면의 길잡이로 열었다 — 길잡이가 리스트의 머리까지 함께 오고, 닫으면 하늘에 돌아갈 때까지 켜 둔다
 }
 
 const initial: BUState = {
   tab: 'universe', page: null, scanning: false, scanStartedAt: 0, scanReady: false, sel: null, focus: null,
-  detailId: 'whisky_wp_0281', detailBottle: null, backTo: null,
+  detailId: 'whisky_wp_0281', detailBottle: null, detailNamed: null, backTo: null,
   cats: { sake: true, wine: true, beer: true, whisky: true },
   photo: null, photoOwner: null, photoSize: null, photoCrop: null, scanIntent: null, camOn: false, camErr: null, capture: null,
   hasScan: false, birth: null, registered: [], scanResultOn: false, scanResult: null, uniMode: null, atlasView: 'mine',
@@ -109,7 +121,7 @@ const initial: BUState = {
   authView: 'login', authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
   authBusy: null, authError: null, authErrorCode: null, authErrorSupport: false, authNotice: null,
   socialNicknamePrompt: null, emailVerify: null,
-  dataVersion: 0, introOn: true, authReady: false, authReturn: null, unconfirmedDeletionUserId: null, accountDeleting: false, reviewIntent: null,
+  dataVersion: 0, introOn: true, authReady: false, authReturn: null, unconfirmedDeletionUserId: null, accountDeleting: false, reviewIntent: null, welcome: null, newcomer: false, tastes: [], withGuide: false,
 };
 
 const GHOST: Profile = { name: 'Ghost Explorer', email: 'ghost@bottleuniverse.demo', joined: new Date(2026, 2, 14).getTime(), ghost: true };
@@ -132,12 +144,14 @@ interface StoreValue {
   cancelScan: () => void; // 진행 중인 스캔 취소
   scanManualSearch: (text: string) => void; // 결과 팝업 내 이름 재검색
   scanWebSearch: () => void; // 읽은 라벨로 웹 검색 재조회(폴백)
-  registerTasting: (rec: TastedRecord) => void;
+  registerTasting: (rec: TastedRecord, opts?: { guide?: boolean }) => void;
   registerManual: () => void; // 데이터셋/웹에 없을 때 읽은 라벨로 직접 등록
   goBottle: (id: string) => void; // 우주 탭 이동 + 포커스 + 파동
+  setTastes: (tastes: Taste[]) => void; // 좋아하는 맛을 저장
+  endWelcome: () => void; // 온보딩을 마치거나 건너뛰고 내 우주로
   markTasted: (rec: TastedRecord) => void; // 도감에서 바틀 시음 기록
   unmarkTasted: (id: string) => void; // 시음 취소(로컬 + 로그인 시 서버)
-  openProduct: (p: collection.ServerProduct) => void; // 서버 상품(보관함·스캔 기록) 상세 열기
+  openProduct: (p: collection.ServerProduct, opts?: { named?: boolean }) => void; // 서버 상품(보관함·스캔 기록·추천) 상세 열기
   login: () => void; // 게스트(로컬 전용, 서버 미전송) 계정 — 오프라인/백엔드 미배포 상황의 데모 경로
   emailLogin: () => Promise<void>;
   emailSignup: () => Promise<void>;
@@ -153,6 +167,28 @@ interface StoreValue {
   mode: UniMode; // uniMode ?? 'space'
   dark: boolean; // mode === 'space'
 }
+
+// 우주 탭의 처음 모습 — 온보딩을 시작하고 끝낼 때 다른 화면이 남아 있지 않게
+const HOME: Partial<BUState> = {
+  page: null, backTo: null, authReturn: null, withGuide: false, newcomer: false, tab: 'universe', uniMode: 'space', sel: null, focus: null, country: null,
+  searchOn: false, q: '', filterOn: false, cats: initial.cats, flt: initial.flt, // 필터가 첫 별을 가리지 않게
+};
+const WELCOME: Partial<BUState> = { ...HOME, welcome: 'sea', tastes: [] }; // 새 계정의 온보딩. 앞 계정이 고른 맛은 이어받지 않는다
+
+// 앱을 끄기 전에 하던 온보딩의 장면. 끝냈거나 한 적이 없는 계정이면 null
+async function unfinished(p: Profile): Promise<Partial<BUState> | null> {
+  const id = accountId(p), at = await db.getWelcome(id);
+  if (!at) return null;
+  const tastes = at === 'guide' ? readTastes(await db.getTastes(id)) : [];
+  if (tastes.length) return { ...HOME, newcomer: true, tastes };
+  if (at === 'sky' && (await db.getTasted(id)).length) return { ...HOME, welcome: 'sky' };
+  return WELCOME;
+}
+// 닉네임을 보내 그 이름의 계정이 되었으면 새로 만든 계정이다(기존 계정이면 서버가 원래 닉네임을 돌려준다).
+// 서버는 NFKC 로 정규화해 저장하므로(전각 문자 등) 같은 방식으로 견준다.
+const isNewUser = (u: auth.AuthUser, nickname?: string) => !!nickname && auth.toProfile(u).name === nickname.trim().normalize('NFKC');
+// 새 계정의 온보딩을 적어 둔다. 세션보다 먼저 적어야, 가입하자마자 앱이 꺼져도 다음에 이어 간다(unfinished)
+const planWelcome = (u: auth.AuthUser) => db.setWelcome(accountId(auth.toProfile(u)), 'sea');
 
 const Ctx = createContext<StoreValue | null>(null);
 
@@ -191,6 +227,15 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     return () => { off1(); off2(); };
   }, [set]);
 
+  // Apple 최초 로그인에서만 반환되는 fullName(동일 Apple user/sub + 현재 가입 재시도에만 한정)과 단기 signup_token 보존
+  const pendingAppleName = useRef<auth.AppleFullNameCache | undefined>(undefined);
+  const pendingSignupToken = useRef<string | null>(null);
+  const dropSignup = useCallback(() => {
+    pendingAppleName.current = undefined;
+    pendingSignupToken.current = null;
+    void auth.clearPendingSignup();
+  }, []);
+
   // 계정 세대(epoch) — 계정 전환·로그아웃·탈퇴 때마다 증가해 늦게 도착한 스캔·동기화 콜백을 폐기한다.
   const accountGenRef = useRef(0);
   // 결과 팝업 내 수동·웹 검색 공통 요청 번호 — 늦게 끝난 이전 검색이 최신 결과를 덮지 않게 막는다.
@@ -202,6 +247,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     scanCtrlRef.current = null;
   }, []);
   const prevAcctRef = useRef<string>(accountId(initial.profile));
+  const undoneRef = useRef(new Set<string>()); // 기기 기록을 읽는 사이에 취소한 술 — 먼저 읽어 둔 목록이 되살리지 않게 뺀다
 
   // 진행 중 스캔 잠금 해제 및 이전 계정 사진·캡처·결과 초기화 — 원래 계정 기준으로 임시 파일도 정리한다.
   const resetScanInFlight = useCallback((ownerAcct?: string) => {
@@ -258,6 +304,8 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       authErrorSupport: false,
       authNotice: null,
       socialNicknamePrompt: null,
+      welcome: null,
+      newcomer: false,
       dataVersion: s.dataVersion + 1,
     }));
   }, [abortScan, set]);
@@ -273,7 +321,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       void setAiConsentScope(null);
       db.clearProfile();
       // 영상은 그 계정의 기록으로 만든 것이라 함께 닫는다(닫히면서 파일도 지운다)
-      set((s) => ({ profile: null, authError: auth.errorMessage(reason), authErrorCode: null, authErrorSupport: false, ...(s.page === 'recap' ? { page: null } : null) }));
+      set((s) => ({ profile: null, welcome: null, newcomer: false, sel: null, focus: null, authError: auth.errorMessage(reason), authErrorCode: null, authErrorSupport: false, ...(s.page === 'recap' ? { page: null } : null) }));
     });
     (async () => {
       const recovery = await auth.recoverPendingDeletion().catch(() => ({ status: 'none' as const }));
@@ -294,8 +342,9 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
           void setAiConsentScope(session.user.id);
           const quick = auth.toProfile(session.user, stored);
           quick.provider = stored?.provider ?? quick.provider;
+          const scene = await unfinished(quick);
           if (!alive) return;
-          set({ profile: quick, authReady: true, introOn: false });
+          set({ profile: quick, authReady: true, introOn: false, ...scene });
           let user = session.user;
           try {
             user = await auth.loadMe();
@@ -315,10 +364,12 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
           return;
         }
       } catch { /* 세션 복구 실패 — 로컬 폴백 */ }
+      const signup = await auth.loadPendingSignup(); // 이름을 정하다 앱을 껐다 — 로그인은 건너뛰고 그 화면부터
       if (!alive) return;
       void setAiConsentScope(null);
       const fallback = stored && stored.name ? stored : GHOST;
-      set({ profile: fallback, authReady: true, ...(!fallback.ghost ? { introOn: false } : null) });
+      if (signup) pendingSignupToken.current = signup.token;
+      set({ profile: fallback, authReady: true, ...(!fallback.ghost ? { introOn: false } : null), ...(signup ? { socialNicknamePrompt: signup.provider } : null) });
     })().catch(() => { /* 위에서 모두 처리 — 예외가 나도 인트로가 멈추지 않게 */ }).finally(() => { if (alive) set({ authReady: true }); });
     return () => { alive = false; auth.setForcedLogoutHandler(null); };
   }, [resetScanInFlight, resetSignedOutAfterDelete, set]);
@@ -339,13 +390,22 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     resetScanInFlight(prevAcct);
     const startGen = accountGenRef.current;
     const startAuthEpoch = auth.getSessionEpoch();
-    const isCurrent = () =>
-      alive && accountGenRef.current === startGen && auth.getSessionEpoch() === startAuthEpoch && accountId(stRef.current.profile) === acct;
+    // 기기 기록은 계정만 그대로면 보여 준다 — 로그아웃은 세션을 조금 늦게 지워, 읽는 사이에 세션 번호가 바뀐다.
+    // 서버와 합칠 때는 세션까지 그대로인지 본다.
+    const sameAccount = () => alive && accountGenRef.current === startGen && accountId(stRef.current.profile) === acct;
+    const isCurrent = () => sameAccount() && auth.getSessionEpoch() === startAuthEpoch;
     const refresh = () => { bus.emit('bu-data-updated'); set((s) => ({ dataVersion: s.dataVersion + 1 })); };
+    // 앞 계정의 기록은 바로 비운다 — 새 계정의 기록을 읽는 사이에 기록하는 술을 이미 마신 술로 보고 지나치지 않게
+    if (prevAcct !== acct && BU.drunk.size) { BU.resetTasted([]); refresh(); }
+    undoneRef.current.clear();
     (async () => {
-      const recs = await db.getTasted(acct);
-      if (!isCurrent()) return;
-      BU.resetTasted(recs);
+      const [recs, tastes] = await Promise.all([db.getTasted(acct), db.getTastes(acct).then(readTastes)]);
+      if (!sameAccount()) return;
+      const early = BU.tastedList(); // 읽는 사이에 기록한 것
+      BU.resetTasted(recs.filter((r) => !undoneRef.current.has(r.id)));
+      early.forEach((r) => { if (!BU.drunk.has(r.id)) BU.addTastedRec(r); });
+      // 온보딩에서 방금 고른 맛을 저장소의 옛 값(없음)으로 덮지 않는다
+      set((s) => ({ tastes: tastes.length || !s.welcome ? tastes : s.tastes }));
       refresh();
       // 로그인 계정이면 서버 보관함과 합친다 — 서버에만 있는 기록은 받고, 로컬에만 있는 기록은 올린다.
       // 실패해도 로컬 기록·화면은 그대로(다음 로그인·계정 로드 때 다시 시도).
@@ -379,6 +439,12 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     return () => { alive = false; };
   }, [acct, resetScanInFlight, set, trackWrite]);
 
+  // 온보딩을 어디까지 했는지 적어 둔다 — 끝내기 전에 앱을 끄면 다음에 이어 간다(unfinished). 첫 잔을 골랐으면 별이 뜬 하늘부터
+  const welcomeAt: WelcomeAt | null = st.newcomer ? 'guide' : st.welcome === 'sky' || (st.welcome === 'sea' && BU.drunk.size) ? 'sky' : st.welcome === 'sea' ? 'sea' : null;
+  useEffect(() => {
+    if (st.authReady && st.profile && !st.profile.ghost) db.setWelcome(acct, welcomeAt);
+  }, [acct, welcomeAt, st.authReady]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => abortScan, [abortScan]);
 
   // 도감 국가 요약 — 서버 기준(앱 시작·계정 전환 때 다시 받음). 받으면 지구본 색·과제·통계를 다시 그린다.
@@ -399,6 +465,11 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     }
     if (st.page !== 'detail') lastDetail.current = '';
   }, [st.page, st.detailId]);
+
+  const setTastes = useCallback((tastes: Taste[]) => {
+    set({ tastes });
+    db.setTastes(accountId(stRef.current.profile), tastes);
+  }, [set]);
 
   // 도감/스캔에서 바틀 시음 기록 — 지구본 진행률·별자리·과제에 반영, 계정별 영구 저장
   const markTasted = useCallback((rec: TastedRecord) => {
@@ -422,6 +493,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   const unmarkTasted = useCallback((id: string) => {
     if (!BU.drunk.has(id)) return;
     BU.removeTastedRec(id);
+    undoneRef.current.add(id);
     const acctId = accountId(stRef.current.profile);
     db.removeTasted(acctId, id);
     if (syncsFor(acctId) && collection.isSyncableId(id)) {
@@ -440,13 +512,11 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   }, [set, trackWrite]);
 
   // 서버 상품(보관함·스캔 기록)을 상세로 — 시드/시음 기록에 있으면 그대로, 없으면 도감 바틀 형태로 넘긴다
-  const openProduct = useCallback((p: collection.ServerProduct) => {
+  const openProduct = useCallback((p: collection.ServerProduct, opts: { named?: boolean } = {}) => {
     // 목록 화면(스캔 기록·내 리뷰 등)에서 열면 그 화면으로 돌아가고, 상세에서 다른 바틀로 넘어가면 원래 돌아갈 곳을 유지
     set((s) => {
       const backTo = s.page === 'detail' ? s.backTo : isBackPage(s.page) ? s.page : null;
-      return BU.resolve(p.id)
-        ? { detailId: p.id, detailBottle: null, page: 'detail', backTo }
-        : { detailId: p.id, detailBottle: serverToDogam(p), page: 'detail', backTo };
+      return { detailId: p.id, detailBottle: BU.resolve(p.id) ? null : serverToDogam(p), detailNamed: opts.named ? p.id : null, page: 'detail', backTo };
     });
   }, [set]);
 
@@ -496,7 +566,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   }, [st.scanReady, st.tab, st.page, set]);
 
   // Interactive registration only. Batch imports and server sync never trigger a reveal.
-  const registerTasting = useCallback((rec: TastedRecord) => {
+  const registerTasting = useCallback((rec: TastedRecord, opts: { guide?: boolean } = {}) => {
     lookupSeqRef.current += 1;
     const fresh = !BU.drunk.has(rec.id);
     const first = BU.drunk.size === 0;
@@ -505,7 +575,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       page: null, backTo: null, scanResultOn: false, tab: 'universe', uniMode: 'space',
       sel: rec.id, focus: rec.id, searchOn: false, q: '', hintOn: false, filterOn: false,
       cats: { ...s.cats, [rec.cat]: true }, flt: initial.flt,
-      birth: fresh ? { id: rec.id, first } : null,
+      birth: fresh ? { id: rec.id, first, guide: opts.guide } : null,
       registered: fresh && !s.registered.includes(rec.id) ? [...s.registered, rec.id] : s.registered,
     }));
   }, [markTasted, set]);
@@ -580,6 +650,8 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     set({ tab: 'universe', sel: id, focus: id, page: null, searchOn: false, q: '' });
     setTimeout(() => bus.emit('bu-pulse', { id }), 350);
   }, [set]);
+
+  const endWelcome = useCallback(() => set({ ...HOME, welcome: null }), [set]);
 
   // 게스트 — 서버로 전송되지 않는 로컬 전용 프로필. 닉네임을 안 적었으면 자동 생성해
   // 로그인 화면의 "Continue as guest" 를 원탭으로 동작시킨다(백엔드 미배포 상황의 폴백 경로).
@@ -708,44 +780,40 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   // 로그인 화면 "Continue with ~" 는 닉네임 없이 보내고, 백엔드가 nickname_required 로 거절하면(=신규 계정)
   // socialNicknamePrompt 를 띄워 닉네임을 받은 뒤 새 code 로 재요청한다(문서 §8).
   // nickname_already_taken / invalid_nickname 은 authError 로 표시돼, 가입 화면이든 닉네임 화면이든 그 자리에서 고쳐 재시도.
-  // Apple 최초 로그인에서만 반환되는 fullName(동일 Apple user/sub + 현재 가입 재시도에만 한정)과 단기 signup_token 보존
-  const pendingAppleName = useRef<auth.AppleFullNameCache | undefined>(undefined);
-  const pendingSignupToken = useRef<string | null>(null);
-
   const socialLogin = useCallback(async (provider: SocialProvider, nickname?: string, opts: { reauth?: boolean } = {}) => {
     if (stRef.current.authBusy || stRef.current.accountDeleting) return;
     // 새 로그인 시도가 시작되면 이전 시도의 Apple fullName/signup_token 캐시를 비운다(reauth 재시도만 유지).
-    if (!opts.reauth) {
-      pendingAppleName.current = undefined;
-      pendingSignupToken.current = null;
-    }
+    if (!opts.reauth) dropSignup();
     set({ authBusy: provider, authError: null, authErrorCode: null, authErrorSupport: false });
     try {
       const session = await auth.socialLogin(provider, nickname, {
         ...opts,
         appleFullName: provider === 'apple' && opts.reauth ? pendingAppleName.current : undefined,
         onAppleFullName: provider === 'apple' ? (cache) => { pendingAppleName.current = cache; } : undefined,
+        beforeSave: async (user) => { if (isNewUser(user, nickname)) await planWelcome(user); },
       });
-      pendingAppleName.current = undefined;
-      pendingSignupToken.current = null;
+      dropSignup();
       const clearedUnconfirmed = await auth.clearUnconfirmedDeletionForUser(session.user.id);
       void setAiConsentScope(session.user.id);
       const prev = await db.getProfile().catch(() => null);
       const p = auth.toProfile(session.user, prev);
       p.provider = provider;
       await db.setProfile(p);
+      const scene = isNewUser(session.user, nickname) ? WELCOME : await unfinished(p);
       resetScanInFlight(accountId(stRef.current.profile));
       set({
         profile: p, authBusy: null, authError: null, authErrorCode: null, authErrorSupport: false, authNotice: null,
         socialNicknamePrompt: null, authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
         ...(clearedUnconfirmed ? { unconfirmedDeletionUserId: null } : null),
+        ...scene,
       });
     } catch (e) {
       const code = auth.errorCode(e);
       // 닉네임 없이 보낸 "첫" 시도에서만 조용히 닉네임 화면을 띄운다.
       // 백엔드가 signup_token 을 내려줬으면 보관해 닉네임 제출 시 재로그인 없이 POST /v1/auth/oauth/complete 로 마무리한다.
       if (code === 'nickname_required' && !nickname) {
-        pendingSignupToken.current = auth.signupTokenOf(e);
+        const token = pendingSignupToken.current = auth.signupTokenOf(e);
+        if (token) void auth.savePendingSignup({ provider, token });
         set({ authBusy: null, authError: null, authErrorCode: null, authErrorSupport: false, socialNicknamePrompt: provider });
         return;
       }
@@ -753,8 +821,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       const keepRetryCache = opts.reauth && (code === 'nickname_already_taken' || code === 'invalid_nickname');
       if (!keepRetryCache) pendingAppleName.current = undefined;
       if (code === 'account_exists_with_different_method') {
-        pendingSignupToken.current = null;
-        pendingAppleName.current = undefined;
+        dropSignup();
         set({
           authBusy: null, socialNicknamePrompt: null, authName: '',
           authError: auth.errorMessage(e, { flow: 'login' }), authErrorCode: code, authErrorSupport: auth.errorNeedsSupport(e),
@@ -771,7 +838,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
         authErrorSupport: cancelled ? false : auth.errorNeedsSupport(e),
       });
     }
-  }, [resetScanInFlight, set]);
+  }, [dropSignup, resetScanInFlight, set]);
 
   // socialNicknamePrompt 화면에서 "Continue" —
   // 1차 로그인에서 signup_token 을 받았으면 재로그인 없이 POST /v1/auth/oauth/complete 로 즉시 가입을 마친다.
@@ -787,9 +854,8 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     if (stRef.current.authBusy || stRef.current.accountDeleting) return;
     set({ authBusy: provider, authError: null, authErrorCode: null, authErrorSupport: false });
     try {
-      const session = await auth.completeSocialSignup(token, nickname);
-      pendingSignupToken.current = null;
-      pendingAppleName.current = undefined;
+      const session = await auth.completeSocialSignup(token, nickname, planWelcome);
+      dropSignup();
       const clearedUnconfirmed = await auth.clearUnconfirmedDeletionForUser(session.user.id);
       void setAiConsentScope(session.user.id);
       const prev = await db.getProfile().catch(() => null);
@@ -801,12 +867,12 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
         profile: p, authBusy: null, authError: null, authErrorCode: null, authErrorSupport: false, authNotice: null,
         socialNicknamePrompt: null, authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
         ...(clearedUnconfirmed ? { unconfirmedDeletionUserId: null } : null),
+        ...WELCOME,
       });
     } catch (e) {
       const code = auth.errorCode(e);
       if (code === 'invalid_or_expired_signup_token' || code === 'account_exists_with_different_method') {
-        pendingSignupToken.current = null;
-        pendingAppleName.current = undefined;
+        dropSignup();
         set({
           authBusy: null, socialNicknamePrompt: null, authName: '',
           authError: auth.errorMessage(e, { flow: 'login' }), authErrorCode: code, authErrorSupport: auth.errorNeedsSupport(e),
@@ -815,30 +881,28 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       }
       set({ authBusy: null, authError: auth.errorMessage(e, { flow: 'login' }), authErrorCode: code, authErrorSupport: auth.errorNeedsSupport(e) });
     }
-  }, [resetScanInFlight, set, socialLogin]);
+  }, [dropSignup, resetScanInFlight, set, socialLogin]);
 
   const cancelSocialNickname = useCallback(() => {
-    pendingAppleName.current = undefined;
-    pendingSignupToken.current = null;
+    dropSignup();
     set({ socialNicknamePrompt: null, authName: '', authError: null, authErrorCode: null, authErrorSupport: false });
-  }, [set]);
+  }, [dropSignup, set]);
 
   const logout = useCallback(() => {
     if (stRef.current.accountDeleting) return;
     accountGenRef.current += 1;
     resetScanInFlight(accountId(stRef.current.profile));
-    pendingSignupToken.current = null;
-    pendingAppleName.current = undefined;
+    dropSignup();
     void setAiConsentScope(null);
     // 서버 refresh 폐기(실패 무시) + 기기 토큰 제거 (문서 §7·§9.9)
     auth.logout().catch(() => { /* 로컬 정리는 auth.logout 내부에서 보장 */ });
     db.clearProfile();
-    // 시음 기록은 계정 전환 effect가 새 계정(anon) 기준으로 재로드 — 별자리·지구본 초기화
+    // 시음 기록은 계정 전환 effect가 새 계정(anon) 기준으로 재로드 — 별자리·지구본 초기화. 고른 별의 카드도 함께 닫는다
     set({
-      profile: null, authView: 'login', authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
-      authError: null, authErrorCode: null, authErrorSupport: false, authNotice: null, socialNicknamePrompt: null,
+      profile: null, sel: null, focus: null, authView: 'login', authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
+      authError: null, authErrorCode: null, authErrorSupport: false, authNotice: null, socialNicknamePrompt: null, welcome: null, newcomer: false,
     });
-  }, [resetScanInFlight, set]);
+  }, [dropSignup, resetScanInFlight, set]);
 
   // 회원 탈퇴 (App Store 5.1.1(v)) — DELETE 요청부터 결과가 확정될 때까지 전체 화면 진행 표시로 다른 조작을 막는다(원칙 B).
   const deleteAccount = useCallback(async (target?: auth.DeleteAccountTarget) => {
@@ -873,13 +937,12 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       !auth.getSession() &&
       (!stRef.current.profile?.sub || stRef.current.profile.sub === expectedUserId);
     if (stillSameAccount) {
-      pendingAppleName.current = undefined;
-      pendingSignupToken.current = null;
+      dropSignup();
       resetSignedOutAfterDelete();
     } else {
       set({ accountDeleting: false });
     }
-  }, [resetSignedOutAfterDelete, set]);
+  }, [dropSignup, resetSignedOutAfterDelete, set]);
 
   // 응답 미확인 상태에서 사용자가 직접 "기기 데이터 삭제"를 선택한 경우 보류된 그 계정의 데이터만 정리한다.
   const discardLocalAccountData = useCallback(async (target?: auth.DeleteAccountTarget) => {
@@ -909,13 +972,12 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       !auth.getSession() &&
       (!stRef.current.profile?.sub || stRef.current.profile.sub === userId);
     if (stillSameAccount) {
-      pendingAppleName.current = undefined;
-      pendingSignupToken.current = null;
+      dropSignup();
       resetSignedOutAfterDelete();
     } else {
       set({ accountDeleting: false });
     }
-  }, [resetSignedOutAfterDelete, set]);
+  }, [dropSignup, resetSignedOutAfterDelete, set]);
 
   // 이메일 인증 링크 수신 — 콜드스타트(메일 앱에서 탭해 앱이 새로 뜸)와 포그라운드(이미 실행 중) 둘 다 처리.
   // 백엔드 v0.2 §5.1 링크 형태:
@@ -948,12 +1010,12 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<StoreValue>(
     () => ({
       st, set, startScan, cancelScan, pickCandidate, closeScanResult, discardScanPhoto, scanManualSearch, scanWebSearch, registerManual, registerTasting,
-      goBottle, markTasted, unmarkTasted, openProduct, login, emailLogin, emailSignup, resendVerification, verifyEmailToken, dismissEmailVerify,
+      goBottle, setTastes, endWelcome, markTasted, unmarkTasted, openProduct, login, emailLogin, emailSignup, resendVerification, verifyEmailToken, dismissEmailVerify,
       socialLogin, submitSocialNickname, cancelSocialNickname, logout, deleteAccount, discardLocalAccountData, mode, dark,
     }),
     [
       st, set, startScan, cancelScan, pickCandidate, closeScanResult, discardScanPhoto, scanManualSearch, scanWebSearch, registerManual, registerTasting,
-      goBottle, markTasted, unmarkTasted, openProduct, login, emailLogin, emailSignup, resendVerification, verifyEmailToken, dismissEmailVerify,
+      goBottle, setTastes, endWelcome, markTasted, unmarkTasted, openProduct, login, emailLogin, emailSignup, resendVerification, verifyEmailToken, dismissEmailVerify,
       socialLogin, submitSocialNickname, cancelSocialNickname, logout, deleteAccount, discardLocalAccountData, mode, dark,
     ],
   );

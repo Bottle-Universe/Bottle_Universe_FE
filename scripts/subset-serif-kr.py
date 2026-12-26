@@ -1,5 +1,6 @@
-# 인트로·로그인 부제용 한글 명조(assets/fonts/BUSerifKR-Regular.ttf) 생성기.
-# 나눔명조(3MB)에서 상용 한글 2,350자(KS X 1001)와 영문·문장부호만 남기고 힌팅을 뺀다(약 1MB).
+# 인트로·로그인 부제와 온보딩용 한글 명조(assets/fonts/BUSerifKR-Regular.ttf) 생성기.
+# 나눔명조(3MB)에서 상용 한글 2,350자(KS X 1001)와 낱자, 영문·문장부호만 남기고 힌팅을 뺀다(약 1MB).
+# 낱자(ㄱ–ㅣ)는 온보딩에서 이름을 쓰는 동안 잠깐 보인다 — 없으면 그 글자만 다른 글꼴로 바뀌어 튄다.
 # 나눔 글꼴은 OFL 예약 이름(Nanum, NanumMyeongjo 등)이 있어 수정본은 이름을 BUSerifKR로 바꾼다.
 #
 #   python3 -m venv /tmp/fontvenv && /tmp/fontvenv/bin/pip install fonttools
@@ -18,7 +19,7 @@ for hi in range(0xB0, 0xC9):
         except UnicodeDecodeError:
             pass
 hangul = [c for c in hangul if '가' <= c <= '힣']
-codes = set(map(ord, hangul)) | set(range(0x20, 0x7F)) | {
+codes = set(map(ord, hangul)) | set(range(0x3131, 0x3164)) | set(range(0x20, 0x7F)) | {
     0xA0, 0xB7, 0xD7, 0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2026, 0x2192}
 
 font = TTFont(src)

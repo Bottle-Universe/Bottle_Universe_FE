@@ -19,8 +19,8 @@ LoginScreen "Continue with ~"  ─▶ store.socialLogin(provider)             # 
        └─ setSession(LoginResponse)        session.ts · 토큰 저장
              └─ storage.ts · expo-secure-store(네이티브) / AsyncStorage(웹)
 
-# 로그인 화면에서 신규 계정이면 nickname_required(422) 로 거절됨 → SocialNicknameScreen 표시(문서 §8)
-SocialNicknameScreen "Continue" ─▶ store.submitSocialNickname()
+# 로그인 화면에서 신규 계정이면 nickname_required(422) 로 거절됨 → WelcomeScreen 표시(문서 §8)
+WelcomeScreen "Continue" ─▶ store.submitSocialNickname()
   └▶ store.socialLogin(provider, nickname, { reauth: true }) ─▶ (위와 동일, code 새로 받아 재연동)
        # reauth: Google prompt=select_account 생략 → 방금 고른 계정으로 바로 복귀(계정 선택은 첫 창에서 1번만)
 ```
@@ -35,6 +35,8 @@ SocialNicknameScreen "Continue" ─▶ store.submitSocialNickname()
   `config_missing` 으로 막는다(문서 §3). 개발 빌드는 로컬 `http://` 허용.
 - **토큰 저장**: access+refresh+user 를 하나의 JSON 값으로 저장 → 회전 시 원자적 교체(문서 §7).
   네이티브는 Android Keystore / iOS Keychain(`expo-secure-store`), 웹은 SecureStore 미지원이라 AsyncStorage 폴백.
+- **가입 토큰**: `422 nickname_required` 와 함께 받은 `signup_token`(10분·1회용)은 닉네임을 정하는 동안만 같은 저장소에 따로 둔다.
+  그 사이 앱이 꺼져도 다음에 이름 화면부터 이어 간다. 9분이 지났거나 가입을 마치거나 취소하면 지운다.
 - **갱신**: `ensureFreshSession()` 이 만료 30초 전부터 `POST /v1/auth/refresh` 회전.
   동시 401 은 `refreshInFlight` 하나로 합류(single-flight, 문서 §9.7). 성공 시 두 토큰 함께 교체(§9.8).
 - **강제 로그아웃**: refresh/`me` 가 `invalid_refresh_token` 또는 `403 user_unavailable` 이면 세션·로컬 프로필을 비우고
