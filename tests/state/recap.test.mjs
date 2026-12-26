@@ -122,6 +122,16 @@ test('바탕이 고른 사진은 병이 카드 가운데에 차게, 배경이 �
   assert.ok(Math.abs((sw * 600) / (sh * 800) - CARD.w / CARD.h) < 0.001); // 찌그러지지 않는다
 });
 
+test('바탕이 양옆으로 갈수록 살짝 어두운 사진은 고르게 맞추고, 고른 사진은 건드리지 않는다', () => {
+  const w = 200, h = 400, px = shot(w, h, 255, [70, 10, 130, 390]), bottle = (x, y) => x >= 70 && x < 130 && y >= 10 && y < 390;
+  for (let y = 100; y < 300; y++) for (let x = 0; x < w; x++) if (!bottle(x, y)) px.fill(x < 100 ? 238 : 243, (y * w + x) * 4, (y * w + x) * 4 + 3);
+  assert.ok(frame(px, w, h).plate);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const v = px[(y * w + x) * 4]; assert.ok(bottle(x, y) ? v >= 40 && v < 44 : v >= 249, `${x},${y} ${v}`); }
+  const even = shot(600, 800, 253, [260, 100, 340, 700]), before = even.slice();
+  frame(even, 600, 800);
+  assert.deepEqual(even, before);
+});
+
 test('너무 작거나 빈 사진은 쓰지 않는다', () => {
   assert.equal(frame(shot(200, 260, null), 200, 260), null);
   assert.equal(frame(shot(120, 160, 255, [50, 20, 70, 140]), 120, 160), null);

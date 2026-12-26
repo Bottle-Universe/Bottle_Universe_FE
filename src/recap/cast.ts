@@ -28,6 +28,22 @@ export interface Props {
   measure: (texts: string[], font: string) => number[];
 }
 
+// 밝은 바탕이 양옆으로 갈수록 살짝 어두운 사진은 카드에 네모 자국이 남는다 — 줄마다 양 끝을 바탕색에 맞추고, 그 사이도 같은 비율로 밝힌다(px 를 고친다)
+function level(px: Uint8Array, w: number, h: number, ground: number[]) {
+  const edge = Math.ceil(w * 0.02);
+  for (let y = 0; y < h; y++) ground.forEach((g, c) => {
+    const side = (x: number) => { // 한쪽 끝의 밝기. 병이 걸쳐 있는 곳처럼 바탕과 많이 다르면 바탕으로 보고 그대로 둔다
+      let sum = 0;
+      for (let i = (y * w + x) * 4, k = 0; k < edge; k++, i += 4) sum += px[i + c] + 255 - px[i + 3];
+      const off = sum / edge - g;
+      return g + off * Math.max(0, Math.min(1, 2 - Math.abs(off) / 24));
+    };
+    const a = side(1), b = side(w - 1 - edge);
+    if (Math.max(Math.abs(a - g), Math.abs(b - g)) < 1.5) return; // 고른 사진은 건드리지 않는다
+    for (let x = 0, i = y * w * 4 + c; x < w; x++, i += 4) px[i] = Math.min(255, (px[i] * g) / (a + ((b - a) * x) / (w - 1)));
+  });
+}
+
 // 사진을 카드에 놓는 방법 — 가장자리가 한 가지 색이면 그 안의 병이 카드에 알맞게 차도록 놓고, 배경까지 찍힌 사진이면 카드를 가득 채운다.
 // 지나치게 키워야 하는 작은 사진은 쓰지 않는다(null)
 export function frame(px: Uint8Array, w: number, h: number): Omit<Shot, 'px' | 'w' | 'h'> | null {
@@ -42,11 +58,13 @@ export function frame(px: Uint8Array, w: number, h: number): Omit<Shot, 'px' | '
     const k = Math.max(CARD.w / w, CARD.h / h);
     return k > SHARP ? null : made(view(w / 2, h / 2, k * 1.012), false); // 사진의 테두리 선이 카드 끝에 걸리지 않게 살짝 더 키운다
   }
+  const plate = Math.min(...ground) > 214;
+  if (plate) level(px, w, h, ground);
   let x0 = w, x1 = 0, y0 = h, y1 = 0; // 바탕과 다른 것이 있는 자리
   for (let y = 0; y < h; y += 3) for (let x = 0; x < w; x += 3) if (apart((y * w + x) * 4) > 22) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
   const wide = x1 - x0 + 3, tall = y1 - y0 + 3, k = Math.min((CARD.w * 0.8) / wide, (CARD.h * 0.87) / tall, SHARP);
   if (x1 <= x0 || Math.max((tall * k) / CARD.h, (wide * k) / CARD.w) < 0.6) return null;
-  return made(view((x0 + x1) / 2, (y0 + y1) / 2, k), Math.min(...ground) > 214);
+  return made(view((x0 + x1) / 2, (y0 + y1) / 2, k), plate);
 }
 
 // 사진이 없는 술의 병 — 라벨 자리[가운데 높이, 높이, 폭]는 병 그림(240×792) 위의 px
