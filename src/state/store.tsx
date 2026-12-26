@@ -49,6 +49,7 @@ export interface BUState {
   focus: string | null; // 카메라 포커스 대상
   detailId: string;
   detailBottle: (DogamBottle & { iso: string }) | null; // 도감 시트에서 탭한 바틀 (미시음 상세 접속용)
+  detailNamed: string | null; // 이름을 이미 보여 준 추천(길잡이 별)에서 연 바틀 — 마시기 전이라도 상세에서 이름을 가리지 않는다
   backTo: BackPage | null; // 상세를 닫으면 돌아갈 서브 화면(목록에서 열었을 때). null 이면 탭 화면으로
   cats: Record<'sake' | 'wine' | 'beer' | 'whisky', boolean>;
   photo: string | null; // 사진첩에서 고른 사진의 작업용 복사본 uri (자르기 전 원본 크기)
@@ -60,7 +61,7 @@ export interface BUState {
   camErr: CamErr;
   capture: string | null; // 스캔 크롭 uri
   hasScan: boolean;
-  birth: { id: string; first: boolean } | null;
+  birth: { id: string; first: boolean; guide?: boolean } | null; // guide = 길잡이 별에서 기록함(추천 자리의 빛이 날아가 별이 된다)
   registered: string[]; // 이번 세션 등록 바틀
   scanResultOn: boolean; // 스캔 결과 팝업 (후보 확인)
   scanResult: RecognitionResult | null; // 인식 결과
@@ -99,7 +100,7 @@ export interface BUState {
 
 const initial: BUState = {
   tab: 'universe', page: null, scanning: false, scanStartedAt: 0, scanReady: false, sel: null, focus: null,
-  detailId: 'whisky_wp_0281', detailBottle: null, backTo: null,
+  detailId: 'whisky_wp_0281', detailBottle: null, detailNamed: null, backTo: null,
   cats: { sake: true, wine: true, beer: true, whisky: true },
   photo: null, photoOwner: null, photoSize: null, photoCrop: null, scanIntent: null, camOn: false, camErr: null, capture: null,
   hasScan: false, birth: null, registered: [], scanResultOn: false, scanResult: null, uniMode: null, atlasView: 'mine',
@@ -132,12 +133,12 @@ interface StoreValue {
   cancelScan: () => void; // 진행 중인 스캔 취소
   scanManualSearch: (text: string) => void; // 결과 팝업 내 이름 재검색
   scanWebSearch: () => void; // 읽은 라벨로 웹 검색 재조회(폴백)
-  registerTasting: (rec: TastedRecord) => void;
+  registerTasting: (rec: TastedRecord, opts?: { guide?: boolean }) => void;
   registerManual: () => void; // 데이터셋/웹에 없을 때 읽은 라벨로 직접 등록
   goBottle: (id: string) => void; // 우주 탭 이동 + 포커스 + 파동
   markTasted: (rec: TastedRecord) => void; // 도감에서 바틀 시음 기록
   unmarkTasted: (id: string) => void; // 시음 취소(로컬 + 로그인 시 서버)
-  openProduct: (p: collection.ServerProduct) => void; // 서버 상품(보관함·스캔 기록) 상세 열기
+  openProduct: (p: collection.ServerProduct, opts?: { named?: boolean }) => void; // 서버 상품(보관함·스캔 기록·추천) 상세 열기
   login: () => void; // 게스트(로컬 전용, 서버 미전송) 계정 — 오프라인/백엔드 미배포 상황의 데모 경로
   emailLogin: () => Promise<void>;
   emailSignup: () => Promise<void>;
@@ -449,13 +450,11 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   }, [set, trackWrite]);
 
   // 서버 상품(보관함·스캔 기록)을 상세로 — 시드/시음 기록에 있으면 그대로, 없으면 도감 바틀 형태로 넘긴다
-  const openProduct = useCallback((p: collection.ServerProduct) => {
+  const openProduct = useCallback((p: collection.ServerProduct, opts: { named?: boolean } = {}) => {
     // 목록 화면(스캔 기록·내 리뷰 등)에서 열면 그 화면으로 돌아가고, 상세에서 다른 바틀로 넘어가면 원래 돌아갈 곳을 유지
     set((s) => {
       const backTo = s.page === 'detail' ? s.backTo : isBackPage(s.page) ? s.page : null;
-      return BU.resolve(p.id)
-        ? { detailId: p.id, detailBottle: null, page: 'detail', backTo }
-        : { detailId: p.id, detailBottle: serverToDogam(p), page: 'detail', backTo };
+      return { detailId: p.id, detailBottle: BU.resolve(p.id) ? null : serverToDogam(p), detailNamed: opts.named ? p.id : null, page: 'detail', backTo };
     });
   }, [set]);
 
@@ -505,7 +504,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   }, [st.scanReady, st.tab, st.page, set]);
 
   // Interactive registration only. Batch imports and server sync never trigger a reveal.
-  const registerTasting = useCallback((rec: TastedRecord) => {
+  const registerTasting = useCallback((rec: TastedRecord, opts: { guide?: boolean } = {}) => {
     lookupSeqRef.current += 1;
     const fresh = !BU.drunk.has(rec.id);
     const first = BU.drunk.size === 0;
@@ -514,7 +513,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       page: null, backTo: null, scanResultOn: false, tab: 'universe', uniMode: 'space',
       sel: rec.id, focus: rec.id, searchOn: false, q: '', hintOn: false, filterOn: false,
       cats: { ...s.cats, [rec.cat]: true }, flt: initial.flt,
-      birth: fresh ? { id: rec.id, first } : null,
+      birth: fresh ? { id: rec.id, first, guide: opts.guide } : null,
       registered: fresh && !s.registered.includes(rec.id) ? [...s.registered, rec.id] : s.registered,
     }));
   }, [markTasted, set]);

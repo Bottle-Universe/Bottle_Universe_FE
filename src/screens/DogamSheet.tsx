@@ -240,7 +240,7 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
             <Row
               b={item}
               tasted={isDrunk(item.id)}
-              onOpen={() => set({ detailBottle: { ...item, iso }, detailId: item.id, page: 'detail', backTo: null })}
+              onOpen={() => set({ detailBottle: { ...item, iso }, detailId: item.id, detailNamed: null, page: 'detail', backTo: null })}
             />
           )}
           ListEmptyComponent={

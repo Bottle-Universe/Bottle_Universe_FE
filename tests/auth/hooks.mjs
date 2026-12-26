@@ -91,7 +91,7 @@ export async function resolve(specifier, context, nextResolve) {
   if (specifier === '../recap/make' && context.parentURL?.includes('/src/screens/RecapScreen.tsx')) {
     return { url: new URL('./stubs/recap-make.mjs', import.meta.url).href, shortCircuit: true };
   }
-  if (specifier === '../collection/records' && context.parentURL?.includes('/src/state/store.tsx')) {
+  if (specifier === '../collection/records' && (context.parentURL?.includes('/src/state/store.tsx') || context.parentURL?.includes('/src/components/GuideCard.tsx'))) {
     return { url: new URL('./stubs/collection-records.mjs', import.meta.url).href, shortCircuit: true };
   }
   // records.ts(시음 기록 이름 채우기)·atlas.ts(오프라인 목록) — 이름이 붙은 작은 도감 데이터로 대체

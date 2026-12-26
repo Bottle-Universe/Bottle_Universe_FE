@@ -17,6 +17,9 @@ export function T({ sb, it, style, ...rest }: TextProps & { sb?: boolean; it?: b
   );
 }
 
+// 한글은 낱말 단위로 줄을 바꾼다("만나" / "요." ✕) — lineBreakStrategyIOS="hangul-word" 와 함께 쓴다
+export const KEEP_WORDS = Platform.OS === 'web' ? ({ wordBreak: 'keep-all' } as object) : null;
+
 // 오버라인 — BOTTLE UNIVERSE 9.5px .14em uppercase
 export function Overline({ children, color, style }: { children: string; color?: string; style?: StyleProp<TextStyle> }) {
   return (

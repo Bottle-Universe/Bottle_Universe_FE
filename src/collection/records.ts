@@ -10,6 +10,7 @@ import type { Rename } from '../data/names';
 import { countryToIso } from '../scan/match';
 import { productToCandidate } from '../scan/recognizer';
 import { CatalogError, getProduct } from '../catalog/api';
+import type { ProductDetail } from '../catalog/api';
 import type { ServerProduct, ServerTasted } from './api';
 
 // 서버 상품 → 상세 화면이 받는 도감 바틀 형태(st.detailBottle). 시음 전이면 상세가 이름을 가리는 규칙은 그대로.
@@ -17,6 +18,16 @@ export function serverToDogam(p: ServerProduct): DogamBottle & { iso: string } {
   const iso = countryToIso(p.country) ?? '';
   const c = productToCandidate({ id: p.id, name: p.name, category: p.category, country: p.country, region: p.region, abv: p.abv, attributes: { brand: p.brand } }, 1, iso);
   return { id: c.id, ...p.names, cat: c.cat, cl: c.cl, abv: c.abv, rg: c.rg, sub: null, desc: null, src: null, radar: null, iso };
+}
+
+// 서버 상품 상세 → 시음 레코드
+export function detailToRecord(d: ProductDetail, at: number): TastedRecord {
+  const iso = d.origin.iso || countryToIso(d.origin.country) || '';
+  const c = productToCandidate({
+    id: d.id, name: d.name, category: d.category, variety: d.variety, country: d.origin.country, region: d.origin.region,
+    abv: d.abv, attributes: d.attributes, description: d.description, source: d.source,
+  }, 1, iso);
+  return { id: c.id, iso: iso || null, cat: c.cat, cl: c.cl, abv: c.abv, ...d.names, at, sub: c.sub, rg: c.rg, desc: c.desc, src: c.src };
 }
 
 export async function serverToRecord(s: ServerTasted): Promise<TastedRecord | null> {
@@ -28,13 +39,8 @@ export async function serverToRecord(s: ServerTasted): Promise<TastedRecord | nu
   }
   // ② 서버 상품 상세
   try {
-    const d = await getProduct(p.id);
-    const iso = d.origin.iso || countryToIso(d.origin.country) || '';
-    const c = productToCandidate({
-      id: d.id, name: d.name, category: d.category, variety: d.variety, country: d.origin.country, region: d.origin.region,
-      abv: d.abv, attributes: d.attributes, description: d.description, source: d.source,
-    }, 1, iso);
-    return { id: c.id, iso: iso || null, cat: c.cat, cl: c.cl, abv: c.abv, ...(c.n ? d.names : p.names), at, sub: c.sub, rg: c.rg, desc: c.desc, src: c.src };
+    const r = detailToRecord(await getProduct(p.id), at);
+    return r.n ? r : { ...r, ...p.names };
   } catch (e) {
     // 서버가 상품이 없다고 하면(비활성 등) 아래 목록 정보로. 네트워크·서버 오류면 ③ 앱 데이터를 먼저 본다.
     if (!(e instanceof CatalogError && e.kind === 'unavailable')) {
