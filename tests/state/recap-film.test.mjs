@@ -2,12 +2,14 @@
 import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import * as THREE from 'three';
 globalThis.require = createRequire(new URL('../../src/three/places.ts', import.meta.url)); // 앱에서는 Metro 가 읽어 주는 지도 JSON
 const { RecapScene } = await import('../../src/recap/scene.ts');
 const { makeOverlay, makePosters, PAGE, pages } = await import('../../src/recap/overlay.ts');
-const { catsOf, planOf, toStars } = await import('../../src/recap/stars.ts');
+const { catsOf, CHART, frameOf, planOf, SKY, toStars } = await import('../../src/recap/stars.ts');
 const { dress } = await import('../../src/recap/cast.ts');
-const { H, timeline, W } = await import('../../src/recap/timeline.ts');
+const { FOCUS, H, MIDDLE, POLE, timeline, VIEW, W } = await import('../../src/recap/timeline.ts');
+const { GLOBE_R } = await import('../../src/three/places.ts');
 const { tasteProfile } = await import('../../src/analytics/taste.ts');
 const { clearFavorites, markFavorite } = await import('../../src/collection/favorites.ts');
 const { setLang } = await import('../../src/i18n/index.ts');
@@ -82,7 +84,33 @@ test('이름은 앱 언어로 보여 주고, 번역이 없으면 라벨의 이�
   }
 });
 
-test('별이 몇 개뿐이면 모두 이름을 달고 은하가 다 자랄 때까지 남는다', async () => {
+// ── 별자리와 지구 ── 별의 자리는 id 마다 다르므로 id 를 바꿔 가며 여러 모양의 별자리를 만든다
+const SHAPES = [1, 2, 3, 4, 5, 6, 8, 42].flatMap((n) => Array.from({ length: 12 }, (_, k) => sample(n).map((r) => ({ ...r, id: `${k}-${r.id}` }))));
+
+test('별이 몇 개든 얼마나 흩어져 있든, 영상과 별 지도에서 모두 제목과 글자 사이에 들어온다', () => {
+  const cam = new THREE.PerspectiveCamera(50, W / H, 0.1, 2000);
+  for (const records of SHAPES) for (const room of [SKY, CHART]) {
+    const stars = toStars(records), { center: [x, y, z], far } = frameOf(stars, room);
+    cam.position.set(x + far * Math.sin(POLE) * Math.sin(VIEW), y + far * Math.cos(POLE), z + far * Math.sin(POLE) * Math.cos(VIEW));
+    cam.lookAt(x, y, z); cam.updateMatrixWorld();
+    for (const s of stars) {
+      const p = new THREE.Vector3(...s.sky).project(cam);
+      assert.ok(Math.abs(p.x * W) / 2 <= room[0] + 1 && Math.abs(p.y * H) / 2 <= room[1] + 1, `${records.length} ${room} ${s.id}`);
+    }
+  }
+});
+
+test('지구는 별들이 떨어지기 전에는 화면 아래에 숨어 있고, 첫 별이 닿을 때 제자리에 온다', async () => {
+  for (const records of SHAPES) {
+    const { stage, time } = await setup(records, { names: false }), why = `${records.length} ${records[0].id}`;
+    const earth = (t) => { stage.screens(t); const p = new THREE.Vector3().applyMatrix4(stage.cam.matrixWorldInverse), r = (GLOBE_R * FOCUS) / -p.z; return [(0.5 - p.applyMatrix4(stage.cam.projectionMatrix).y / 2) * H, r]; }; // 가운데의 높이와 반지름(px)
+    const [low, r] = earth(time.fall), [y] = earth(time.globe);
+    assert.ok(low - 1.36 * r > H, `${why} ${low} ${r}`); // 지구를 두르는 빛까지
+    assert.ok(Math.abs(y - MIDDLE) < 1, `${why} ${y}`);
+  }
+});
+
+test('별이 몇 개뿐이면 모두 이름을 달고 별자리가 다 이어질 때까지 남는다', async () => {
   setLang('ko');
   for (const n of [1, 2, 3, 4, 6]) {
     const s = await setup(sample(n)), names = s.stage.stars.map((x) => x.name), { births } = s.stage;

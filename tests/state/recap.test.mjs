@@ -27,9 +27,9 @@ test('이름에서 산지·도수 괄호, 숙성 연수 표기, 와인 빈티지
 });
 
 // ── 시간표 ──
-const PLANS = [0, 0.2, 0.8, 1.5, 3.1].flatMap((globe) => [0, 1, 2, 3].flatMap((cast) => [true, false].flatMap((mix) => [true, false].map((taste) => ({ globe, cast, mix, taste })))));
+const PLANS = [8, 30].flatMap((far) => [0, 0.2, 0.8, 1.5, 3.1].flatMap((globe) => [0, 1, 2, 3].flatMap((cast) => [true, false].flatMap((mix) => [true, false].map((taste) => ({ far, globe, cast, mix, taste }))))));
 
-test('어떤 장면이 빠져도 남은 장면이 차례대로 이어지고, 영상이 34초를 넘지 않는다', () => {
+test('어떤 장면이 빠져도 남은 장면이 차례대로 이어지고, 영상이 35초를 넘지 않는다', () => {
   for (const plan of PLANS) {
     const T = timeline(plan), why = JSON.stringify(plan);
     const wall = plan.cast > 1 ? T.stops : []; // 카드가 한 장이면 벽 없이 바로 커진다
@@ -37,7 +37,7 @@ test('어떤 장면이 빠져도 남은 장면이 차례대로 이어지고, 영
     order.forEach((t, i) => assert.ok(!i || t > order[i - 1], `${why} ${order.map((x) => x.toFixed(2))}`));
     for (const [on, at] of [[plan.globe, T.globe], [plan.cast, T.cast], [plan.mix, T.bands], [plan.taste, T.taste]]) assert.equal(at < T.end, !!on, why);
     assert.equal(T.film, T.end * PACE);
-    assert.ok(T.film > 15 && T.film < 34, `${why} ${T.film}`);
+    assert.ok(T.film > 15 && T.film < 35, `${why} ${T.film}`);
   }
 });
 
@@ -45,7 +45,7 @@ test('카메라가 어느 순간에도 튀지 않는다', () => {
   for (const plan of PLANS) {
     const T = timeline(plan), why = JSON.stringify(plan);
     T.before.forEach((k, i) => assert.ok(!i || k[0] > T.before[i - 1][0], why));
-    const at = (t) => { const c = T.camera(t); return [c.r / 20, c.th, c.ph, c.first, c.shift / 1000]; };
+    const at = (t) => { const c = T.camera(t); return [Math.log(c.r), c.th, c.ph, c.first, c.shift / 1000]; };
     for (let t = 0, step = 1 / 30 / PACE; t < T.count - 2 * step; t += step) {
       const [a, b, c] = [at(t), at(t + step), at(t + 2 * step)];
       a.forEach((v, i) => assert.ok(Math.abs(c[i] - 2 * b[i] + v) < 0.004, `${why} ${t.toFixed(2)} [${i}]`)); // 한 장 사이에 빠르기가 바뀌는 정도
@@ -53,9 +53,9 @@ test('카메라가 어느 순간에도 튀지 않는다', () => {
   }
 });
 
-test('별은 기록한 차례대로, 은하가 다 자라기 전에 모두 켜진다', () => {
+test('별은 기록한 차례대로, 별자리가 다 이어지기 전에 모두 켜진다', () => {
   for (const n of [1, 2, 3, 6, 7, 42, 300]) for (const globe of [0, 1.5]) {
-    const T = timeline({ globe, cast: 3, mix: n > 1, taste: n > 2 }), up = birthTimes(n, T);
+    const T = timeline({ far: 15, globe, cast: 3, mix: n > 1, taste: n > 2 }), up = birthTimes(n, T);
     assert.equal(up[0], T.born);
     up.forEach((t, i) => assert.ok(!i || (t > up[i - 1] && t >= T.grow && t <= T.grown - 0.34), `${n} ${i} ${t}`));
   }
@@ -67,7 +67,7 @@ const homesOf = (list) => list.map((iso, i) => {
   const a = ((LANDS[iso][0] + Math.sin(i * 7) * 1.5) * Math.PI) / 180, b = (LANDS[iso][1] * Math.PI) / 180;
   return { id: `${iso}${i}`, iso, globe: [Math.cos(b) * Math.cos(a), Math.sin(b), -Math.cos(b) * Math.sin(a)] };
 });
-const plan = (globe) => ({ globe, cast: 3, mix: true, taste: true });
+const plan = (globe) => ({ far: 15, globe, cast: 3, mix: true, taste: true });
 
 test('지구본은 첫 별의 고향에서 시작하고, 이름이 뜨는 나라는 그때 화면에 있으며, 이름마다 읽을 틈이 있다', () => {
   for (const list of [['gb'], ['be', 'it', 'tw'], ['gb', 'jp', 'us'], ['fr', 'in', 'cl'], ['jp', 'kr', 'tw', 'jp'], ['us', 'cl'], ['jp', 'cl', 'nz', 'be', 'us'], 'be gb gb gb gb gb jp jp jp jp us us us fr fr it tw kr cl'.split(' ')]) {
@@ -203,7 +203,7 @@ test('벽에는 열마다 주인공이 하나씩 있고, 이웃한 카드는 다
 });
 
 test('기록이 하나면 카드 한 장만 가운데에 뜬다', () => {
-  const T = timeline({ globe: 0.2, cast: 1, mix: false, taste: false }), cells = build(['beer'], 1, T);
+  const T = timeline({ ...plan(0.2), cast: 1, mix: false, taste: false }), cells = build(['beer'], 1, T);
   assert.equal(cells.length, 1);
   const [c] = tilesAt(T.zoom + 1, T, cells);
   assert.ok(Math.abs(c.x - W / 2) < 1 && c.lit === 1);

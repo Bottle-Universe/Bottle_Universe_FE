@@ -5,6 +5,7 @@ import { displayName } from '../data/names';
 import { radarOf } from '../analytics/taste';
 import { countryFeatures, flavorPos, globePos, GLOBE_R } from '../three/places';
 import { short } from './names';
+import { FEW, FOCUS, POLE, VIEW } from './timeline';
 import type { Plan } from './timeline';
 import { routeOf } from './tour';
 
@@ -30,9 +31,25 @@ export function toStars(records: TastedRecord[]): Star[] {
   });
 }
 
+// 별자리가 화면에 꽉 차게 보이는 자리 — 바라보는 곳(center)과 거기서 물러난 거리(far). 모든 별이 room 안에 들어오는 가장 가까운 거리를 찾는다
+export const SKY = [425, 500], CHART = [430, 262]; // 가운데에서 별이 놓일 수 있는 가로·세로 거리(px) — 영상에서는 제목과 라벨 사이, 별 지도에서는 제목과 이름 사이
+const NEAR = 8; // 별이 몇 개뿐이어도 이보다 다가가지 않는다
+export function frameOf(stars: Star[], room = SKY): { center: number[]; far: number } {
+  const [s, c, sp, cp] = [Math.sin(VIEW), Math.cos(VIEW), Math.sin(POLE), Math.cos(POLE)];
+  const axes = [[c, 0, -s], [-cp * s, sp, -cp * c], [-sp * s, -cp, -sp * c]]; // 화면의 오른쪽 · 위 · 안쪽
+  const seen = stars.map((x) => axes.map((a) => a.reduce((sum, v, i) => sum + v * x.sky[i], 0))), deep = seen.reduce((sum, v) => sum + v[2], 0) / seen.length;
+  for (let far = NEAR; ; far += 0.1) {
+    const spans = room.map((wide, k) => { // 모든 별을 담을 수 있는 가운데의 범위. 몇 개뿐이면 가장자리로 흩어지지 않게 더 안쪽에 모은다
+      const w = seen.map((v) => ((wide * (stars.length > FEW ? 1 : 0.7)) / FOCUS) * (far + v[2] - deep));
+      return [Math.max(...seen.map((v, i) => v[k] - w[i])), Math.min(...seen.map((v, i) => v[k] + w[i]))];
+    });
+    if (far > 60 || spans.every(([a, b]) => a <= b)) { const at = [...spans.map(([a, b]) => (a + b) / 2), deep]; return { center: [0, 1, 2].map((i) => axes.reduce((sum, a, k) => sum + a[i] * at[k], 0)), far }; }
+  }
+}
+
 // 기록으로 채울 수 있는 장면만 고른다. radar 는 기록이 셋은 있어야 나온다
 export const planOf = (stars: Star[], radar: number[] | null, cast: number): Plan => ({
-  globe: stars.some((s) => s.globe) ? routeOf(stars).stay : 0, cast, mix: stars.length > 1, taste: !!radar && Math.max(...radar) > 0,
+  far: frameOf(stars).far, globe: stars.some((s) => s.globe) ? routeOf(stars).stay : 0, cast, mix: stars.length > 1, taste: !!radar && Math.max(...radar) > 0,
 });
 
 // 주종마다 별의 수, 많은 순서대로
