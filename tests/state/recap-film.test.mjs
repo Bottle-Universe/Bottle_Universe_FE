@@ -39,7 +39,7 @@ async function setup(records, { names = true, nickname = null } = {}) {
   const stars = toStars(records), { radar } = tasteProfile(records);
   const props = { photo: async () => null, picture: (_, __, px) => { px.fill(255); for (let y = 20; y < 780; y++) px.fill(30, (y * 240 + 80) * 4, (y * 240 + 160) * 4); return [240, 792]; }, measure, art: {} };
   const deck = names ? await dress(stars, catsOf(stars), radar, props) : { cards: [], main: 0 }, time = timeline(planOf(stars, radar, deck.main));
-  const stage = new RecapScene(gl, stars, time, radar, deck), options = { records, names, nickname, measure, art: { logo: 'logo', shade: 'shade', veil: 'veil' } };
+  const stage = new RecapScene(gl, stars, time, radar, deck), options = { records, names, nickname, measure, art: { logo: 'logo', shade: 'shade' } };
   return { stage, time, options, overlay: makeOverlay(stage, options) };
 }
 const frames = ({ time, overlay }) => Array.from({ length: Math.ceil(time.end * 30) }, (_, i) => ({ t: i / 30, ...overlay(i / 30) }));

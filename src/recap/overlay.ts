@@ -32,7 +32,7 @@ export interface Stage {
 export interface Options {
   records: TastedRecord[]; names: boolean;
   nickname: string | null; // 제목에 쓸 이름. 없으면 '나의 우주'
-  art: { logo: string; shade: string; veil: string }; // 그림 파일 uri
+  art: { logo: string; shade: string }; // 그림 파일 uri
   measure: (texts: string[], font: string) => number[]; // 글자 크기 100 일 때의 폭
 }
 
@@ -410,11 +410,11 @@ export function makePosters(stage: Stage, o: Options): Poster[] {
       for (const line of fit.rows[j]) { put(line, W / 2, y + fit.size * 0.72, fit.size, RG, 'f6f5fa'); y += fit.size * LINE; }
       y += SKIP;
     });
-    const { logo, shade, veil } = o.art;
+    const { logo, shade } = o.art;
     return {
       only: split.length > 1 ? new Set(groups.flatMap((g) => g.ids)) : null, texts,
       // 글자 뒤만 살짝 가라앉힌다
-      pics: [{ uri: veil, x: 0, y: 114, w: W, h: 400, alpha: 0.8 }, { uri: shade, x: 0, y: 994, w: W, h: H - 994, alpha: 1 }, { uri: logo, x: 390, y: LABEL - 31, w: 58, h: 58, alpha: 1 }],
+      pics: [{ uri: shade, x: 0, y: 994, w: W, h: H - 994, alpha: 1 }, { uri: logo, x: 390, y: LABEL - 31, w: 58, h: 58, alpha: 1 }],
     };
   });
 }

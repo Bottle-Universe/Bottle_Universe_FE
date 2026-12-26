@@ -51,8 +51,8 @@ export function makeRecap(o: RecapOptions): { cancel: () => void; done: Promise<
     clearRecap();
     const place = new Directory(folder(), String(Date.now())); // 다시 만들었을 때 앞의 이미지가 캐시에서 나오지 않게 매번 새 자리에 쓴다
     place.create({ intermediates: true });
-    const [logo, shade, veil, whisky, clear, red, white, spark, beer, sake] = await Promise.all([
-      require('../../assets/splash-icon.png'), require('../../assets/recap/shade.png'), require('../../assets/recap/veil.png'),
+    const [logo, shade, whisky, clear, red, white, spark, beer, sake] = await Promise.all([
+      require('../../assets/splash-icon.png'), require('../../assets/recap/shade.png'),
       require('../../assets/recap/bottles/whisky.png'), require('../../assets/recap/bottles/clear.png'), require('../../assets/recap/bottles/red.png'), require('../../assets/recap/bottles/white.png'),
       require('../../assets/recap/bottles/spark.png'), require('../../assets/recap/bottles/beer.png'), require('../../assets/recap/bottles/sake.png'),
     ].map(local));
@@ -65,7 +65,7 @@ export function makeRecap(o: RecapOptions): { cancel: () => void; done: Promise<
     let scene: RecapScene | null = null;
     try {
       const view = scene = new RecapScene(gl, stars, time, radar, deck);
-      const options = { records: o.records, names: o.names, nickname: o.nickname, art: { logo, shade, veil }, measure: native.measure };
+      const options = { records: o.records, names: o.names, nickname: o.nickname, art: { logo, shade }, measure: native.measure };
       const overlay = makeOverlay(view, options), posters = o.names ? makePosters(view, options) : [];
       const frames = Math.round(time.film * FPS), total = frames + posters.length * 8;
       const pixels = new Uint8Array(W * H * 4);
