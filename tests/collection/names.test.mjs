@@ -121,11 +121,15 @@ test('이름 칸이 생기기 전에 저장한 기록의 이름을 앱 데이터
     named,
     { ...rec('whisky_1', { n: 'Ardbeg 10' }), iso: '826', cat: 'whisky' },
     { ...rec('beer_1', { n: 'アサヒ' }), cat: 'beer' },
+    { ...rec('wine_1', { n: '山梨' }), cat: 'wine' },
     { ...rec('user:x', { n: '직접 등록' }), iso: null },
     { ...rec('sake_kr', { n: '청하' }), iso: '410' }, // 파일을 읽지 못한 나라
   ]);
   // 찾아 본 기록만 돌려준다. 이름이 없던 것은 null 로 채워 다음부터 찾지 않게 하고, 읽지 못한 것은 비워 둬 다음에 다시 찾는다
-  assert.deepEqual(out, [{ id: 'sake_0474', ...DASSAI }, { id: 'sake_9999', n: '未訳', nk: null, ne: null }]);
+  assert.deepEqual(out, [
+    { id: 'sake_0474', ...DASSAI }, { id: 'sake_9999', n: '未訳', nk: null, ne: null },
+    { id: 'beer_1', n: 'アサヒ', nk: '아사히', ne: 'Asahi' }, { id: 'wine_1', n: '山梨', nk: null, ne: null },
+  ]);
   assert.deepEqual(loaded, ['392', '410']); // 이름이 없는 나라의 큰 파일은 읽지 않는다
   loaded.length = 0;
   assert.deepEqual(await bundledNames([named, { ...rec('sake_9999'), ...out[1] }]), []);

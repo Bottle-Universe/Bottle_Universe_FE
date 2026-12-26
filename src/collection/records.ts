@@ -58,7 +58,7 @@ export async function serverToRecord(s: ServerTasted): Promise<TastedRecord | nu
 // 도감 데이터에도 이름이 없으면 null 로 채워 다시 찾지 않게 한다. 미국 파일은 33MB라 앱을 켤 때마다 읽으면 느리다.
 // 파일을 읽지 못한 나라의 기록은 돌려주지 않는다 — 비어 있는 채로 남아 다음에 앱을 켤 때 다시 찾는다.
 export async function bundledNames(recs: TastedRecord[]): Promise<Rename[]> {
-  const old = recs.filter((r) => r.nk === undefined && (r.cat === 'sake' || r.cat === 'whisky') && !!r.iso && !!dogamIndex.countries[r.iso]?.named);
+  const old = recs.filter((r) => r.nk === undefined && !!r.iso && !!dogamIndex.countries[r.iso]?.named);
   const out: Rename[] = [];
   for (const iso of new Set(old.map((r) => r.iso as string))) {
     const all = await loadCountry(iso);

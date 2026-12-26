@@ -7,6 +7,7 @@ const DATA = {
     { id: 'sake_0474', n: '獺祭', nk: '닷사이', ne: 'Dassai', cat: 'sake', rg: '야마구치현' },
     { id: 'sake_0232', n: '久保田', nk: '쿠보타', ne: 'Kubota', na: ['구보타'], cat: 'sake', rg: '니가타현' },
     { id: 'sake_9999', n: '未訳', cat: 'sake', rg: '야마구치현' },
+    { id: 'beer_1', n: 'アサヒ', nk: '아사히', ne: 'Asahi', cat: 'beer' },
   ],
   826: [{ id: 'whisky_1', n: 'Ardbeg 10' }],
 };
