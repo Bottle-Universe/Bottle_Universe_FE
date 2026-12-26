@@ -1,22 +1,20 @@
 // 내 우주 영상 — 고르기(우주가 비치는 아래 시트) → 만드는 중 → 미리보기(저장·공유).
 // 영상과 별 지도는 이 기기에서 만들고, 사용자가 저장하거나 공유할 때만 앱 밖으로 나간다.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Animated, AppState, Easing, FlatList, Image, Linking, Pressable, ScrollView, Share, StyleSheet, Switch, View, useWindowDimensions } from 'react-native';
+import { Alert, Animated, AppState, Easing, Image, Linking, Pressable, ScrollView, Share, StyleSheet, Switch, View, useWindowDimensions } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import BuVideo from '../../modules/bu-video';
 import { Btn, CLOSE_BAR_H, CloseBar, T } from '../components/ui';
-import { BadgeStarIcon, PlayIcon } from '../components/Icons';
+import { PlayIcon } from '../components/Icons';
 import { Cosmos } from '../components/Cosmos';
 import { ease, motionReduced, Reveal } from '../components/Motion';
-import { isFavorite } from '../collection/favorites';
+import { getSession } from '../auth';
 import { BU } from '../data/bottles';
-import type { TastedRecord } from '../data/bottles';
 import { clearRecap, makeRecap } from '../recap/make';
 import type { Recap } from '../recap/make';
-import { byCare, kind, LOVED_MAX, short } from '../recap/names';
 import { useBU } from '../state/store';
-import { C, CAT_INK, ink, paper, radius, shadow } from '../theme/tokens';
+import { C, ink, paper, radius, shadow } from '../theme/tokens';
 import { useAtlasInsets } from '../theme/useAtlasInsets';
 import { tr } from '../i18n';
 
@@ -27,11 +25,9 @@ export default function RecapScreen() {
   const records = useMemo(() => BU.tastedList(), [st.dataVersion]);
   const [step, setStep] = useState<Step>('setup');
   const [names, setNames] = useState(true);
-  const [picked, setPicked] = useState(() => byCare(records).slice(0, LOVED_MAX).map((r) => r.id));
   const [progress, setProgress] = useState(0);
   const [recap, setRecap] = useState<Recap | null>(null);
   const job = useRef<ReturnType<typeof makeRecap> | null>(null);
-  const loved = picked.map((id) => records.find((r) => r.id === id)).filter((r): r is TastedRecord => !!r);
 
   const stop = () => { job.current?.cancel(); job.current = null; };
   useEffect(() => () => { stop(); clearRecap(); }, []);
@@ -40,7 +36,7 @@ export default function RecapScreen() {
   const make = () => {
     setProgress(0);
     setStep('making');
-    const mine = job.current = makeRecap({ records, loved: loved.map((r) => r.id), names, onProgress: setProgress });
+    const mine = job.current = makeRecap({ records, names, nickname: getSession()?.user.nickname?.trim() || null, onProgress: setProgress });
     mine.done.then((made) => {
       if (job.current !== mine || !made) return; // 취소했거나 화면을 닫았다
       setRecap(made);
@@ -52,7 +48,7 @@ export default function RecapScreen() {
   // 시트는 뒤에 그대로 둔다 — 밤하늘이 그 위로 덮였다가, 취소하면 고르던 상태로 돌아온다
   return (
     <>
-      <Setup records={records} names={names} onNames={setNames} loved={loved} onLoved={setPicked} onClose={close} onMake={make} />
+      <Setup names={names} onNames={setNames} onClose={close} onMake={make} />
       {step !== 'setup' && (
         <Stage>
           {step === 'making' && <Making progress={progress} onCancel={() => { stop(); setStep('setup'); }} />}
@@ -89,13 +85,8 @@ function Stage({ children }: { children: React.ReactNode }) {
 
 // ── 고르기 ──────────────────────────────────────────────
 
-function Setup({ records, names, onNames, loved, onLoved, onClose, onMake }: {
-  records: TastedRecord[]; names: boolean; onNames: (v: boolean) => void;
-  loved: TastedRecord[]; onLoved: (ids: string[]) => void; onClose: () => void; onMake: () => void;
-}) {
+function Setup({ names, onNames, onClose, onMake }: { names: boolean; onNames: (v: boolean) => void; onClose: () => void; onMake: () => void }) {
   const { bottom } = useAtlasInsets();
-  const [picking, setPicking] = useState(false);
-  const back = picking ? () => setPicking(false) : onClose;
   const v = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     const a = Animated.timing(v, { toValue: 1, duration: 260, easing: ease.out, useNativeDriver: true });
@@ -105,77 +96,32 @@ function Setup({ records, names, onNames, loved, onLoved, onClose, onMake }: {
   return (
     <View accessibilityViewIsModal style={StyleSheet.absoluteFill}>
       <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: paper(50), opacity: v }]}>
-        <Pressable accessible={false} style={{ flex: 1 }} onPress={back} />
+        <Pressable accessible={false} style={{ flex: 1 }} onPress={onClose} />
       </Animated.View>
       <Animated.View style={{
-        position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '80%', paddingBottom: bottom + 6,
+        position: 'absolute', left: 0, right: 0, bottom: 0, paddingBottom: bottom + 6,
         backgroundColor: C.sheet, borderTopLeftRadius: 16, borderTopRightRadius: 16, borderWidth: 1, borderBottomWidth: 0, borderColor: C.neutral200, ...shadow.lg,
         opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [motionReduced() ? 0 : 40, 0] }) }],
       }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 20, paddingRight: 12, paddingTop: 12, paddingBottom: 6 }}>
-          <T sb style={{ flex: 1, fontSize: 17 }}>{picking ? tr(`Stars I treasure ${loved.length}/${LOVED_MAX}`, `내가 아끼는 별 ${loved.length}/${LOVED_MAX}`) : tr('My universe video', '내 우주 영상')}</T>
-          <Btn kind="ghost" label={picking ? tr('Done', '완료') : tr('Close', '닫기')} onPress={back} />
+          <T sb style={{ flex: 1, fontSize: 17 }}>{tr('My universe video', '내 우주 영상')}</T>
+          <Btn kind="ghost" label={tr('Close', '닫기')} onPress={onClose} />
         </View>
-        {picking ? <Picker records={records} loved={loved} onLoved={onLoved} /> : (
-          <View style={{ paddingHorizontal: 20 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56 }}>
-              <View style={{ flex: 1 }}>
-                <T sb style={{ fontSize: 15 }}>{tr('Show drink names', '술 이름 보이기')}</T>
-                <T style={{ fontSize: 12.5, color: C.muted, marginTop: 2 }}>
-                  {names ? tr('Also makes a star map with every name', '모든 이름을 담은 별 지도도 함께 만들어요') : tr('Shows only types and countries', '주종과 나라만 보여요')}
-                </T>
-              </View>
-              <Switch value={names} onValueChange={onNames} trackColor={{ false: C.neutral300, true: C.gold }} style={{ alignSelf: 'center' }} accessibilityLabel={tr('Show drink names', '술 이름 보이기')} />
+        <View style={{ paddingHorizontal: 20 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56 }}>
+            <View style={{ flex: 1 }}>
+              <T sb style={{ fontSize: 15 }}>{tr('Show drink names', '술 이름 보이기')}</T>
+              <T style={{ fontSize: 12.5, color: C.muted, marginTop: 2 }}>
+                {names ? tr('Also makes a star map with every name', '모든 이름을 담은 별 지도도 함께 만들어요') : tr('Shows only types and countries', '주종과 나라만 보여요')}
+              </T>
             </View>
-            {names && (
-              <View style={{ marginTop: 14, borderRadius: radius, backgroundColor: C.card, paddingVertical: 8 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 16, paddingRight: 8 }}>
-                  <T sb style={{ flex: 1, fontSize: 14, color: C.gold }}>{tr('Stars I treasure', '내가 아끼는 별')}</T>
-                  <Btn kind="ghost" label={tr('Change', '바꾸기')} onPress={() => setPicking(true)} textStyle={{ fontSize: 13 }} />
-                </View>
-                {loved.map((r) => <View key={r.id} style={{ flexDirection: 'row', paddingHorizontal: 16, paddingVertical: 7 }}><Name r={r} /></View>)}
-                {!loved.length && <T style={{ fontSize: 13, color: C.muted, paddingHorizontal: 16, paddingBottom: 8 }}>{tr('Pick none to skip this scene', '고르지 않으면 이 장면은 빠져요')}</T>}
-              </View>
-            )}
-            <Btn block label={tr('Make my video', '영상 만들기')} onPress={onMake} style={{ marginTop: 18 }} />
-            <T style={{ fontSize: 12, color: C.muted, textAlign: 'center', marginTop: 10 }}>{tr('Made entirely on this iPhone', '이 아이폰 안에서만 만들어져요')}</T>
+            <Switch value={names} onValueChange={onNames} trackColor={{ false: C.neutral300, true: C.gold }} style={{ alignSelf: 'center' }} accessibilityLabel={tr('Show drink names', '술 이름 보이기')} />
           </View>
-        )}
+          <Btn block label={tr('Make my video', '영상 만들기')} onPress={onMake} style={{ marginTop: 18 }} />
+          <T style={{ fontSize: 12, color: C.muted, textAlign: 'center', marginTop: 10 }}>{tr('Made entirely on this iPhone', '이 아이폰 안에서만 만들어져요')}</T>
+        </View>
       </Animated.View>
     </View>
-  );
-}
-
-// 술 한 줄 — 영상에 나올 짧은 이름 그대로 보여 준다
-function Name({ r }: { r: TastedRecord }) {
-  return (
-    <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-      <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: CAT_INK[r.cat] }} />
-      <T sb numberOfLines={1} style={{ flex: 1, fontSize: 14.5 }}>{short(r.n, r.cat)}</T>
-      {isFavorite(r.id) && <BadgeStarIcon size={12} color={C.gold} />}
-      <T numberOfLines={1} style={{ fontSize: 12.5, color: C.muted }}>{kind(r)}</T>
-    </View>
-  );
-}
-
-function Picker({ records, loved, onLoved }: { records: TastedRecord[]; loved: TastedRecord[]; onLoved: (ids: string[]) => void }) {
-  const sorted = useMemo(() => byCare(records), [records]);
-  const ids = loved.map((r) => r.id);
-  return (
-    <FlatList data={sorted} keyExtractor={(r) => r.id} extraData={loved} style={{ flexGrow: 0 }} contentContainerStyle={{ paddingBottom: 8 }} initialNumToRender={14}
-      renderItem={({ item }) => {
-        const at = ids.indexOf(item.id), on = at >= 0, full = !on && ids.length >= LOVED_MAX;
-        return (
-          <Pressable disabled={full} onPress={() => onLoved(on ? ids.filter((id) => id !== item.id) : [...ids, item.id])}
-            accessibilityRole="checkbox" accessibilityLabel={short(item.n, item.cat)} accessibilityState={{ checked: on, disabled: full }}
-            style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 13, minHeight: 50, paddingHorizontal: 20, opacity: full ? 0.38 : pressed ? 0.7 : 1 })}>
-            <View style={{ width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center', borderWidth: on ? 0 : 1.5, borderColor: ink(35), backgroundColor: on ? C.gold : 'transparent' }}>
-              {on && <T sb style={{ fontSize: 12.5, color: C.night }}>{at + 1}</T>}
-            </View>
-            <Name r={item} />
-          </Pressable>
-        );
-      }} />
   );
 }
 
