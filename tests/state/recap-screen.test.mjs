@@ -1,8 +1,8 @@
-// 내 우주 영상 화면 — 미리보기에서 보이는 것과 공유·저장되는 것이 같은지 살핀다. 실행: npm run test:state
+// 내 우주 영상 화면 — 미리보기에서 보이는 것과 공유·저장되는 것이 같은지, 로그인이 끊기면 닫히는지 살핀다. 실행: npm run test:state
 import { test, afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
-import { mockFetch, reply, sleep } from '../auth/helpers.mjs';
+import { loginBody, mockFetch, reply, sleep } from '../auth/helpers.mjs';
 import { native } from '../auth/stubs/expo.mjs';
 import * as recapMake from '../auth/stubs/recap-make.mjs';
 import * as secure from '../auth/stubs/expo-secure-store.mjs';
@@ -28,7 +28,8 @@ native.BuVideo = { save: async (uri, video) => { if (uri === full) throw new Err
 const { createRoot } = await import('react-dom/client');
 const { BUProvider, useBU } = await import('../../src/state/store.tsx');
 const { BU } = await import('../../src/data/bottles.ts');
-const { clearSession } = await import('../../src/auth/session.ts');
+const { db } = await import('../../src/data/db.ts');
+const { authorizedFetch, clearSession, setSession } = await import('../../src/auth/session.ts');
 const { setLang } = await import('../../src/i18n/index.ts');
 const { default: RecapScreen } = await import('../../src/screens/RecapScreen.tsx');
 
@@ -102,4 +103,22 @@ test('화면을 열 때와 닫을 때 파일을 지우고, 만들던 중이면 �
   await act(async () => { api.set({ page: null }); });
   assert.equal(recapMake.cleared.times, 2);
   assert.equal(recapMake.jobs[0].cancelled, true);
+});
+
+test('서버가 로그인을 끊으면 영상 화면을 닫는다. 다른 화면은 그대로 둔다', async () => {
+  for (const page of ['recap', 'settings']) {
+    const { user } = await setSession(loginBody());
+    await db.setProfile({ name: 'BottleFriend', joined: 1, sub: user.id });
+    let revoked = false;
+    mockFetch(async (c) => (c.path === '/v1/auth/me' && !revoked ? reply(200, user) : c.path === '/v1/auth/refresh' ? reply(401, { error: { code: 'invalid_refresh_token' } }) : revoked ? reply(401, { error: { code: 'invalid_access_token' } }) : reply(404, {})));
+    await mount();
+    assert.equal(api.st.profile?.sub, user.id);
+    if (page === 'recap') await press('영상 만들기'); else await act(async () => { api.set({ page }); });
+    revoked = true;
+    await act(async () => { await authorizedFetch('http://api.test/v1/products/x').catch(() => {}); });
+    await settle();
+    assert.equal(api.st.profile, null);
+    assert.equal(api.st.page, page === 'recap' ? null : page);
+    if (page === 'recap') { assert.equal(recapMake.jobs[0].cancelled, true); await act(async () => { root.unmount(); }); }
+  }
 });

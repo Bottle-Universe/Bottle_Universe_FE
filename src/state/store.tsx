@@ -272,7 +272,8 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       resetScanInFlight(accountId(stRef.current.profile));
       void setAiConsentScope(null);
       db.clearProfile();
-      set({ profile: null, authError: auth.errorMessage(reason), authErrorCode: null, authErrorSupport: false });
+      // 영상은 그 계정의 기록으로 만든 것이라 함께 닫는다(닫히면서 파일도 지운다)
+      set((s) => ({ profile: null, authError: auth.errorMessage(reason), authErrorCode: null, authErrorSupport: false, ...(s.page === 'recap' ? { page: null } : null) }));
     });
     (async () => {
       const recovery = await auth.recoverPendingDeletion().catch(() => ({ status: 'none' as const }));
