@@ -3,6 +3,8 @@
 // 외부 패키지 없이 Node와 ffmpeg만 쓴다.
 //
 //   미리보기:  node scripts/render-login-cosmos.mjs still 4 0.5 /tmp/preview.png
+//   공유 이미지의 바다: node scripts/render-login-cosmos.mjs sea /tmp/sea.png && ffmpeg -y -i /tmp/sea.png -q:v 2 assets/recap/sea.jpg
+//     쏟아지는 줄기와 잔별 없이 바다와 사람만 남긴 1080×1920 그림. 하늘은 내 별자리가, 바다는 술 이름이 채운다(src/recap/poster.ts)
 //   루프 점검: node scripts/render-login-cosmos.mjs stats 0 300 0.25      (프레임별 평균 밝기)
 //   전체 렌더: 아래처럼 8조각으로 나눠 무손실 중간본을 만든 뒤 하나로 인코딩한다(약 1~2분).
 //     for k in 0 1 2 3 4 5 6 7; do node scripts/render-login-cosmos.mjs frames $((k*38)) $(( k==7 ? 300 : k*38+38 )) 1 \
@@ -25,7 +27,7 @@
 import { spawn } from 'node:child_process';
 
 const [mode, a1, a2, a3, a4] = process.argv.slice(2);
-const SCALE = +(mode === 'still' ? a2 : a3) || 0.5;
+const SEA = mode === 'sea', SCALE = SEA ? 1 : +(mode === 'still' ? a2 : a3) || 0.5;
 export const FW = 1080, FH = 2340, T = 10, FPS = 30;
 const W = Math.round(FW * SCALE), H = Math.round(FH * SCALE);
 const HORIZON = 1345;
@@ -257,7 +259,7 @@ const amberZone = (x, y) => Math.exp(-(((x - LAND[0] - 10) / (120 + (y - HORIZON
 // ---------- build scene ----------
 const lines = [];      // band lines
 const parts = [];      // moving dots: [lineIdx|-1(sea), home tau/x, phase, life(cycles/T), energy, r,g,b, radius, twinkle]
-const BAND_LINES = 1500;
+const BAND_LINES = SEA ? 0 : 1500;
 for (let j = 0; j < BAND_LINES; j++) {
   const o = sampleO();
   const L = bandLine(o, j * .913);
@@ -326,7 +328,7 @@ function lineAt(L, tau) {
 function buildStatic() {
   const buf = newBuf();
   // 하늘의 잔별 — 줄기 근처에 많고 공백에는 거의 없다
-  for (let i = 0; i < 26000; i++) {
+  for (let i = 0; i < (SEA ? 0 : 26000); i++) {
     const x = rnd() * FW, y = rnd() * HORIZON;
     const voidMask = Math.exp(-(((x - 150) / 360) ** 2 + ((y - 1060) / 300) ** 2));
     const nearBand = Math.exp(-(((x - 900) / 520) ** 2 + ((y - 760) / 520) ** 2));
@@ -372,7 +374,7 @@ function buildStatic() {
   // 줄기가 바다에 닿는 자리의 금빛
   for (let i = 0; i < 900; i++) {
     const x = LAND[0] + gauss() * 150, y = LAND[1] + 8 + gauss() * 34;
-    splat(haze, x, y, .2, 1, .66, .34);
+    splat(haze, x, y, SEA ? .12 : .2, 1, .66, .34);
   }
   // 은은한 빛무리 — 흐름선을 크게 흐린다
   const low = down(haze);
@@ -466,6 +468,14 @@ function figureMask(x, y) {
   return d * s;
 }
 
+const WARM = [247 / 255, 238 / 255, 233 / 255]; // 인트로의 글자색
+const ramp = (a, b, y) => Math.min(1, Math.max(0, (y - a) / (b - a)));
+// 네 갈래 별의 가장자리까지의 거리(안쪽이 음수). 가운데에서 잰 X, Y — 끝이 1, 사이의 오목한 곳이 0.27
+function spark(X, Y) {
+  const a = Math.max(Math.abs(X), Math.abs(Y)), b = Math.min(Math.abs(X), Math.abs(Y)), k = .27 * Math.SQRT1_2; // 끝 (1, 0) 과 오목한 곳 (k, k) 를 잇는 선
+  return ((a - 1) * k + b * (1 - k)) / Math.hypot(k, 1 - k);
+}
+
 let STATIC = null;
 function renderFrame(t) {
   if (!STATIC) STATIC = buildStatic();
@@ -509,6 +519,7 @@ function renderFrame(t) {
   const warmLow = down(warm);
   addUp(buf, blur(warmLow, LW, LH, 1.6 * SCALE * 2), .7);
   addUp(buf, blur(warmLow, LW, LH, 6 * SCALE * 2), .45);
+  const veil = y => 1 - (1 - .84 * ramp(1385, 1575, y)) * (1 - .8 * ramp(1770, 1970, y)); // 공유 이미지에서 이름과 라벨이 놓이는 곳은 어둡게 가라앉힌다
   // 톤 매핑 + 실루엣 + 디더
   const out = Buffer.alloc(W * H * 3);
   const dr = mulberry(Math.floor(t * 1000) + 7);
@@ -527,6 +538,12 @@ function renderFrame(t) {
       v = 1 - Math.exp(-v * 1.25);
       // 검은색을 앱 배경(#06070b)에 맞춘다
       v = NIGHT[c] + (1 - NIGHT[c]) * Math.pow(v, 1 / 2.2);
+      if (SEA) { // 그대로 압축하면 어두운 하늘에 층이 진다 — 제곱근으로 어두운 쪽을 펴서 저장하고, 앱이 그릴 때 되돌리며 고운 입자를 섞는다(src/recap/scene.ts)
+        v += (NIGHT[c] - v) * veil(fy);
+        v += (WARM[c] - v) * .92 * smooth(.03, -.03, spark((fx - 540) / 15, (fy - 414) / 15)); // 제목 위의 작은 별
+        out[q + c] = Math.round(255 * Math.sqrt(Math.max(0, (v - NIGHT[c]) / (1 - NIGHT[c]))));
+        continue;
+      }
       v = v * 255 + (dr() - dr()) * .9;
       out[q + c] = Math.max(0, Math.min(255, Math.round(v)));
     }
@@ -554,4 +571,9 @@ if (mode === 'still') {
     if (!process.stdout.write(frame)) await new Promise(r => process.stdout.once('drain', r));
     process.stderr.write(`frame ${i}\n`);
   }
+} else if (mode === 'sea') {
+  const TOP = 210, HIGH = 1920; // 세로로 더 짧은 공유 이미지에 맞춰 위아래를 잘라 낸다
+  const ff = spawn('ffmpeg', ['-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', `${W}x${HIGH}`, '-i', '-', a1]);
+  ff.stdin.end(renderFrame(4).subarray(TOP * W * 3, (TOP + HIGH) * W * 3));
+  await new Promise(r => ff.on('close', r));
 }
