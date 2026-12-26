@@ -17,10 +17,10 @@ afterEach(() => setLang('en'));
 
 const TRIPLES = TASTES.flatMap((a, i) => TASTES.slice(i + 1).flatMap((b, j) => TASTES.slice(i + j + 2).map((c) => [a, b, c])));
 
-test('맛을 적어 둔 술 64종 — 모두 앱이 아는 술이고 한글 이름이 있다', () => {
-  assert.equal(GLASSES.length, 64);
-  assert.equal(new Set(GLASSES.map((g) => g.id)).size, 64);
-  assert.equal(new Set(GLASSES.map((g) => nameKey(g.names))).size, 64, '같은 술이 두 번 들어 있지 않다');
+test('맛을 적어 둔 술 63종 — 모두 앱이 아는 술이고 한글 이름이 있다', () => {
+  assert.equal(GLASSES.length, 63);
+  assert.equal(new Set(GLASSES.map((g) => g.id)).size, 63);
+  assert.equal(new Set(GLASSES.map((g) => nameKey(g.names))).size, 63, '같은 술이 두 번 들어 있지 않다');
   for (const g of GLASSES) {
     assert.ok(drinkOf(g.id) && /[가-힣]/.test(displayName(g.names)) && catLine(g), g.id);
     assert.ok(g.tastes.length && new Set(g.tastes).size === g.tastes.length && g.tastes.every((t) => TASTES.includes(t)), g.id);
@@ -40,6 +40,11 @@ test('저장된 맛 읽기 — 셋이 온전하지 않으면 고르기 전으로
   assert.equal(ok.length, PICKS);
   assert.deepEqual(readTastes(JSON.stringify(ok)), ok, '고른 순서 그대로');
   for (const bad of [null, '', '{', '{}', '7', 'null', '"honey"', '["honey","nuts"]', '["honey","honey","nuts"]', '["honey","nuts","toString"]', JSON.stringify(TASTES)]) assert.deepEqual(readTastes(bad), [], String(bad));
+});
+
+test('맛은 대표 맛만 — 다섯 가지까지. 와인의 스모키한 향을 모닥불이라고 하지 않는다', () => {
+  for (const g of GLASSES) assert.ok(g.tastes.length <= 5 && !(g.cat === 'wine' && g.tastes.includes('campfire')), `${g.id} ${g.tastes}`);
+  for (const t of TASTES) assert.ok(GLASSES.filter((g) => g.tastes.includes(t)).length >= 5, `${t}: 고를 만한 술이 다섯은 된다`);
 });
 
 test('같은 술인지 — id 가 달라도 이름이 같으면, 와인은 빈티지·지역이 더 적혀 있어도', () => {
