@@ -11,7 +11,7 @@ export type EventType =
   | 'unregister'    // 시음 취소 { id }
   | 'detail_view'   // 바틀 상세 열람 { id, cat, dataset }
   | 'country_open'  // 지구본 국가 도감 열람 { iso }
-  | 'reco'          // U2 추천 상호작용 { kind: impression|tap|like|dislike, id, cl } · 길잡이 별 { kind: guide_open|guide_tap|guide_detail|guide_tasted, id }
+  | 'reco'          // U2 추천 상호작용 { kind: impression|tap|like|dislike, id, cl } · 길잡이 별 { kind: guide_open|guide_tap|guide_detail|guide_tasted, id } · 바틀 길잡이 { kind: list_open|list_tab|list_tap, first?, view?, id? } (first = 온보딩 뒤 처음 엶)
   | 'search'        // 검색 { qlen }
   | 'tab';          // 탭 전환 { tab }
 

@@ -16,6 +16,8 @@ import { BUProvider, useBU } from './src/state/store';
 import AtlasScreen from './src/screens/AtlasScreen';
 import { Cosmos } from './src/components/Cosmos';
 import TabBar from './src/components/TabBar';
+import { ListBuddy } from './src/components/buddy/ListBuddy';
+import { loadPlace } from './src/components/buddy/place';
 import { isCropping } from './src/scan/crop';
 import UniverseScreen from './src/screens/UniverseScreen';
 import ScannerScreen from './src/screens/ScannerScreen';
@@ -24,6 +26,7 @@ import AccountScreen from './src/screens/AccountScreen';
 import ScanResult from './src/screens/ScanResult';
 import { ScanReadyToast, showScanReady } from './src/components/ScanReadyToast';
 import DetailScreen from './src/screens/DetailScreen';
+import BottleGuideScreen from './src/screens/BottleGuideScreen';
 import InsightsScreen from './src/screens/InsightsScreen';
 import RecapScreen from './src/screens/RecapScreen';
 import ReportScreen from './src/screens/ReportScreen';
@@ -37,7 +40,7 @@ import EmailVerifyScreen from './src/screens/EmailVerifyScreen';
 import { EMAIL_AUTH_ENABLED } from './src/auth/features';
 import { loadLang, tr, useLang } from './src/i18n';
 import { loadAiConsent } from './src/legal/aiConsent';
-import { FadePresence, SheetIn, ease, motionReduced } from './src/components/Motion';
+import { FadePresence, SheetIn, SheetPresence, ease, motionReduced } from './src/components/Motion';
 import type { Tab } from './src/state/store';
 import { isSignedIn } from './src/state/authNav';
 
@@ -92,6 +95,13 @@ function Shell() {
           <ScanResult />
         </SheetIn>
       )}
+
+      {/* z5 — 바틀 길잡이 (추천 리스트, 풀스크린 push). 여기서 연 상세의 뒤에도 남겨 두어, 닫으면 보던 자리로 돌아온다 */}
+      <SheetPresence show={st.page === 'bottleguide' || (st.page === 'detail' && st.backTo === 'bottleguide')} top={st.page === 'bottleguide'}
+        style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 5 }}>
+        <BottleGuideScreen />
+      </SheetPresence>
+      <ListBuddy />
 
       {/* z5 — 바틀 상세 (풀스크린 push) */}
       {st.page === 'detail' && (
@@ -267,7 +277,7 @@ export default function App() {
     BUSerifKR: require('./assets/fonts/BUSerifKR-Regular.ttf'),
   });
   const [langReady, setLangReady] = useState(false);
-  useEffect(() => { Promise.all([loadLang(), loadAiConsent()]).finally(() => setLangReady(true)); }, []);
+  useEffect(() => { Promise.all([loadLang(), loadAiConsent(), loadPlace()]).finally(() => setLangReady(true)); }, []);
   if ((!loaded && !fontError) || !langReady) return <View style={{ flex: 1, backgroundColor: C.bg }} />;
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>

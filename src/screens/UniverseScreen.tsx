@@ -31,6 +31,9 @@ import { bus } from '../lib/events';
 import { isDrunk, useBU } from '../state/store';
 import { openAuthPatch } from '../state/authNav';
 import { useGuides } from '../state/useGuides';
+import { SkyBuddy } from '../components/buddy/SkyBuddy';
+import { HINT_STARS } from '../components/buddy/spots';
+import { track } from '../analytics/events';
 import { accountId } from '../data/db';
 import type { Guide } from '../data/guides';
 import { C, GINK, NEON, font, ink, paper, shadow } from '../theme/tokens';
@@ -47,8 +50,6 @@ import { getLang, locale, tr } from '../i18n';
 import { countryName } from '../data/dogam';
 import { PRODUCT_DESCRIPTION_ENABLED } from '../auth/features';
 import BuVideo from '../../modules/bu-video';
-
-const HINT_STARS = 5; // 별이 이만큼 모이면 조작 안내를 거두고 '영상으로 공유'만 남긴다
 
 // ── 로컬 헬퍼 ──────────────────────────────────────────────
 const NAME_ROOM = 54; // 고른 별 아래에 이름 두 줄이 들어갈 높이
@@ -359,6 +360,10 @@ export default function UniverseScreen() {
   const { catsCsv, onlyIds, visCount, canConnect, fltActive } = useMemo(
     () => skyFilters(tastedList, st.cats, flt), [tastedList, st.cats, flt],
   );
+  const openGuide = () => {
+    track('reco', { kind: 'list_open', first: st.newcomer || undefined });
+    set({ page: 'bottleguide', withGuide: motion, newcomer: false }); // 동작 줄이기에서는 길잡이가 뛰어가지 않고 리스트에 바로 앉아 있다
+  };
   const resetFilters = () => set({
     cats: { sake: true, whisky: true, wine: true, beer: true },
     flt: { cl: null, abvMin: 0, abvMax: 70 },
@@ -525,7 +530,7 @@ export default function UniverseScreen() {
         <View pointerEvents="none">
           <Overline color={mutedC}>Bottle Universe</Overline>
           <T sb numberOfLines={1} adjustsFontSizeToFit style={{ marginRight: insets.headerRight + (dark && tastedCount ? (canConnect ? 130 : 86) : 44), fontSize: 28, letterSpacing: -0.6, marginTop: 4, marginBottom: 3, color: inkC }}>{uniTitle}</T>
-          <T style={{ fontSize: 14, color: mutedC }}>{uniSub}</T>
+          {(!dark || tastedCount > 0) && <T style={{ fontSize: 14, color: mutedC }}>{uniSub}</T>}
         </View>
         <View style={{ flexDirection: 'row', gap: 6, marginTop: 10, flexWrap: 'wrap' }} pointerEvents="box-none">
           {(!dark || tastedCount > 0) && catKeys.map((c) => (
@@ -562,16 +567,10 @@ export default function UniverseScreen() {
         </View>
       )}
 
-      {dark && tastedCount === 0 && showHint && (
-        <View style={{ position: 'absolute', left: 32, right: 32, top: '31%', alignItems: 'center', gap: 8 }}>
-          <T style={{ fontSize: 36, color: C.gold, textShadowColor: C.gold, textShadowRadius: 18 }}>✦</T>
-          <T sb style={{ fontSize: 21, textAlign: 'center' }}>{tr('Your first star awaits', '첫 별을 기록해 보세요')}</T>
-          <T style={{ fontSize: 14, textAlign: 'center', color: C.muted, marginBottom: 10 }}>{tr('Each tasting adds a star to your sky.', '시음한 바틀 하나가 별 하나가 돼요.')}</T>
-          <Btn block style={{ maxWidth: 300, width: '100%', alignSelf: 'center' }} label={tr('Scan a label', '라벨 스캔하기')} onPress={() => set({ tab: 'scan' })} />
-          <Btn kind="ghost" label={tr('Search by name', '이름으로 검색하기')} onPress={() => set({ searchOn: true })} />
-        </View>
-      )}
-
+      {/* 바틀 길잡이 — 누르면 추천 리스트. 아직 별이 없는 하늘에서는 한가운데에 길잡이만 둔다 */}
+      <Animated.View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { opacity: Animated.subtract(1, veil) }]}>
+        <SkyBuddy show={dark && showHint && front} sky={dark} empty={tastedCount === 0} onOpen={openGuide} />
+      </Animated.View>
 
       {showHint && (
         <View pointerEvents="box-none" style={{ position: 'absolute', bottom: insets.bottom + 82, alignSelf: 'center', alignItems: 'center', gap: 12 }}>

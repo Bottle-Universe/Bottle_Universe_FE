@@ -19,6 +19,7 @@ const tastedKey = (accountId: string) => `bu:tasted:${accountId}`;
 const recoFbKey = (accountId: string) => `bu:recofb:${accountId}`;
 const localOnlyKey = (accountId: string) => `bu:tasted-localonly:${accountId}`;
 const removedKey = (accountId: string) => `bu:tasted-removed:${accountId}`;
+const tastesKey = (accountId: string) => `bu:tastes:${accountId}`;
 
 // 추천 카드 피드백 — 바틀 id → like | dislike. dislike 는 다음 추천부터 제외된다(analytics/reco.ts hidden).
 export type RecoFeedback = Record<string, 'like' | 'dislike'>;
@@ -82,7 +83,7 @@ export const db = {
   // 다른 계정으로 이미 전환된 경우 새 계정의 PROFILE_KEY 는 건드리지 않는다.
   // 저장소 삭제 실패를 삼키지 않고 전파해 미완료 탈퇴 정리가 다음 실행에서 재시도되게 한다.
   async clearAccountData(id: string): Promise<void> {
-    const keys = [tastedKey(id), recoFbKey(id), localOnlyKey(id), removedKey(id)];
+    const keys = [tastedKey(id), recoFbKey(id), localOnlyKey(id), removedKey(id), tastesKey(id)];
     const storedProfile = await this.getProfile();
     if (!storedProfile || accountId(storedProfile) === id) {
       keys.unshift(PROFILE_KEY);
@@ -139,5 +140,13 @@ export const db = {
   },
   async setRecoFeedback(id: string, fb: RecoFeedback): Promise<void> {
     try { await storage.setItem(recoFbKey(id), JSON.stringify(fb)); } catch { /* noop */ }
+  },
+
+  // 좋아하는 맛(data/tastes.ts). 저장해 둔 글자 그대로 돌려주고, 읽기는 readTastes 가 맡는다
+  async getTastes(id: string): Promise<string | null> {
+    try { return await storage.getItem(tastesKey(id)); } catch { return null; }
+  },
+  async setTastes(id: string, tastes: readonly string[]): Promise<void> {
+    try { await storage.setItem(tastesKey(id), JSON.stringify(tastes)); } catch { /* noop */ }
   },
 };

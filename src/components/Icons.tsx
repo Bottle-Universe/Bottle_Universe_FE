@@ -164,6 +164,31 @@ export function RecoFabIcon({ size = 21, color }: IconProps) {
   );
 }
 
+// 내 취향 — 이어진 세 맛. 바틀 길잡이의 탭에 쓴다.
+export function TasteTabIcon({ size = 22, color }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 256 256" fill="none">
+      <Path d="M58 92L200 66L142 196z" fill={color} opacity={0.28} />
+      <Path d="M58 92L200 66L142 196z" stroke={color} strokeWidth={12} strokeLinejoin="round" />
+      <Circle cx={58} cy={92} r={23} fill={color} />
+      <Circle cx={200} cy={66} r={23} fill={color} />
+      <Circle cx={142} cy={196} r={23} fill={color} />
+    </Svg>
+  );
+}
+
+// 입문 바틀 — 새싹
+export function SproutTabIcon({ size = 22, color }: IconProps) {
+  const leaves = 'M128 152C128 110 94 86 42 86C42 128 78 152 128 152zM128 124C128 76 162 46 216 46C216 96 182 124 128 124z';
+  return (
+    <Svg width={size} height={size} viewBox="0 0 256 256" fill="none">
+      <Path d={leaves} fill={color} opacity={0.3} />
+      <Path d={leaves} stroke={color} strokeWidth={14} strokeLinejoin="round" />
+      <Path d="M128 214v-90" stroke={color} strokeWidth={14} strokeLinecap="round" />
+    </Svg>
+  );
+}
+
 // 재생 — 우주 화면의 '영상으로 공유'와 영상 미리보기
 export function PlayIcon({ size = 14, color }: IconProps) {
   return (

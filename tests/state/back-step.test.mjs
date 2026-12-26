@@ -43,6 +43,12 @@ test('[원칙 B] 탈퇴 진행 중(accountDeleting=true)에는 Android 뒤로가
   assert.equal(touched, false);
 });
 
+test('바틀 길잡이에서 연 상세 → 바틀 길잡이 → 우주 → 종료', () => {
+  const { steps, s } = pressUntilExit({ page: 'detail', backTo: 'bottleguide' });
+  assert.deepEqual(steps, ['page', 'page', 'EXIT']);
+  assert.equal(s.page, null);
+});
+
 test('설정에서 연 인사이트 콘솔 → 설정 → 탭 화면 → 첫 탭 → 종료', () => {
   const { steps, s } = pressUntilExit({ tab: 'acct', page: 'insights' });
   assert.deepEqual(steps, ['page', 'page', 'tab', 'EXIT']);
