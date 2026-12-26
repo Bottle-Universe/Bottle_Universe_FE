@@ -112,7 +112,7 @@ function Setup({ names, onNames, onClose, onMake }: { names: boolean; onNames: (
             <View style={{ flex: 1 }}>
               <T sb style={{ fontSize: 15 }}>{tr('Show drink names', '술 이름 보이기')}</T>
               <T style={{ fontSize: 12.5, color: C.muted, marginTop: 2 }}>
-                {names ? tr('Also makes a star map with every name', '모든 이름을 담은 별 지도도 함께 만들어요') : tr('Shows only types and countries', '주종과 나라만 보여요')}
+                {names ? tr('Also makes a star map with every name', '모든 이름을 담은 별 지도도 함께 만들어요') : tr('Shows only types, countries and taste', '주종, 나라, 취향만 보여요')}
               </T>
             </View>
             <Switch value={names} onValueChange={onNames} trackColor={{ false: C.neutral300, true: C.gold }} style={{ alignSelf: 'center' }} accessibilityLabel={tr('Show drink names', '술 이름 보이기')} />
