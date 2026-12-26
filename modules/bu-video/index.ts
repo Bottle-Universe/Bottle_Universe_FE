@@ -5,10 +5,12 @@ import { requireOptionalNativeModule } from 'expo';
 // 좌표와 크기는 결과물의 픽셀. y 는 글자의 세로 가운데.
 export interface Txt {
   text: string; x: number; y: number; size: number;
-  font: string; color: string; alpha: number; // color 는 '#' 없는 여섯 자리
+  font: string; color: string; alpha: number; // color 는 '#' 없는 여섯 자리 · font 에 글꼴을 쉼표로 여럿 적으면 앞에서부터 그 글자가 있는 것을 쓴다
   align?: 'left' | 'center' | 'right'; tracking?: number;
   maxWidth?: number; // 넘치면 자르지 않고 들어갈 때까지 줄인다
   shadow?: number; // 글자 뒤 그림자의 진하기(기본 1, 0이면 없음)
+  glow?: number; // 그림자 대신 글자와 같은 색으로 번지는 빛의 진하기(기본 0)
+  flat?: number; lean?: number; // 바닥에 눕힌 글자 — 세로로 눌린 비율과, 위로 갈수록 왼쪽으로 기우는 정도. 이때 y 는 글자의 밑줄이다
 }
 export interface Pic { uri: string; x: number; y: number; w: number; h: number; alpha: number }
 

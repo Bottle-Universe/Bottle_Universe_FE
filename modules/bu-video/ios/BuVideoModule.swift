@@ -17,6 +17,9 @@ struct TextItem: Record {
   @Field var tracking: Double = 0
   @Field var maxWidth: Double = 0
   @Field var shadow: Double = 1
+  @Field var glow: Double = 0
+  @Field var flat: Double = 0
+  @Field var lean: Double = 0
 }
 
 struct PicItem: Record {
@@ -221,26 +224,43 @@ public final class BuVideoModule: Module {
     images[url]?.draw(in: CGRect(x: p.x, y: p.y, width: p.w, height: p.h), blendMode: .normal, alpha: p.alpha)
   }
 
+  // 글꼴을 쉼표로 여럿 적으면 앞에서부터 그 글자가 있는 것을 쓴다
   private func font(_ name: String, _ size: Double) -> UIFont {
-    UIFont(name: name, size: size) ?? .systemFont(ofSize: size, weight: .semibold)
+    let names = name.split(separator: ",").map(String.init)
+    guard let first = names.first, let base = UIFont(name: first, size: size) else { return .systemFont(ofSize: size, weight: .semibold) }
+    if names.count == 1 { return base }
+    let rest = names.dropFirst().map { UIFontDescriptor(name: $0, size: size) }
+    return UIFont(descriptor: base.fontDescriptor.addingAttributes([.cascadeList: rest]), size: size)
   }
 
   private func draw(_ t: TextItem) {
     let hex = UInt32(t.color, radix: 16) ?? 0xffffff
     let color = UIColor(red: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: t.alpha)
     let shadow = NSShadow()
-    shadow.shadowColor = UIColor(white: 0, alpha: 0.6 * t.alpha * t.shadow)
-    shadow.shadowBlurRadius = t.size * 0.35
+    shadow.shadowColor = t.glow > 0 ? color.withAlphaComponent(t.glow) : UIColor(white: 0, alpha: 0.6 * t.alpha * t.shadow)
+    shadow.shadowBlurRadius = t.glow > 0 ? 14 : t.size * 0.35
     shadow.shadowOffset = .zero
     func line(_ size: Double) -> NSAttributedString {
       var attributes: [NSAttributedString.Key: Any] = [.font: font(t.font, size), .foregroundColor: color, .kern: t.tracking]
-      if t.shadow > 0 { attributes[.shadow] = shadow }
+      if t.shadow > 0 || t.glow > 0 { attributes[.shadow] = shadow }
+      if t.flat > 0 { attributes[.strokeWidth] = -2.6 * t.alpha; attributes[.strokeColor] = color } // 눌리며 가늘어진 획을 조금 보탠다(글자 크기의 %). 흐린 글자는 획이 겹친 테두리가 비치므로 덜 보탠다
       return NSAttributedString(string: t.text, attributes: attributes)
     }
-    var text = line(t.size)
-    if t.maxWidth > 0, text.size().width > t.maxWidth { text = line(t.size * t.maxWidth / text.size().width) }
+    var used = t.size, text = line(used)
+    if t.maxWidth > 0, text.size().width > t.maxWidth { used *= t.maxWidth / text.size().width; text = line(used) }
     let size = text.size(), width = size.width - t.tracking
     let x = t.align == "left" ? t.x : t.align == "right" ? t.x - width : t.x - width / 2
-    text.draw(at: CGPoint(x: x, y: t.y - size.height / 2))
+    if t.flat > 0, let ctx = UIGraphicsGetCurrentContext() {
+      ctx.saveGState()
+      ctx.concatenate(CGAffineTransform(a: 1, b: 0, c: t.lean, d: t.flat, tx: x, ty: t.y))
+      text.draw(with: .zero, options: [], context: nil)
+      ctx.restoreGState()
+    } else if t.font.contains(",") {
+      // 글꼴이 섞이면 줄 높이가 글마다 다르다 — 첫 글꼴의 높이로 밑줄을 맞춰, 한 줄에 놓인 한글과 영문이 나란하게 한다
+      let first = font(t.font, used)
+      text.draw(with: CGRect(x: x, y: t.y + (first.ascender + first.descender) / 2, width: 0, height: 0), options: [], context: nil)
+    } else {
+      text.draw(at: CGPoint(x: x, y: t.y - size.height / 2))
+    }
   }
 }
