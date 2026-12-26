@@ -30,7 +30,7 @@ export default function RecapScreen() {
   const job = useRef<ReturnType<typeof makeRecap> | null>(null);
 
   const stop = () => { job.current?.cancel(); job.current = null; };
-  useEffect(() => () => { stop(); clearRecap(); }, []);
+  useEffect(() => { clearRecap(); return () => { stop(); clearRecap(); }; }, []); // 열 때도 지운다 — 미리보기에서 앱을 끄면 파일이 남아 있다
   const close = () => set({ page: null });
 
   const make = () => {
@@ -180,18 +180,21 @@ function Ready({ recap, onClose, onEdit }: { recap: Recap; onClose: () => void; 
   const { width, height } = useWindowDimensions();
   const [map, setMap] = useState(false); // 영상 | 별 지도
   const [page, setPage] = useState(0);
-  const [saved, setSaved] = useState({ video: false, map: false });
+  const [kept, setKept] = useState<string[]>([]); // 사진 앱에 넣은 파일
   const [busy, setBusy] = useState(false);
   const { video, posters } = recap;
   const tabs = posters.length > 0;
   const h = Math.min(height - CLOSE_BAR_H - (tabs ? 56 : 0) - (bottom + 90), ((width - 44) * 16) / 9), w = (h * 9) / 16;
-  const done = map ? saved.map : saved.video;
+  const files = map ? posters : [video], done = files.every((uri) => kept.includes(uri));
+  const show = (v: boolean) => { if (v !== map) { setMap(v); setPage(0); } }; // 별 지도는 열 때마다 첫 장부터 보인다
 
   const save = async () => {
     setBusy(true);
     try {
-      for (const uri of map ? posters : [video]) await BuVideo!.save(uri, !map);
-      setSaved((s) => ({ ...s, [map ? 'map' : 'video']: true }));
+      for (const uri of files) if (!kept.includes(uri)) { // 도중에 실패한 뒤 다시 누르면 남은 장만 넣는다
+        await BuVideo!.save(uri, !map);
+        setKept((k) => [...k, uri]);
+      }
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     } catch (e) {
       if ((e as { code?: string }).code === 'ERR_PHOTOS_DENIED') {
@@ -209,7 +212,7 @@ function Ready({ recap, onClose, onEdit }: { recap: Recap; onClose: () => void; 
       {tabs && (
         <View accessibilityRole="tablist" style={{ alignSelf: 'center', flexDirection: 'row', padding: 3, borderRadius: radius, backgroundColor: C.card, marginTop: 4, marginBottom: 12 }}>
           {[false, true].map((v) => (
-            <Pressable key={String(v)} onPress={() => setMap(v)} accessibilityRole="tab" accessibilityState={{ selected: map === v }}
+            <Pressable key={String(v)} onPress={() => show(v)} accessibilityRole="tab" accessibilityState={{ selected: map === v }}
               style={{ minWidth: 104, minHeight: 37, alignItems: 'center', justifyContent: 'center', borderRadius: radius - 3, backgroundColor: map === v ? C.accent100 : 'transparent' }}>
               <T sb style={{ fontSize: 14, color: map === v ? C.accent800 : ink(60) }}>{v ? tr('Star map', '별 지도') : tr('Video', '영상')}</T>
             </Pressable>
@@ -221,8 +224,8 @@ function Ready({ recap, onClose, onEdit }: { recap: Recap; onClose: () => void; 
           {/* 영상은 별 지도를 보는 동안에도 남겨 둔다 — 돌아왔을 때 검은 화면이 스치지 않게 */}
           <Player uri={video} on={!map} />
           {map && (
-            <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false} style={StyleSheet.absoluteFill}
-              onMomentumScrollEnd={(e) => setPage(Math.round(e.nativeEvent.contentOffset.x / w))}>
+            <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false} style={StyleSheet.absoluteFill} scrollEventThrottle={32}
+              onScroll={(e) => setPage(Math.max(0, Math.min(posters.length - 1, Math.round(e.nativeEvent.contentOffset.x / w))))}>
               {posters.map((uri) => <Image key={uri} source={{ uri }} fadeDuration={0} style={{ width: w, height: h }} accessibilityLabel={tr('My Star Map', '나의 별 지도')} />)}
             </ScrollView>
           )}

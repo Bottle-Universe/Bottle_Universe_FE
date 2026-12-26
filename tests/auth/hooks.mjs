@@ -24,6 +24,7 @@ const STUBS = {
   'expo-file-system': './stubs/expo-file-system.mjs',
   'expo-asset': './stubs/expo-asset.mjs',
   'expo-gl': './stubs/expo-gl.mjs',
+  'expo-video': './stubs/expo-video.mjs',
   'expo-image-manipulator': './stubs/expo-image-manipulator.mjs',
   'expo-camera': './stubs/expo-camera.mjs',
   'expo-image-picker': './stubs/expo-image-picker.mjs',
@@ -86,6 +87,9 @@ export async function resolve(specifier, context, nextResolve) {
   ) {
     const stub = specifier === '../data/atlas' ? './stubs/atlas.mjs' : './stubs/ui-mocks.mjs';
     return { url: new URL(stub, import.meta.url).href, shortCircuit: true };
+  }
+  if (specifier === '../recap/make' && context.parentURL?.includes('/src/screens/RecapScreen.tsx')) {
+    return { url: new URL('./stubs/recap-make.mjs', import.meta.url).href, shortCircuit: true };
   }
   if (specifier === '../collection/records' && context.parentURL?.includes('/src/state/store.tsx')) {
     return { url: new URL('./stubs/collection-records.mjs', import.meta.url).href, shortCircuit: true };
