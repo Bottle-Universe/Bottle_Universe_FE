@@ -2,6 +2,7 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { Animated, Image, Modal, Platform, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import Svg, { Circle, Defs, G, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { BU, subtitleOf, type Bottle } from '../data/bottles';
+import { abvText } from '../data/abv';
 import { originalName } from '../data/names';
 import { countryName } from '../data/dogam';
 import { C, CAT_INK, paper, type as typography } from '../theme/tokens';
@@ -154,7 +155,7 @@ export default function BottleDisplay({ bottle: b, uri, masked, note, onCountry 
         // 밑줄 = 누를 수 있다는 표시(구분점 옆에 › 를 붙이면 '일본 › ·'처럼 어수선해진다)
         ? <T sb onPress={onCountry} accessibilityRole="link" accessibilityHint={tr('Opens the globe', '지구본에서 보기')} style={{ ...typography.sub, color: CAT_INK[b.cat], textDecorationLine: 'underline' }}>{country}</T>
         : country)}
-      {b.abv > 0 && `  ·  ${b.abv}% vol`}
+      {!!abvText(b) && `  ·  ${abvText(b)} vol`}
     </T>
   );
   // 와인처럼 이름이 긴 술은 글자를 줄여 그림 옆에서 너무 많은 줄로 늘어나지 않게

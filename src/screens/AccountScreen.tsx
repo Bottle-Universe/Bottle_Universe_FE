@@ -6,6 +6,7 @@ import { useAtlasInsets } from '../theme/useAtlasInsets';
 import React, { useMemo, useState } from 'react';
 import { Alert, Platform, Pressable, ScrollView, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { averageAbv } from '../data/abv';
 import { BU, Cat } from '../data/bottles';
 import { C, CAT_INK, ink, shadow } from '../theme/tokens';
 import { useBU } from '../state/store';
@@ -69,14 +70,12 @@ export default function AccountScreen() {
   const signedIn = isSignedIn(prof); // 고스트(데모)는 로그인 안 된 상태로 본다
 
   // 취향 요약 — 시음 기록 파생
-  const withAbv = drunkArr.filter((b) => b.abv != null);
-  const avgAbv = withAbv.length ? (withAbv.reduce((s, b) => s + (b.abv as number), 0) / withAbv.length).toFixed(1) + '%' : '—';
   const tasteRows = drunkArr.length
     ? [
         // 동점이면 한쪽만 고르지 않고 동점으로 표시 — 취향 리포트와 같은 규칙(analytics/taste.ts topLabel)
         { k: tr('Top category', '가장 많은 주종'), v: topLabel(catCnt, (c) => (BU.cats[c as Cat] ? BU.cats[c as Cat].ko : c), true) },
         { k: tr('Top flavor family', '가장 많은 향미 계열'), v: topLabel(clCnt, (cl) => (BU.clusters[cl] ? BU.clusters[cl].ko : cl)) },
-        { k: tr('Avg. ABV', '평균 도수'), v: avgAbv },
+        { k: tr('Avg. ABV', '평균 도수'), v: averageAbv(drunkArr) },
         { k: tr('Countries', '국가'), v: tr(drunkCtry.length + ' / ' + ctryKeys.length + ' registered', '등록된 ' + ctryKeys.length + '개국 중 ' + drunkCtry.length + '개국') },
       ]
     : [];

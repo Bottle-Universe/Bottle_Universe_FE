@@ -2,6 +2,7 @@
 // 못 찾으면 인식된 국가 안에서 이름으로 재검색(폴백). "아무거나 자동 등록"을 대체한다.
 import React, { useEffect, useRef, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
+import { abvText } from '../data/abv';
 import { BU } from '../data/bottles';
 import { BUState, useBU, isDrunk } from '../state/store';
 import { canAutoRecognize, Candidate, categoryLabel } from '../scan/recognizer';
@@ -87,7 +88,7 @@ function BottleConfirm({ uri, box, onAdjust }: { uri: string; box: [number, numb
 function CandRow({ c, onPick }: { c: Candidate; onPick: () => void }) {
   const tasted = isDrunk(c.id);
   const clKo = BU.clusters[c.cl]?.ko || c.cl;
-  const meta = [BU.cats[c.cat].ko, c.abv != null ? c.abv + '%' : null, regionName(c.rg)].filter(Boolean).join(' · ');
+  const meta = [BU.cats[c.cat].ko, abvText(c), regionName(c.rg)].filter(Boolean).join(' · ');
   return (
     <View style={{ borderTopWidth: 1, borderTopColor: ink(7) }}>
       <Pressable
@@ -204,7 +205,7 @@ export default function ScanResult() {
               <T style={{ fontSize: 14, color: C.accent700 }}>{tr('Is this your bottle?', '이 바틀이 맞나요?')}</T>
               <BottleName of={single} style={{ fontSize: 23, lineHeight: 30 }} />
               <T style={{ fontSize: 14, color: C.muted }}>
-                {[BU.cats[single.cat].ko, single.iso && countryName(single.iso), single.abv != null && single.abv + '%'].filter(Boolean).join(' · ')}
+                {[BU.cats[single.cat].ko, single.iso && countryName(single.iso), abvText(single)].filter(Boolean).join(' · ')}
               </T>
               {single.flavor && <FlavorBars flavor={single.flavor} color={BU.cats[single.cat].color} />}
               <Btn block label={isDrunk(single.id) ? tr('View in my universe', '내 우주에서 보기') : tr('Add to my universe', '내 우주에 기록하기')} onPress={() => pickCandidate(single)} />

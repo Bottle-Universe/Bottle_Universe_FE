@@ -94,7 +94,8 @@ test('서버에 점수가 없으면 같은 종류에서 도수가 가까운 술�
   assert.deepEqual([heineken[0], heineken[0].product].map((x) => displayName(x.names)), ['아사히 슈퍼드라이', '아사히 슈퍼드라이']);
   // 점수가 아직 없는 도감 바틀 — 종류는 스타일 이름에서만 읽는다
   assert.ok((await guidesFor(base('beer_x', { cat: 'beer', cl: 'hoppy', en: '블론드 에일 - 벨지안', abv: 7 }))).every((g) => kindOf(BU.get(g.id) ?? base(g.id, { cat: 'beer' })) === 'belgian'));
-  assert.deepEqual((await guidesFor(base('wine_x', { cat: 'wine', cl: 'white', en: '카베르네 소비뇽', abv: 13.8 }))).map((g) => g.id), ['wine_037250', 'wine_076698', 'wine_028151']);
+  // 와인은 추정 도수로 줄을 세우지 않는다 — 널리 알려진 술이 먼저
+  for (const abv of [13.8, 14.5]) assert.deepEqual((await guidesFor(base('wine_x', { cat: 'wine', cl: 'white', en: '카베르네 소비뇽', abv }))).map((g) => g.id), ['wine_037250', 'wine_072420', 'wine_076698']);
   // 같은 와인의 다른 빈티지는 한 번만
   const sb = await guidesFor(base('wine_y', { cat: 'wine', en: '소비뇽 블랑', abv: 12.5 }));
   assert.equal(new Set(sb.map((g) => nameKey(g.names))).size, 3);

@@ -2,6 +2,7 @@
 // 로그인 계정에서만 보인다. 상세에서 돌아오거나 시음 기록이 바뀌면(잠시 뒤 한 번) 다시 불러온다.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
+import { abvText } from '../data/abv';
 import { BU } from '../data/bottles';
 import { useBU } from '../state/store';
 import { C, ink } from '../theme/tokens';
@@ -49,7 +50,7 @@ function SavedRow({ it, onPress }: { it: CollectionItem; onPress: () => void }) 
   const local = BU.resolve(it.product.id);
   const cat = local?.cat || serverToDogam(it.product).cat;
   const country = it.product.country && (getLang() === 'ko' || !/[가-힣]/.test(it.product.country)) ? it.product.country : '';
-  const meta = [BU.cats[cat].ko, country, it.product.abv ? it.product.abv + '%' : ''].filter(Boolean).join(' · ');
+  const meta = [BU.cats[cat].ko, country, abvText({ id: it.product.id, cat, abv: it.product.abv })].filter(Boolean).join(' · ');
   return (
     <Pressable onPress={onPress} accessibilityRole="button">
       {({ pressed }) => (

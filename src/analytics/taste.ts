@@ -1,5 +1,6 @@
 // taste.ts — U1 취향 리포트 집계. 시음 레코드에서 취향 프로필(6축 레이더·믹스·변화·근거) 산출.
 // 6축은 계열(cluster) → 근사 매핑으로 유도. 실 per-bottle 레이더 데이터셋이 오면 record.radar를 우선 사용.
+import { averageAbv } from '../data/abv';
 import { BU } from '../data/bottles';
 import type { TastedRecord, Cat } from '../data/bottles';
 import { getLang, tr } from '../i18n';
@@ -75,8 +76,7 @@ export function tasteProfile(records: TastedRecord[]): TasteProfile {
   const clMix: MixItem[] = Object.entries(clCnt).sort((a, b) => b[1] - a[1]).slice(0, 6)
     .map(([cl, count]) => ({ key: cl, label: (BU.clusters[cl] && BU.clusters[cl].ko) || cl, count, color: '#d6006c' }));
 
-  const withAbv = records.filter((r) => r.abv != null);
-  const avgAbv = withAbv.length ? (withAbv.reduce((s, r) => s + (r.abv as number), 0) / withAbv.length).toFixed(1) + '%' : '—';
+  const avgAbv = averageAbv(records);
 
   let change: string | null = null;
   const shift = tasteShift(records);

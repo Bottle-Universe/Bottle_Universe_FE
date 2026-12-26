@@ -5,6 +5,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, FlatList, Keyboard, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
+import { abvText } from '../data/abv';
 import { BU, Cat } from '../data/bottles';
 import { countryName } from '../data/dogam';
 import { AtlasTabIcon, RecoFabIcon, SearchIcon } from '../components/Icons';
@@ -43,7 +44,7 @@ function MineView({ paddingTop, paddingBottom }: { paddingTop: number; paddingBo
     const counts = new Map<Cat, number>();
     const records = BU.tastedList().map(r => {
       counts.set(r.cat, (counts.get(r.cat) ?? 0) + 1);
-      const meta = [BU.cats[r.cat].ko, r.iso && countryName(r.iso), r.abv != null && r.abv + '%'].filter(Boolean).join(' · ');
+      const meta = [BU.cats[r.cat].ko, r.iso && countryName(r.iso), abvText(r)].filter(Boolean).join(' · ');
       return { ...r, meta };
     });
     return { records, counts };
