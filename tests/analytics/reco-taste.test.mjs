@@ -53,6 +53,33 @@ test('시음 0개면 전부 starter 이고 "내 취향" 표시가 아니다', ()
   assert.ok(today.every((t) => t.kind === 'starter' && !t.cross));
 });
 
+test('시음 0개면 마시기 편한 위스키만 나온다 — 고도수·피트 제외', () => {
+  // 하나씩 숨겨 가며 끝까지 확인: 목록을 다 숨겨도 센 술이 "입문"으로 나오면 안 된다
+  const hidden = new Set();
+  for (let i = 0; i < 15; i++) {
+    const { today } = recommend([], { hidden });
+    assert.equal(today.length, TODAY_MAX);
+    for (const t of today) {
+      const b = BU.get(t.id);
+      assert.ok(b.cl !== 'peat' && b.abv <= 46, `${b.names.n} ${b.abv}%`);
+    }
+    hidden.add(today[0].id);
+  }
+});
+
+test('시음 0개의 첫 네 병은 모두 위스키이고 추천 이유가 서로 다르다', () => {
+  const { today } = recommend([]);
+  assert.ok(today.every((t) => t.cat === 'whisky'));
+  assert.equal(new Set(today.map((t) => t.reason)).size, TODAY_MAX);
+});
+
+test('시음 0개의 탐험 추천은 위스키가 아닌 서로 다른 주종이다', () => {
+  const { explore } = recommend([]);
+  assert.equal(explore.length, 2);
+  assert.ok(explore.every((t) => t.kind === 'explore' && t.cat !== 'whisky'));
+  assert.equal(new Set(explore.map((t) => t.cat)).size, 2);
+});
+
 test('탐험 추천은 explore 로 표시된다', () => {
   const r = use([rec('whisky_wd_0695', 1)]);
   const { explore } = recommend(r);
