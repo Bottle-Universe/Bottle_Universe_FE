@@ -12,6 +12,7 @@ import { dress } from './cast';
 import { makeOverlay } from './overlay';
 import { makePoster } from './poster';
 import { RecapScene } from './scene';
+import { HALL, makeScore } from './score';
 import { catsOf, planOf, toStars } from './stars';
 import { H, PACE, timeline, W } from './timeline';
 
@@ -26,6 +27,14 @@ export interface RecapOptions {
 
 const folder = () => new Directory(Paths.cache, 'recap');
 export function clearRecap() { try { const d = folder(); if (d.exists) d.delete(); } catch { /* 캐시라 남아도 되고, 다음에 다시 지운다 */ } }
+
+// 소리를 끄고 저장하거나 공유할 때 쓰는 영상 — 공유할 때 보이는 이름이 같도록 폴더만 다르게 둔다
+export async function silence(video: string): Promise<string> {
+  const to = video.replace(/[^/]+$/, 'silent/$&');
+  new Directory(to.replace(/\/[^/]+$/, '')).create({ intermediates: true, idempotent: true });
+  await Native!.strip(video, to);
+  return to;
+}
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 // GPU 는 앱이 앞에 있을 때만 쓴다 — iOS 는 배경에서 그리는 앱을 끝내 버린다. expo-gl 은 쓰던 컨텍스트만 멈춰 주고, 배경에서 새로 만드는 것은 막지 않는다
@@ -55,8 +64,8 @@ export function makeRecap(o: RecapOptions): { cancel: () => void; done: Promise<
     clearRecap();
     const place = new Directory(folder(), String(Date.now())); // 다시 만들었을 때 앞의 이미지가 캐시에서 나오지 않게 매번 새 자리에 쓴다
     place.create({ intermediates: true });
-    const [logo, icon, sea, whisky, clear, red, white, spark, beer, sake] = await Promise.all([
-      require('../../assets/splash-icon.png'), require('../../assets/recap/icon.png'), require('../../assets/recap/sea.jpg'),
+    const [logo, icon, sea, sound, whisky, clear, red, white, spark, beer, sake] = await Promise.all([
+      require('../../assets/splash-icon.png'), require('../../assets/recap/icon.png'), require('../../assets/recap/sea.jpg'), require('../../assets/recap/sound.m4a'),
       require('../../assets/recap/bottles/whisky.png'), require('../../assets/recap/bottles/clear.png'), require('../../assets/recap/bottles/red.png'), require('../../assets/recap/bottles/white.png'),
       require('../../assets/recap/bottles/spark.png'), require('../../assets/recap/bottles/beer.png'), require('../../assets/recap/bottles/sake.png'),
     ].map(local));
@@ -71,6 +80,7 @@ export function makeRecap(o: RecapOptions): { cancel: () => void; done: Promise<
     try {
       const view = scene = new RecapScene(gl, stars, time, radar, deck);
       const options = { records: o.records, names: o.names, nickname: o.nickname, art: { logo, icon }, measure: native.measure }, overlay = makeOverlay(view, options);
+      await native.mix(sound, makeScore(view, overlay.names), HALL, time.film);
       const frames = Math.round(time.film * FPS), total = frames + (o.names ? 8 : 0);
       const pixels = new Uint8Array(W * H * 4);
       const video = new File(place, `${tr('My Universe', '나의 우주')}.mp4`).uri;
@@ -86,7 +96,7 @@ export function makeRecap(o: RecapOptions): { cancel: () => void; done: Promise<
           const t = i / FPS / PACE;
           view.render(t);
           view.read(pixels);
-          const { texts, pics } = overlay(t);
+          const { texts, pics } = overlay.draw(t);
           native.append(pixels, i, texts, pics);
         }
         await native.finish();
