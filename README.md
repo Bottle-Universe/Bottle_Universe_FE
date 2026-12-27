@@ -140,6 +140,7 @@ docs/개발계획서.md         개발 계획서
 - **17만+ 종**(89개국)의 실제 주류 데이터를 국가별 `.dogam` 샤드로 전처리해 번들합니다.
 - 런타임에 통짜 파싱이 불가하므로 빌드 시 `scripts/build-dogam.js`가 원본 CSV → 국가별 샤드 + 요약 인덱스 + 정적 require 맵을 생성합니다.
 - 원본 CSV(100MB+)는 용량 때문에 저장소에서 제외되며, **전처리된 샤드가 포함되어 앱은 그대로 실행**됩니다. 데이터셋을 갱신하려면 CSV를 상위 폴더에 두고 `node scripts/build-dogam.js`를 실행하세요.
+- 와인의 계열(레드·화이트·스파클링)은 `src/data/wine.ts`가 품종과 이름으로 정합니다. 규칙을 고치면 `node scripts/dogam-wine.js`를 실행해 샤드의 계열과 이름만으로는 틀리는 와인의 목록(`assets/dogam/wine.json`)을 다시 만듭니다.
 - 한국어·영어 이름과 검색용 다른 표기는 서버에 넣는 이름 CSV(`product_id,name,name_ko,name_en,aliases`)로 `node scripts/dogam-names.js <CSV 경로>`를 실행해 붙입니다. 샤드를 새로 만들면 이름이 사라지므로, 같은 CSV를 상위 폴더에 `주류_이름.csv`로 두면 `build-dogam.js`가 다시 붙입니다.
 
 ---

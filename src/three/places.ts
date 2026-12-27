@@ -78,15 +78,17 @@ export function pointInRings(rings: Ring[], lon: number, lat: number): boolean {
 }
 
 // 향미 좌표 — 백엔드 명시 좌표(explicit)가 있으면 그걸 쓰고, 없으면 계열 중심 + 결정적 지터 폴백.
+// 와인은 다른 계열의 자리에 있는 백엔드 좌표를 쓰지 않는다: 서버는 와인의 계열을 아직 소개 글로 짐작해, 레드 와인의 좌표가 화이트 자리에 있기도 하다.
+const WINES = ['red', 'white', 'spark'];
+const IN_FAMILY = 1.5; // 서버는 같은 계열의 술을 중심에서 1.3 안에 놓는다(flavor_layout.py)
+const inCube = (v: number) => Math.max(-4.4, Math.min(4.4, v));
 export function flavorPos(id: string, cl: string, explicit?: number[] | null): number[] {
-  if (explicit && explicit.length === 3 && explicit.every((n) => typeof n === 'number' && isFinite(n))) {
-    return explicit.map((v) => Math.max(-4.4, Math.min(4.4, v)));
-  }
   const c = BU.clusters[cl];
-  return [0, 1, 2].map((ax) => {
-    const v = (c ? c.c[ax] * 1.25 : 0) + BU.hash(id, 3 + ax) * 2.3 * (c ? c.s : 1);
-    return Math.max(-4.4, Math.min(4.4, v));
-  });
+  if (explicit && explicit.length === 3 && explicit.every((n) => typeof n === 'number' && isFinite(n))) {
+    const at = explicit.map(inCube);
+    if (!WINES.includes(cl) || Math.hypot(...at.map((v, ax) => v - inCube(c.c[ax] * 1.25))) <= IN_FAMILY) return at;
+  }
+  return [0, 1, 2].map((ax) => inCube((c ? c.c[ax] * 1.25 : 0) + BU.hash(id, 3 + ax) * 2.3 * (c ? c.s : 1)));
 }
 // 위경도 → 지구본 표면에 밀착된 3D 좌표. 기존 BU.ll(반경 2.27)은 globe(GR=2.2)보다 0.07 떠서
 // 회전 시 핀이 지도에서 떨어져 보이는 시차가 생겼음 → 표면 바로 위(GR+0.015)로 스냅해 붙인다.

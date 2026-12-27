@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { rows } = require('./csv-rows');
 const { applyNames, readNames } = require('./dogam-names');
+const { applyWines } = require('./dogam-wine');
 
 const CSV = path.resolve(__dirname, '..', '..', '주류_통합_데이터셋_최종완성.csv');
 const OUT = path.resolve(__dirname, '..', 'assets', 'dogam');
@@ -77,11 +78,7 @@ function clusterFor(cat, s) {
     if (kw(s, ['belgian', 'tripel', 'dubbel', 'quad', 'saison', 'abbey', 'wit', 'lambic', 'sour'])) return 'belgian';
     return 'lager';
   }
-  if (cat === 'wine') {
-    if (kw(s, ['sparkling', 'champagne', 'prosecco', 'brut', 'moscato', 'cava'])) return 'spark';
-    if (kw(s, ['cabernet', 'merlot', 'syrah', 'shiraz', 'pinot noir', 'malbec', 'nebbiolo', 'tempranillo', 'zinfandel', 'sangiovese', 'red blend', 'grenache', ' red'])) return 'red';
-    return 'white';
-  }
+  if (cat === 'wine') return 'white'; // 끝에서 applyWines 가 다시 정한다
   if (cat === 'sake') return kw(s, ['daiginjo', 'ginjo']) ? 'ginjo' : 'junmai';
   return 'light';
 }
@@ -190,6 +187,7 @@ const mapLines = isos.map((iso) => `  '${iso}': require('../../assets/dogam/shar
 const shardTs = `// 자동 생성 (scripts/build-dogam.js) — 국가 ISO id → .dogam 에셋 모듈. 지연 로드용.\n// eslint-disable\nexport const SHARD_ASSETS: Record<string, number> = {\n${mapLines}\n};\n`;
 fs.writeFileSync(path.resolve(__dirname, '..', 'src', 'data', 'shardAssets.ts'), shardTs);
 
+applyWines();
 if (names) applyNames(names);
 else console.log('이름 데이터: 없음 — 도감 데이터에 한국어·영어 이름이 빠집니다 (파일:', NAMES + ')');
 

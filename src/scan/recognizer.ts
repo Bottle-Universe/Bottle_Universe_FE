@@ -13,6 +13,7 @@ import { catKey, cleanField } from './label';
 import { clusterFor } from '../data/adapter';
 import { BU } from '../data/bottles';
 import { styleCluster } from '../data/similar';
+import { wineFamily } from '../data/wineFamily';
 import { starterOf } from '../data/starter';
 import { toNames } from '../data/names';
 import { AuthError, authorizedFetch, getSession, getSessionEpoch } from '../auth';
@@ -131,13 +132,14 @@ interface BackResult {
 }
 
 // clusterFor 의 계열은 소개 글의 낱말로 짐작한 값이라 어긋날 때가 있다 — 이름표도 틀리고 별도 엉뚱한 자리에 뜬다. 분명한 것으로 바로잡는다.
-//   ① 앱이 아는 술은 적어 둔 계열  ② 맥주는 서버의 스타일 이름("hop"이 나온다고 라거가 호피가 되지 않게)
-//   ③ 서버가 '위스키'라고 하면 위스키 계열로만("Original" 속 gin, creamy·tropical 에 끌려 진·리큐르·럼이 되지 않게)
+//   ① 앱이 아는 술은 적어 둔 계열  ② 맥주는 서버의 스타일 이름("hop"이 나온다고 라거가 호피가 되지 않게)  ③ 와인은 품종과 이름
+//   ④ 서버가 '위스키'라고 하면 위스키 계열로만("Original" 속 gin, creamy·tropical 에 끌려 진·리큐르·럼이 되지 않게)
 const SPIRITS = new Set(['rum', 'gin', 'agave', 'vodka', 'liqueur', 'brandy']);
 function familyOf(p: BackProduct, cl: string): string {
   const known = starterOf(String(p.id)) ?? BU.get(String(p.id));
   if (known) return known.cl;
   if (catKey(p.category) === 'beer') return styleCluster('beer', cl, p.variety ?? '');
+  if (catKey(p.category) === 'wine') return wineFamily({ id: String(p.id), n: p.name, sub: p.variety, rg: p.region }) ?? cl;
   if (p.category !== '위스키' || !SPIRITS.has(cl)) return cl;
   return /버번|라이|테네시|아메리칸|bourbon|\brye\b|american/i.test(p.variety ?? '') ? 'bourbon' : 'light';
 }

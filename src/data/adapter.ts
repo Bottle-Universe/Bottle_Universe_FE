@@ -15,6 +15,7 @@
 //   (pandas 프리뷰의 index_col=0 형태 CSV — 빈 첫 헤더 셀 — 도 그대로 처리)
 import { BU } from './bottles';
 import type { Bottle, Cat } from './bottles';
+import { wineByNote, wineCluster } from './wine';
 import { bus } from '../lib/events';
 
 export type AdapterKind = 'wikiliq_spirit' | 'wikiliq_beer' | 'wine_enthusiast' | 'whisky_meta' | 'breweries' | 'bjcp';
@@ -109,11 +110,7 @@ export function clusterFor(cat: Cat, s: string): string {
     if (kw(s, ['belgian', 'tripel', 'dubbel', 'quad', 'saison', 'abbey', 'wit', 'lambic', 'sour'])) return 'belgian';
     return 'lager';
   }
-  if (cat === 'wine') {
-    if (kw(s, ['sparkling', 'champagne', 'prosecco', 'brut', 'moscato', 'cava'])) return 'spark';
-    if (kw(s, ['cabernet', 'merlot', 'syrah', 'shiraz', 'pinot noir', 'malbec', 'nebbiolo', 'tempranillo', 'zinfandel', 'sangiovese', 'red blend', 'grenache', ' red'])) return 'red';
-    return 'white';
-  }
+  if (cat === 'wine') return wineByNote(s); // 와인은 품종과 이름을 먼저 본다(wineFamily.ts) — 그것으로 모를 때만 여기로 온다
   if (cat === 'sake') return kw(s, ['daiginjo', 'ginjo']) ? 'ginjo' : 'junmai';
   return 'light';
 }
@@ -158,7 +155,7 @@ const MAPPERS: Record<MapperKind, Mapper> = {
     const variety = G(row, H, 'variety'), prov = G(row, H, 'province');
     const txt = variety + ' ' + title + ' ' + G(row, H, 'description');
     const notes = [variety, G(row, H, 'region_1') || prov].filter(Boolean);
-    return { name: title.replace(/\s*\(.*\)\s*$/, ''), country: G(row, H, 'country'), provs: [G(row, H, 'region_1'), prov], cat: 'wine', cl: clusterFor('wine', txt),
+    return { name: title.replace(/\s*\(.*\)\s*$/, ''), country: G(row, H, 'country'), provs: [G(row, H, 'region_1'), prov], cat: 'wine', cl: wineCluster(variety, title) ?? clusterFor('wine', txt),
       abv: 13, price: krw(u), notes, _score: parseInt(G(row, H, 'points'), 10) || 0 };
   },
   whisky_meta(row, H) {
