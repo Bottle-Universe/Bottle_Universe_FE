@@ -2,6 +2,7 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { Animated, Image, Modal, Platform, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import Svg, { Circle, Defs, G, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { BU, subtitleOf, type Bottle } from '../data/bottles';
+import { isCutout } from '../catalog/cutout';
 import { abvText } from '../data/abv';
 import { originalName } from '../data/names';
 import { countryName } from '../data/dogam';
@@ -52,29 +53,36 @@ function ArtDefs({ tint, id }: { tint: string; id: string }) {
   );
 }
 
+// 병 뒤의 은은한 빛(glow)과 그 앞의 주종 병 그림(bottle). 배경을 없앤 사진은 병 그림만 빼고 같은 빛 앞에 놓는다
+const OVER = { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 } as const;
+function Backdrop({ cat, tint, box, glow = true, bottle = true }: { cat: Bottle['cat']; tint: string; box: string; glow?: boolean; bottle?: boolean }) {
+  const id = useArtId();
+  return (
+    <Svg width="100%" height="100%" viewBox={box}>
+      <ArtDefs tint={tint} id={id} />
+      {glow && <Circle cx={180} cy={120} r={90} fill={`url(#${id}aura)`} />}
+      {bottle && <BottleArt cat={cat} tint={tint} id={id} />}
+    </Svg>
+  );
+}
+
 // 상품 그림 — 사진이 있든 없든 같은 크기·같은 자리. 사진이 뜨기 전이거나 없으면 주종 병 그림을 보여 준다.
 const ART = { width: 116, height: 148, borderRadius: 18 } as const;
 function ProductArt({ bottle, uri, tint, onFail }: { bottle: Bottle; uri: string | null; tint: string; onFail: () => void }) {
   const [loaded, setLoaded] = useState(false);
   const [open, setOpen] = useState(false);
-  const id = useArtId();
+  const cutout = !!uri && isCutout(uri), waiting = !uri || !loaded;
   const fill = { width: '100%', height: '100%' } as const;
   const art = (
     <View style={{ ...ART, backgroundColor: C.night, overflow: 'hidden' }}>
-      {(!uri || !loaded) && (
-        <Svg width="100%" height="100%" viewBox="96 7 168 214">
-          <ArtDefs tint={tint} id={id} />
-          <Circle cx={180} cy={120} r={90} fill={`url(#${id}aura)`} />
-          <BottleArt cat={bottle.cat} tint={tint} id={id} />
-        </Svg>
-      )}
+      {(waiting || cutout) && <Backdrop cat={bottle.cat} tint={tint} box="96 7 168 214" bottle={waiting} />}
       {!!uri && (
-        <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: loaded ? 1 : 0, backgroundColor: '#fff' }}>
+        <View style={{ ...OVER, opacity: loaded ? 1 : 0, backgroundColor: cutout ? 'transparent' : '#fff' }}>
           {Platform.OS === 'web'
             ? React.createElement('img', { src: uri, alt: bottle.ko, referrerPolicy: 'no-referrer', onLoad: () => setLoaded(true), onError: onFail, style: { ...fill, objectFit: 'contain' } })
             : <Image source={{ uri }} resizeMode="contain" accessibilityLabel={bottle.ko} onLoad={() => setLoaded(true)} onError={onFail} style={fill} />}
           {/* 어두운 화면에서 흰 바탕이 눈부시지 않게 옅게 덮는다 */}
-          <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: paper(6) }} />
+          {!cutout && <View pointerEvents="none" style={{ ...OVER, backgroundColor: paper(6) }} />}
         </View>
       )}
     </View>
@@ -113,7 +121,7 @@ function PhotoViewer({ visible, uri, name, onClose }: { visible: boolean; uri: s
           showsVerticalScrollIndicator={false}
         >
           <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={tr('Close photo', '사진 닫기')} style={{ width, minHeight: height, alignItems: 'center', justifyContent: 'center' }}>
-            <View style={{ ...box, borderRadius: 22, backgroundColor: '#fff', overflow: 'hidden' }}>
+            <View style={{ ...box, borderRadius: 22, backgroundColor: isCutout(uri) ? 'transparent' : '#fff', overflow: 'hidden' }}>
               {Platform.OS === 'web'
                 ? React.createElement('img', { src: uri, alt: name, referrerPolicy: 'no-referrer', style: { width: '100%', height: '100%', objectFit: 'contain' } })
                 : <Image source={{ uri }} resizeMode="contain" accessibilityLabel={name} style={{ width: '100%', height: '100%' }} />}
@@ -180,34 +188,32 @@ export default function BottleDisplay({ bottle: b, uri, masked, note, onCountry 
 export function BottleThumb({ cat, uri, name, height }: { cat: Bottle['cat'] | null; uri?: string | null; name: string; height: number }) {
   const [failed, setFailed] = useState(false);
   const first = useRef(uri).current; // 처음에 사진이 없었으면 병 그림 위로 사진이 떠오른다
-  const id = useArtId();
-  const tint = cat ? CAT_INK[cat] : C.muted;
+  const art = { cat: cat ?? 'whisky', tint: cat ? CAT_INK[cat] : C.muted, box: '90 4 180 220' } as const;
   const photo = uri && !failed ? uri : null;
   return (
     <View style={{ height, borderRadius: 12, backgroundColor: C.night, overflow: 'hidden' }}>
-      {(!photo || !first) && (
-        <Svg width="100%" height="100%" viewBox="90 4 180 220">
-          <ArtDefs tint={tint} id={id} />
-          <Circle cx={180} cy={120} r={90} fill={`url(#${id}aura)`} />
-          <BottleArt cat={cat ?? 'whisky'} tint={tint} id={id} />
-        </Svg>
-      )}
-      {photo && <ThumbPhoto key={photo} uri={photo} name={name} onFail={() => setFailed(true)} />}
+      {photo ? <ThumbPhoto key={photo} uri={photo} name={name} art={art} rise={!first} onFail={() => setFailed(true)} /> : <Backdrop {...art} />}
     </View>
   );
 }
 // 사진이 풀리는 동안 흰 칸이 번쩍이지 않게, 다 풀린 다음에 떠오른다. 한 번 본 사진은 바로 보여 준다
 const seen = new Set<string>();
-function ThumbPhoto({ uri, name, onFail }: { uri: string; name: string; onFail: () => void }) {
+function ThumbPhoto({ uri, name, art, rise, onFail }: { uri: string; name: string; art: { cat: Bottle['cat']; tint: string; box: string }; rise: boolean; onFail: () => void }) {
+  const cutout = isCutout(uri);
   const v = useRef(new Animated.Value(seen.has(uri) ? 1 : 0)).current;
   const show = () => { seen.add(uri); Animated.timing(v, { toValue: 1, duration: motionReduced() ? 0 : 240, useNativeDriver: true }).start(); };
-  const over = { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 } as const, img = { width: '100%', height: '100%' } as const;
+  const img = { width: '100%', height: '100%' } as const;
   return (
-    <Animated.View style={{ ...over, backgroundColor: '#fff', opacity: v }}>
-      {Platform.OS === 'web'
-        ? React.createElement('img', { src: uri, alt: name, referrerPolicy: 'no-referrer', onLoad: show, onError: onFail, style: { ...img, objectFit: 'contain' } })
-        : <Image source={{ uri }} resizeMode="contain" accessibilityIgnoresInvertColors onLoad={show} onError={onFail} style={img} />}
-      <View pointerEvents="none" style={{ ...over, backgroundColor: paper(6) }} />
-    </Animated.View>
+    <>
+      {cutout && <View style={OVER}><Backdrop {...art} bottle={false} /></View>}
+      {/* 배경을 없앤 사진은 뒤가 비쳐서, 사진이 떠오르는 만큼 병 그림이 물러난다 */}
+      {rise && <Animated.View style={{ ...OVER, opacity: cutout ? v.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) : 1 }}><Backdrop {...art} glow={!cutout} /></Animated.View>}
+      <Animated.View style={{ ...OVER, backgroundColor: cutout ? 'transparent' : '#fff', opacity: v }}>
+        {Platform.OS === 'web'
+          ? React.createElement('img', { src: uri, alt: name, referrerPolicy: 'no-referrer', onLoad: show, onError: onFail, style: { ...img, objectFit: 'contain' } })
+          : <Image source={{ uri }} resizeMode="contain" accessibilityIgnoresInvertColors onLoad={show} onError={onFail} style={img} />}
+        {!cutout && <View pointerEvents="none" style={{ ...OVER, backgroundColor: paper(6) }} />}
+      </Animated.View>
+    </>
   );
 }

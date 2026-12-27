@@ -7,6 +7,7 @@ import { mockFetch, reply, loginBody } from '../auth/helpers.mjs';
 const S = await import('../../src/auth/session.ts');
 const K = await import('../../src/catalog/api.ts');
 const A = await import('../../src/data/atlas.ts');
+const { isCutout } = await import('../../src/catalog/cutout.ts');
 const { setLang } = await import('../../src/i18n/index.ts');
 const { reviewApi, ReviewError } = await import('../../src/reviews/api.ts');
 const { reviewApi: reviewApiPubOff } = await import('../../src/reviews/api.ts?flags=pub0');
@@ -220,4 +221,11 @@ test('listMine: GET /v1/users/me/reviews, 상품 정보 포함, 비로그인은 
   assert.equal(p.items[0].productId, PID);
   await S.clearSession();
   await assert.rejects(reviewApi.listMine(), (e) => e.code === 'login_required');
+});
+
+test('배경을 없앤 병 사진은 주소의 폴더로 가린다', () => {
+  const base = 'https://images.example.com/products';
+  for (const uri of [`${base}/cutout/${PID}-0123456789ab.webp`, `${base}/cutout/${PID}-0123456789ab.webp?v=2`]) assert.equal(isCutout(uri), true, uri);
+  // 흰 바탕 사진, 파일 이름이 없는 주소, 주소 뒤에 붙은 말에만 폴더 이름이 있는 주소
+  for (const uri of [`${base}/${PID}-0123456789ab.webp`, `${base}/cutout-${PID}.webp`, `${base}/cutout/`, `${base}/${PID}.webp?next=/products/cutout/a.webp`, '']) assert.equal(isCutout(uri), false, uri);
 });
