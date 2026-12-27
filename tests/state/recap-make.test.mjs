@@ -119,6 +119,15 @@ test('영상을 마무리하는 사이 앱을 나가면 돌아온 뒤에 이미�
   assert.equal(glStub.used.background, undefined);
 });
 
+test('영상을 마무리하는 사이 취소해도 다 쓴 파일이 남지 않는다', async () => {
+  let job = null;
+  on.finish = () => job.cancel();
+  job = make();
+  assert.equal(await job.done, null);
+  assert.deepEqual(names(), ['mix', 'start', 'append', 'finish', 'cancel']);
+  assert.deepEqual(left(), []);
+});
+
 test('취소하자마자 앱을 나가도 GL 은 돌아온 뒤에 치운다', async () => {
   let job = null;
   on.append = (i) => { if (i === 9) { job.cancel(); AppState.__set('background'); } };
@@ -142,4 +151,14 @@ test('쓰기에 실패하면 한 번은 조용히 다시 하고, 또 실패하�
   assert.deepEqual(names(), ['mix', 'start', 'append', 'start', 'append', 'cancel']); // 섞어 둔 소리는 다시 쓴다
   assert.deepEqual(left(), []);
   assert.equal(glStub.contexts.gone, glStub.contexts.made);
+});
+
+test('소리를 섞지 못하면 소리 없는 영상을 만들지 않고 알린다. 다시 누르면 만든다', async () => {
+  on.mix = () => { throw new Error('sound'); };
+  await assert.rejects(make().done, /sound/);
+  assert.deepEqual(names(), ['mix', 'cancel']);
+  assert.deepEqual(left(), []);
+  assert.deepEqual(glStub.contexts, { made: 1, gone: 1 });
+  on = {};
+  assert.ok(await make().done);
 });

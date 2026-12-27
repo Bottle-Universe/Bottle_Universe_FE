@@ -216,8 +216,10 @@ function Ready({ recap, onClose, onEdit }: { recap: Recap; onClose: () => void; 
       )}
       <View style={{ flex: 1, alignItems: 'center' }}>
         <View style={{ width: w, height: h, borderRadius: 18, borderWidth: 1, borderColor: C.neutral200, overflow: 'hidden', backgroundColor: C.night }}>
-          {/* 영상은 이미지를 보는 동안에도 남겨 둔다 — 돌아왔을 때 검은 화면이 스치지 않게 */}
-          <Player uri={video} on={!still} />
+          {/* 영상은 이미지를 보는 동안에도 남겨 둔다 — 돌아왔을 때 검은 화면이 스치지 않게. 가려진 재생 버튼은 VoiceOver 도 고르지 못하게 한다 */}
+          <View pointerEvents={still ? 'none' : 'auto'} accessibilityElementsHidden={still} importantForAccessibility={still ? 'no-hide-descendants' : 'auto'} style={StyleSheet.absoluteFill}>
+            <Player uri={video} on={!still} />
+          </View>
           {still && !!image && <Image source={{ uri: image }} fadeDuration={0} style={[StyleSheet.absoluteFill, { width: w, height: h }]} accessibilityLabel={tr('Image of my universe', '나의 우주 이미지')} />}
         </View>
       </View>

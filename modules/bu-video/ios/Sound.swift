@@ -15,6 +15,7 @@ struct NoteItem: Record {
   @Field var high: Double = 0
   @Field var attack: Double = 0
   @Field var release: Double = 0
+  var all: [Double] { [at, from, long, rate, gain, wet, pan, low, high, attack, release] }
 }
 
 internal final class SoundMixException: Exception {
@@ -31,6 +32,8 @@ final class Sound {
   private var count: Int { samples.count / 2 }
 
   init(_ file: URL, _ notes: [NoteItem], hall: (from: Double, long: Double), seconds: Double) throws {
+    // NaN 이나 무한대를 정수로 바꾸면 앱이 꺼진다. 섞기 전에 걸러 오류로 알린다
+    guard seconds <= 600, ([seconds, hall.from, hall.long] + notes.flatMap(\.all)).allSatisfy({ abs($0) < 1e6 }) else { throw SoundMixException() }
     var layout = AudioStreamBasicDescription(
       mSampleRate: Sound.hz, mFormatID: kAudioFormatLinearPCM, mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
       mBytesPerPacket: 8, mFramesPerPacket: 1, mBytesPerFrame: 8, mChannelsPerFrame: 2, mBitsPerChannel: 32, mReserved: 0
@@ -146,7 +149,8 @@ final class Sound {
   private static func master(_ left: [Float], _ right: [Float], _ seconds: Double) -> [Float] {
     let n = left.count, top = pow(10, Float(-1.6) / 20), look = 192 // 봉우리의 한계 · 봉우리를 미리 알아채는 만큼(4ms)
     let up = Float(1 - exp(-1 / (0.03 * hz))), down = Float(1 - exp(-1 / (0.3 * hz))) // 큰 소리를 알아채는 빠르기 · 놓아주는 빠르기
-    var out = [Float](repeating: 0, count: n * 2), peak = [Float](repeating: 0, count: n + look), ahead = [Float](repeating: 0, count: n), level: Float = 0
+    // vDSP_vswmax 는 답을 n 개만 내주지만, 읽을 자리와 쓸 자리 모두 뒤에 look 칸이 더 있어야 한다
+    var out = [Float](repeating: 0, count: n * 2), peak = [Float](repeating: 0, count: n + look), ahead = [Float](repeating: 0, count: n + look), level: Float = 0
     for i in 0..<n {
       let t = Double(i) / hz, gate = Float(min(1, t / 0.02) * pow(min(1, max(0, (seconds - t) / 0.7)), 1.5)), l = left[i] * gate, r = right[i] * gate, energy = (l * l + r * r) / 2
       level += (energy - level) * (energy > level ? up : down)
@@ -169,8 +173,8 @@ final class Sound {
   // ── 영상에 넣기 ── 처음부터 다시 쓸 때는 rewind
   func rewind() { sent = 0 }
 
-  // 지금 받아 주는 만큼 넣는다. 다 넣었으면 true
-  func feed(_ input: AVAssetWriterInput) -> Bool {
+  // 지금 받아 주는 만큼 넣는다. 다 넣었으면 true. 메모리가 모자라 넣을 것을 만들지 못하면, 인코더가 바쁜 줄 알고 기다리지 않게 바로 알린다
+  func feed(_ input: AVAssetWriterInput) throws -> Bool {
     while sent < count, input.isReadyForMoreMediaData {
       let n = min(9600, count - sent), bytes = n * 8
       var block: CMBlockBuffer?, packet: CMSampleBuffer?
@@ -178,13 +182,14 @@ final class Sound {
         allocator: nil, memoryBlock: nil, blockLength: bytes, blockAllocator: nil, customBlockSource: nil, offsetToData: 0, dataLength: bytes,
         flags: kCMBlockBufferAssureMemoryNowFlag, blockBufferOut: &block
       )
-      guard let block else { return false }
-      samples.withUnsafeBufferPointer { _ = CMBlockBufferReplaceDataBytes(with: $0.baseAddress! + sent * 2, blockBuffer: block, offsetIntoDestination: 0, dataLength: bytes) }
+      guard let block else { throw SoundMixException() }
+      let copied = samples.withUnsafeBufferPointer { CMBlockBufferReplaceDataBytes(with: $0.baseAddress! + sent * 2, blockBuffer: block, offsetIntoDestination: 0, dataLength: bytes) }
       CMAudioSampleBufferCreateReadyWithPacketDescriptions(
         allocator: nil, dataBuffer: block, formatDescription: format, sampleCount: n, presentationTimeStamp: CMTime(value: CMTimeValue(sent), timescale: CMTimeScale(Sound.hz)),
         packetDescriptions: nil, sampleBufferOut: &packet
       )
-      guard let packet, input.append(packet) else { return false }
+      guard copied == kCMBlockBufferNoErr, let packet else { throw SoundMixException() }
+      guard input.append(packet) else { return false } // 영상 쓰기가 실패한 것이다. 기다리는 쪽(wait)이 까닭을 읽어 알린다
       sent += n
       if sent == count { input.markAsFinished() } // 끝났다고 바로 알려야 한다. 그러지 않으면 마지막 그림들이 오지 않을 소리를 기다리다 멈춘다
     }

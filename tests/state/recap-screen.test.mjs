@@ -103,6 +103,27 @@ test('미리보기는 소리를 끈 채로 시작하고, 이미지를 보는 동
   assert.equal(player.muted, true);
 });
 
+test('소리를 켠 뒤 다시 만들면, 새 영상도 소리를 끈 채로 시작한다', async () => {
+  await preview();
+  await press('소리 켜기');
+  await press('바꾸기');
+  await press('영상 만들기');
+  await act(async () => { recapMake.jobs.at(-1).finish({ ...FILMS, video: 'file:///v2.mp4' }); });
+  assert.equal(player.muted, true);
+  assert.ok(find((p) => p.accessibilityLabel === '소리 켜기'));
+});
+
+test('이미지를 보는 동안에는 그 뒤의 영상을 누르거나 읽을 수 없다', async () => {
+  await preview();
+  const behind = () => find((p) => p.children?.props?.uri === FILMS.video);
+  const state = () => [behind().pointerEvents, behind().accessibilityElementsHidden, behind().importantForAccessibility];
+  assert.deepEqual(state(), ['auto', false, 'auto']);
+  await press('이미지');
+  assert.deepEqual(state(), ['none', true, 'no-hide-descendants']);
+  await press('영상');
+  assert.deepEqual(state(), ['auto', false, 'auto']);
+});
+
 test('화면을 열 때와 닫을 때 파일을 지우고, 만들던 중이면 멈춘다', async () => {
   await mount();
   assert.equal(recapMake.cleared.times, 1);

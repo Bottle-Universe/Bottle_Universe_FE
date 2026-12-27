@@ -115,7 +115,7 @@ public final class BuVideoModule: Module {
     Function("append") { (pixels: Uint8Array, frame: Int, texts: [TextItem], pics: [PicItem]) in
       guard let movie = self.movie else { throw VideoWriteException("not started") }
       try self.wait(movie) { // 소리가 뒤처지면 그림도 받아 주지 않으므로, 소리를 먼저 받아 주는 만큼 넣는다
-        if let audio = movie.audio { _ = self.sound?.feed(audio) }
+        if let audio = movie.audio { _ = try self.sound?.feed(audio) }
         return movie.input.isReadyForMoreMediaData
       }
       try autoreleasepool {
@@ -141,7 +141,7 @@ public final class BuVideoModule: Module {
       self.keepAwake(false)
       movie.input.markAsFinished()
       if let audio = movie.audio, let sound = self.sound {
-        do { try self.wait(movie) { sound.feed(audio) } } catch {
+        do { try self.wait(movie) { try sound.feed(audio) } } catch {
           movie.writer.cancelWriting()
           promise.reject(error)
           return
@@ -213,9 +213,9 @@ public final class BuVideoModule: Module {
   }
 
   // 인코더가 앞의 것을 소화할 때까지 기다린다. 앱이 배경으로 가 인코더가 멈추면 끝없이 기다리지 않고 알린다.
-  private func wait(_ movie: Movie, until ready: () -> Bool) throws {
+  private func wait(_ movie: Movie, until ready: () throws -> Bool) throws {
     let limit = CACurrentMediaTime() + 20
-    while !ready() {
+    while try !ready() {
       guard movie.writer.status == .writing, CACurrentMediaTime() < limit else { throw failure(movie.writer) }
       usleep(500)
     }
