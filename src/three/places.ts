@@ -78,13 +78,14 @@ export function pointInRings(rings: Ring[], lon: number, lat: number): boolean {
 }
 
 // 향미 좌표 — 백엔드 명시 좌표(explicit)가 있으면 그걸 쓰고, 없으면 계열 중심 + 결정적 지터 폴백.
+// [0, 0, 0]은 좌표가 아니라 빈칸이다: 예전 앱이 상세 화면에서 등록한 기록에 그렇게 남아 있다.
 // 와인은 다른 계열의 자리에 있는 백엔드 좌표를 쓰지 않는다: 서버는 와인의 계열을 아직 소개 글로 짐작해, 레드 와인의 좌표가 화이트 자리에 있기도 하다.
 const WINES = ['red', 'white', 'spark'];
 const IN_FAMILY = 1.5; // 서버는 같은 계열의 술을 중심에서 1.3 안에 놓는다(flavor_layout.py)
 const inCube = (v: number) => Math.max(-4.4, Math.min(4.4, v));
 export function flavorPos(id: string, cl: string, explicit?: number[] | null): number[] {
   const c = BU.clusters[cl];
-  if (explicit && explicit.length === 3 && explicit.every((n) => typeof n === 'number' && isFinite(n))) {
+  if (explicit && explicit.length === 3 && explicit.some((n) => n !== 0) && explicit.every((n) => typeof n === 'number' && isFinite(n))) {
     const at = explicit.map(inCube);
     if (!WINES.includes(cl) || Math.hypot(...at.map((v, ax) => v - inCube(c.c[ax] * 1.25))) <= IN_FAMILY) return at;
   }
