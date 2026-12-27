@@ -6,12 +6,12 @@ import * as Haptics from 'expo-haptics';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import BuVideo from '../../modules/bu-video';
 import { Btn, CLOSE_BAR_H, CloseBar, T } from '../components/ui';
-import { PlayIcon } from '../components/Icons';
+import { PlayIcon, SoundIcon } from '../components/Icons';
 import { Cosmos } from '../components/Cosmos';
 import { ease, motionReduced, Reveal } from '../components/Motion';
 import { getSession } from '../auth';
 import { BU } from '../data/bottles';
-import { clearRecap, makeRecap } from '../recap/make';
+import { clearRecap, makeRecap, silence } from '../recap/make';
 import type { Recap } from '../recap/make';
 import { useBU } from '../state/store';
 import { C, ink, paper, radius, shadow } from '../theme/tokens';
@@ -179,17 +179,24 @@ function Ready({ recap, onClose, onEdit }: { recap: Recap; onClose: () => void; 
   const { bottom } = useAtlasInsets();
   const { width, height } = useWindowDimensions();
   const [still, setStill] = useState(false); // 영상 | 이미지
-  const [kept, setKept] = useState<string[]>([]); // 사진 앱에 넣은 파일
+  const [muted, setMuted] = useState(false); // 소리를 끄면 저장하고 공유하는 영상에도 소리가 없다
+  const [kept, setKept] = useState<string[]>([]); // 사진 앱에 넣은 것
   const [busy, setBusy] = useState(false);
+  const silent = useRef<Promise<string> | null>(null); // 소리 없는 영상. 처음 쓸 때 한 번만 만든다
   const { video, image } = recap;
   const h = Math.min(height - CLOSE_BAR_H - (image ? 56 : 0) - (bottom + 90), ((width - 44) * 16) / 9), w = (h * 9) / 16;
-  const file = still && image ? image : video, done = kept.includes(file); // 지금 보이는 것을 저장하고 공유한다
+  const now = still && image ? 'image' : muted ? 'silent' : 'video', done = kept.includes(now); // 지금 보이고 들리는 대로 저장하고 공유한다
 
+  const output = async () => {
+    if (now !== 'silent') return now === 'image' ? image! : video;
+    silent.current ??= silence(video);
+    try { return await silent.current; } catch (e) { silent.current = null; throw e; }
+  };
   const save = async () => {
     setBusy(true);
     try {
-      await BuVideo!.save(file, !still);
-      setKept((k) => [...k, file]);
+      await BuVideo!.save(await output(), now !== 'image');
+      setKept((k) => [...k, now]);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     } catch (e) {
       if ((e as { code?: string }).code === 'ERR_PHOTOS_DENIED') {
@@ -199,6 +206,14 @@ function Ready({ recap, onClose, onEdit }: { recap: Recap; onClose: () => void; 
         ]);
       } else Alert.alert(tr('Could not save', '저장하지 못했어요'), tr('Check your storage and try again.', '저장 공간을 확인하고 다시 시도해 주세요.'));
     } finally { setBusy(false); }
+  };
+  const share = async () => {
+    if (busy) return;
+    if (now === 'silent') setBusy(true); // 만드는 동안 화면을 닫아 파일이 지워지지 않게 한다
+    const url = await output().catch(() => null);
+    setBusy(false);
+    if (url) Share.share({ url }).catch(() => {});
+    else Alert.alert(tr('Could not share', '공유하지 못했어요'), tr('Check your storage and try again.', '저장 공간을 확인하고 다시 시도해 주세요.'));
   };
 
   return (
@@ -216,40 +231,53 @@ function Ready({ recap, onClose, onEdit }: { recap: Recap; onClose: () => void; 
       )}
       <View style={{ flex: 1, alignItems: 'center' }}>
         <View style={{ width: w, height: h, borderRadius: 18, borderWidth: 1, borderColor: C.neutral200, overflow: 'hidden', backgroundColor: C.night }}>
-          {/* 영상은 이미지를 보는 동안에도 남겨 둔다 — 돌아왔을 때 검은 화면이 스치지 않게 */}
-          <Player uri={video} on={!still} />
+          {/* 영상은 이미지를 보는 동안에도 남겨 둔다 — 돌아왔을 때 검은 화면이 스치지 않게. 가려진 재생 버튼은 VoiceOver 도 고르지 못하게 한다 */}
+          <View pointerEvents={still ? 'none' : 'auto'} accessibilityElementsHidden={still} importantForAccessibility={still ? 'no-hide-descendants' : 'auto'} style={StyleSheet.absoluteFill}>
+            <Player uri={video} on={!still} muted={muted} onMuted={setMuted} />
+          </View>
           {still && !!image && <Image source={{ uri: image }} fadeDuration={0} style={[StyleSheet.absoluteFill, { width: w, height: h }]} accessibilityLabel={tr('Image of my universe', '나의 우주 이미지')} />}
         </View>
       </View>
       <View style={{ flexDirection: 'row', gap: 10, paddingHorizontal: 22, paddingBottom: bottom + 14 }}>
         <Btn kind="secondary" block disabled={busy || done} onPress={save} style={{ flex: 1 }}
           label={done ? tr('Saved', '저장됨') : tr('Save', '저장')} />
-        <Btn block onPress={() => { Share.share({ url: file }).catch(() => {}); }} style={{ flex: 1.5 }} label={tr('Share', '공유하기')} />
+        <Btn block onPress={share} style={{ flex: 1.5 }} label={tr('Share', '공유하기')} />
       </View>
     </Reveal>
   );
 }
 
-function Player({ uri, on }: { uri: string; on: boolean }) {
+function Player({ uri, on, muted, onMuted }: { uri: string; on: boolean; muted: boolean; onMuted: (muted: boolean) => void }) {
   const [paused, setPaused] = useState(motionReduced);
-  const player = useVideoPlayer(uri, (p) => { p.loop = true; p.muted = true; p.keepScreenOnWhilePlaying = false; });
+  const player = useVideoPlayer(uri, (p) => { p.loop = true; p.muted = muted; p.keepScreenOnWhilePlaying = false; });
   useEffect(() => {
     const sync = () => { if (on && !paused && AppState.currentState === 'active') player.play(); else player.pause(); };
     sync();
     const app = AppState.addEventListener('change', sync); // 공유하러 다른 앱에 다녀오면 이어서 재생한다
     return () => app.remove();
   }, [player, on, paused]);
+  const toggle = () => { player.muted = !muted; onMuted(!muted); if (muted) setPaused(false); }; // 멈춰 둔 채로 소리를 켜면 다시 재생한다
   return (
-    <Pressable onPress={() => setPaused((p) => !p)} accessibilityRole="button" accessibilityLabel={paused ? tr('Play', '재생') : tr('Pause', '일시정지')}
-      style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}>
-      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-        <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} playsInline allowsVideoFrameAnalysis={false} />
-      </View>
-      {paused && (
-        <View pointerEvents="none" style={{ width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center', backgroundColor: paper(60) }}>
-          <PlayIcon size={28} color={C.text} />
+    <>
+      <Pressable onPress={() => setPaused((p) => !p)} accessibilityRole="button" accessibilityLabel={paused ? tr('Play', '재생') : tr('Pause', '일시정지')}
+        style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}>
+        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+          <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} playsInline allowsVideoFrameAnalysis={false} />
         </View>
+        {paused && (
+          <View pointerEvents="none" style={{ width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center', backgroundColor: paper(60) }}>
+            <PlayIcon size={28} color={C.text} />
+          </View>
+        )}
+      </Pressable>
+      {on && ( // 영상의 맨 위는 늘 비어 있어(overlay.ts) 글자를 가리지 않는다
+        <Pressable onPress={toggle} hitSlop={8} accessibilityRole="button" accessibilityLabel={muted ? tr('Unmute', '소리 켜기') : tr('Mute', '소리 끄기')}
+          accessibilityHint={muted ? undefined : tr('Saves and shares the video without sound', '소리 없는 영상으로 저장하고 공유해요')}
+          style={{ position: 'absolute', top: 10, right: 10, height: 36, minWidth: 36, paddingHorizontal: 9, borderRadius: 18, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, backgroundColor: paper(60) }}>
+          <SoundIcon size={18} color={C.text} off={muted} />
+          {muted && <T sb style={{ fontSize: 13 }}>{tr('No sound', '소리 없는 영상')}</T>}
+        </Pressable>
       )}
-    </Pressable>
+    </>
   );
 }

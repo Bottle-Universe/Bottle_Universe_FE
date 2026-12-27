@@ -3,9 +3,10 @@
 // 2막 별들의 고향: 별자리의 선이 풀리며 별들이 한꺼번에 떨어진다 → 아래에서 떠오른 지구의 저마다의 고향에 내려앉아 나라에 불을 켠다.
 // 3막 숫자로 본 우주: 지구로 내려가 지평선 위에서 몇 종인지 센다 → 내가 만난 술의 카드가 여러 열로 엇갈려 흐르다 멈추고, 주요 술이 한 장씩 벽에서 나와 커진다 → 주종의 띠가 솟아 카드를 덮는다 → 띠가 저마다 말려 내 취향을 이루는 향과 맛의 행성이 된다 → 행성들이 별로 흩어져 내 우주가 되어 천천히 돈다.
 // 끝: 아래에 있던 로고가 떠오르며 커지고, 우주는 병 속으로 들어간다. 앱 소개로 마친다.
-// 보여 줄 것이 없는 장면은 빼고 뒤를 당긴다.
+// 보여 줄 것이 없는 장면은 빼고 뒤를 당긴다. 장면은 모두 배경 음악(score.ts)의 박자에 맞춰 넘어간다.
 export const W = 1080, H = 1920;
 export const PACE = 1.2; // 시간표의 1초를 영상에서는 이만큼 늘려 보여 준다 — 모든 장면이 같은 비율로 느긋해진다
+export const BEAT = 0.6; // 배경 음악의 한 박. 영상에서는 0.72초(1분에 83박)다
 
 // far: 별자리가 화면에 꽉 차게 보이는 거리 · globe: 지구본에서 고향들을 도는 데 걸리는 시간(0이면 지구본 없이) · cast: 크게 보여 줄 주요 술의 수(0이면 카드의 벽 없이) · mix: 주종 비율을 보여 준다 · taste: 내 취향을 이루는 향과 맛을 보여 준다
 export interface Plan { far: number; globe: number; cast: number; mix: boolean; taste: boolean }
@@ -30,20 +31,18 @@ export const COLS = 3; // 술 카드의 벽을 이루는 열의 수
 export type Timeline = ReturnType<typeof timeline>;
 export function timeline(plan: Plan) {
   const land = plan.globe > 0;
-  const rise = 1, born = 1.45; // 제목이 올라가기 시작하는 때 · 첫 별이 켜지는 때
-  const grow = 2.4, grown = 4.1; // 다음 별들이 켜지기 시작하는 때 · 별자리가 다 이어진 때
-  const fall = land ? grown + 0.35 : NEVER, globe = land ? fall + 1.45 : NEVER; // 별들이 떨어지기 시작하는 때 · 첫 별이 고향에 닿는 때
-  const landed = land ? globe + Math.max(0.3, plan.globe + 0.08) : NEVER; // 마지막 나라가 켜지는 때
-  const dive = land ? landed + 0.42 : grown + 0.45; // 지평선으로 내려가기 시작하는 때
-  const count = dive + 0.65; // 지평선 위에 닿은 때 — 이 뒤에서 장면을 갈아 끼운다
-  let at = count + 0.76; // 여기까지 이어 붙였다
-  const cast = plan.cast ? at : NEVER, each = plan.cast > 1 ? 1.2 : 2; // 카드의 열들이 흐르기 시작하는 때 · 주요 술 하나를 보는 시간
-  const stops = Array.from({ length: COLS }, (_, k) => cast + 1.4 + 0.18 * k); // 열이 왼쪽부터 하나씩 멈추는 때
-  const zoom = cast + (plan.cast > 1 ? stops[COLS - 1] - cast + 0.3 : 0.2), turns = Array.from({ length: Math.max(0, plan.cast - 1) }, (_, k) => zoom + each * (k + 1)); // 첫 카드가 벽에서 나와 커지기 시작하는 때 · 다음 카드로 옮겨 가는 때들
-  if (plan.cast) at = zoom + each * plan.cast + 0.06;
-  const bands = plan.mix ? at : NEVER; if (plan.mix) at = bands + 1.38; // 지평선이 주종의 띠로 갈라지는 때
-  const taste = plan.taste ? at : NEVER; if (plan.taste) at = taste + 2.15; // 띠가 행성으로 말리는 때
-  const finale = at, outro = finale + 5, end = outro + 3.3; // 내 우주가 떠올라 도는 때 · 로고가 커지기 시작하는 때 · 스토어 안내까지 다 읽고 끝나는 때
+  const rise = 1, born = 1.45, on = (beats: number) => born + BEAT * beats; // 제목이 올라가기 시작하는 때 · 첫 별이 켜지는 때. 음악의 첫 박이다
+  const grow = on(2), grown = on(5); // 다음 별들이 켜지기 시작하는 때 · 별자리가 다 이어진 때
+  const fall = land ? on(5.5) : NEVER, globe = land ? on(8) : NEVER; // 별들이 떨어지기 시작하는 때 · 첫 별이 고향에 닿는 때
+  let at = land ? globe + BEAT * Math.max(4, Math.ceil((plan.globe + 1.91) / BEAT - 1e-6)) : on(8.5); // 여기까지 이어 붙였다 — 고향들을 다 돌고, 지평선으로 내려가 몇 종인지 셀 만큼
+  const count = at - 0.76, dive = count - 0.65, landed = land ? dive - 0.42 : NEVER; // 지평선 위에 닿은 때, 이 뒤에서 장면을 갈아 끼운다 · 지평선으로 내려가기 시작하는 때 · 마지막 나라가 켜지는 때
+  const cast = plan.cast ? at : NEVER, each = BEAT * (plan.cast > 1 ? 2 : 3.5); // 카드의 열들이 흐르기 시작하는 때 · 주요 술 하나를 보는 시간
+  const stops = Array.from({ length: COLS }, (_, k) => cast + BEAT * (3 + k / 4)); // 열이 왼쪽부터 하나씩 멈추는 때
+  const zoom = cast + BEAT * (plan.cast > 1 ? 4 : 0.5), turns = Array.from({ length: Math.max(0, plan.cast - 1) }, (_, k) => zoom + each * (k + 1)); // 첫 카드가 벽에서 나와 커지기 시작하는 때 · 다음 카드로 옮겨 가는 때들
+  if (plan.cast) at = zoom + each * plan.cast;
+  const bands = plan.mix ? at : NEVER; if (plan.mix) at = bands + BEAT * 2.5; // 지평선이 주종의 띠로 갈라지는 때
+  const taste = plan.taste ? at : NEVER; if (plan.taste) at = taste + BEAT * 3.5; // 띠가 행성으로 말리는 때
+  const finale = at, outro = finale + BEAT * 8, end = outro + BEAT * 6; // 내 우주가 떠올라 도는 때 · 로고가 커지기 시작하는 때 · 스토어 안내까지 다 읽고 끝나는 때
   const near = 4.6, back = (k: number) => near * (plan.far / near) ** k; // 첫 별에서 물러나는 거리. k: 0 = 첫 별, 1 = 별자리 전체
   const home = 11.9, down = (k: number) => plan.far * (home / plan.far) ** k; // 거기서 지구로 다가가는 거리. k: 0 = 별자리 전체, 1 = 지구
   const before: Key[] = [

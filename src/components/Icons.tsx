@@ -197,3 +197,12 @@ export function PlayIcon({ size = 14, color }: IconProps) {
     </Svg>
   );
 }
+
+export function SoundIcon({ size = 18, color, off }: IconProps & { off?: boolean }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d="M3.5 9.6v4.8h3.4l4.6 4V5.6l-4.6 4z" fill={color} stroke={color} strokeWidth={1.8} strokeLinejoin="round" />
+      <Path d={off ? 'M16 9.4l5.2 5.2M21.2 9.4L16 14.6' : 'M15.4 9.2a4 4 0 0 1 0 5.6M18.2 6.6a7.6 7.6 0 0 1 0 10.8'} stroke={color} strokeWidth={1.9} strokeLinecap="round" />
+    </Svg>
+  );
+}
