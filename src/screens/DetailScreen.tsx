@@ -197,7 +197,7 @@ export default function DetailScreen() {
         />
         {!masked && !drunk && (
           <Btn block style={{ marginTop: 16 }} label={tr('Add to my universe', '내 우주에 기록하기')}
-            onPress={() => registerTasting({ id: d.id, ...d.names, iso: d.country, cl: d.cl, cat: d.cat, abv: d.abv, rg: d.region, fpos: d.fpos })} />
+            onPress={() => registerTasting({ id: d.id, ...d.names, iso: d.country, cl: d.cl, cat: d.cat, abv: d.abv, rg: d.region })} />
         )}
 
         {!!col.error && (
