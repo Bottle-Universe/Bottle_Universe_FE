@@ -195,4 +195,20 @@ final class Sound {
     }
     return sent == count
   }
+
+  // ── 소리 빼기 ── 다 만든 영상에서 소리 없는 영상을 따로 쓴다. 장면은 다시 압축하지 않고 그대로 옮겨, 화질이 같고 금방 끝난다
+  static func strip(_ from: URL, to: URL) async throws {
+    let film = AVURLAsset(url: from), silent = AVMutableComposition()
+    guard let picture = try await film.loadTracks(withMediaType: .video).first,
+          let track = silent.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw VideoWriteException("no picture") }
+    let all = try await picture.load(.timeRange)
+    try withExtendedLifetime(film) { try track.insertTimeRange(all, of: picture, at: .zero) }
+    guard let export = AVAssetExportSession(asset: silent, presetName: AVAssetExportPresetPassthrough) else { throw VideoWriteException("no export") }
+    try? FileManager.default.removeItem(at: to)
+    export.outputURL = to
+    export.outputFileType = .mp4
+    export.shouldOptimizeForNetworkUse = true
+    await export.export()
+    guard export.status == .completed else { throw VideoWriteException(export.error?.localizedDescription ?? "status \(export.status.rawValue)") }
+  }
 }

@@ -28,6 +28,14 @@ export interface RecapOptions {
 const folder = () => new Directory(Paths.cache, 'recap');
 export function clearRecap() { try { const d = folder(); if (d.exists) d.delete(); } catch { /* 캐시라 남아도 되고, 다음에 다시 지운다 */ } }
 
+// 소리를 끄고 저장하거나 공유할 때 쓰는 영상 — 공유할 때 보이는 이름이 같도록 폴더만 다르게 둔다
+export async function silence(video: string): Promise<string> {
+  const to = video.replace(/[^/]+$/, 'silent/$&');
+  new Directory(to.replace(/\/[^/]+$/, '')).create({ intermediates: true, idempotent: true });
+  await Native!.strip(video, to);
+  return to;
+}
+
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 // GPU 는 앱이 앞에 있을 때만 쓴다 — iOS 는 배경에서 그리는 앱을 끝내 버린다. expo-gl 은 쓰던 컨텍스트만 멈춰 주고, 배경에서 새로 만드는 것은 막지 않는다
 const front = async () => { while (AppState.currentState !== 'active') await wait(200); };

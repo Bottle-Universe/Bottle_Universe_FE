@@ -32,6 +32,7 @@ export interface BuVideo {
   append(pixels: Uint8Array, frame: number, texts: Txt[], pics: Pic[]): void;
   finish(): Promise<void>;
   cancel(): void;
+  strip(from: string, to: string): Promise<void>; // 다 만든 영상에서 소리만 뺀 영상을 따로 쓴다. 장면은 그대로 옮겨 화질이 같다
   still(uri: string, pixels: Uint8Array, width: number, height: number, texts: Txt[], pics: Pic[]): void;
   measure(texts: string[], font: string): number[]; // 글자 크기 100 일 때의 폭
   // 그림 파일을 앞곱 RGBA(위쪽 행부터)로 읽고 글자를 얹은 뒤 [폭, 높이]를 준다. limit: 긴 변의 최대 px. 읽지 못하면 []

@@ -21,11 +21,12 @@ native.BuVideo = {
   append: (_px, i) => act('append', i),
   finish: async () => act('finish'),
   cancel: () => act('cancel'),
+  strip: async (from, to) => { act('strip', from, to); fs.write(to); },
   still: (uri, _px, w, h, texts, pics) => { act('still', w, h, texts.length > 100, pics.length); fs.write(uri); },
   measure: (texts) => texts.map((t) => t.length * 60),
   picture: (uri, _texts, px) => { if (/sea\.jpg$/.test(uri)) act('sea'); px.fill(255); for (let y = 20; y < 780; y++) for (let x = 80; x < 160; x++) px.fill(30, (y * 240 + x) * 4, (y * 240 + x) * 4 + 3); return [240, 792]; }, // 흰 바탕의 병
 };
-const { makeRecap } = await import('../../src/recap/make.ts');
+const { clearRecap, makeRecap, silence } = await import('../../src/recap/make.ts');
 const { setLang } = await import('../../src/i18n/index.ts');
 
 const RECORDS = [['a1', 'Lagavulin 16', 'whisky', 'peat', '826'], ['b2', '獺祭 二割三分', 'sake', 'ginjo', '392'], ['c3', 'Yebisu', 'beer', 'lager', '392']]
@@ -161,4 +162,13 @@ test('소리를 섞지 못하면 소리 없는 영상을 만들지 않고 알린
   assert.deepEqual(glStub.contexts, { made: 1, gone: 1 });
   on = {};
   assert.ok(await make().done);
+});
+
+test('소리 없는 영상은 같은 이름으로 따로 쓰고, 치울 때 함께 지운다', async () => {
+  const { video } = await make().done, silent = await silence(video);
+  assert.match(silent, /^file:\/\/\/cache\/recap\/\d+\/silent\/나의 우주\.mp4$/);
+  assert.deepEqual(log.at(-1), ['strip', video, silent]);
+  assert.ok([video, silent].every((uri) => fs.files.has(uri)));
+  clearRecap();
+  assert.deepEqual(left(), []);
 });

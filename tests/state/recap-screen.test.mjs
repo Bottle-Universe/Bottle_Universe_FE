@@ -8,7 +8,7 @@ import * as recapMake from '../auth/stubs/recap-make.mjs';
 import * as secure from '../auth/stubs/expo-secure-store.mjs';
 import * as asyncStore from '../auth/stubs/async-storage.mjs';
 import { player } from '../auth/stubs/expo-video.mjs';
-import { shared } from '../auth/stubs/react-native.mjs';
+import { Alert, shared } from '../auth/stubs/react-native.mjs';
 
 process.env.EXPO_PUBLIC_AUTH_API_URL = 'http://api.test';
 
@@ -34,7 +34,7 @@ const { authorizedFetch, clearSession, setSession } = await import('../../src/au
 const { setLang } = await import('../../src/i18n/index.ts');
 const { default: RecapScreen } = await import('../../src/screens/RecapScreen.tsx');
 
-const FILMS = { video: 'file:///v.mp4', image: 'file:///i.png' };
+const FILMS = { video: 'file:///v.mp4', image: 'file:///i.png' }, SILENT = 'file:///silent/v.mp4';
 let root = null, box = null, api = null;
 const settle = () => act(async () => { await sleep(15); });
 async function mount() {
@@ -91,26 +91,62 @@ test('이름을 숨겨 이미지가 없으면 탭 없이 영상만 보여 준다
   assert.deepEqual(shared.map((s) => s.url), [FILMS.video]);
 });
 
-test('미리보기는 소리를 끈 채로 시작하고, 이미지를 보는 동안에는 소리 버튼이 없다', async () => {
+test('미리보기는 소리를 켠 채로 시작하고, 이미지를 보는 동안에는 소리 버튼이 없다', async () => {
   await preview();
-  assert.equal(player.muted, true);
-  await press('소리 켜기');
   assert.equal(player.muted, false);
+  await press('소리 끄기');
+  assert.equal(player.muted, true);
   await press('이미지');
   assert.equal(find((p) => /^소리/.test(p.accessibilityLabel)), null);
   await press('영상');
-  await press('소리 끄기');
   assert.equal(player.muted, true);
+  await press('소리 켜기');
+  assert.equal(player.muted, false);
 });
 
-test('소리를 켠 뒤 다시 만들면, 새 영상도 소리를 끈 채로 시작한다', async () => {
+test('소리를 끄면 소리 없는 영상을 저장하고 공유한다. 다시 켜면 소리 있는 영상이다', async () => {
   await preview();
+  await press('소리 끄기');
+  await press('저장');
+  await press('공유하기');
+  assert.deepEqual([saves, shared.map((s) => s.url), recapMake.silenced.times], [[[SILENT, true]], [SILENT], 1]); // 한 번 만든 것을 다시 쓴다
+  assert.ok(find((p) => p.label === '저장됨'));
   await press('소리 켜기');
+  await press('저장'); // 소리 있는 영상은 아직 저장하지 않았다
+  await press('공유하기');
+  assert.deepEqual([saves.at(-1), shared.at(-1).url], [[FILMS.video, true], FILMS.video]);
+  await press('소리 끄기');
+  assert.ok(find((p) => p.label === '저장됨'));
+  await press('이미지'); // 이미지는 소리와 상관없다
+  await press('저장');
+  await press('공유하기');
+  assert.deepEqual([saves.at(-1), shared.at(-1).url, recapMake.silenced.times], [[FILMS.image, false], FILMS.image, 1]);
+});
+
+test('소리 없는 영상을 만들지 못하면 소리 있는 영상을 대신 내보내지 않고 알린다', async (t) => {
+  const alerts = [], alert = Alert.alert;
+  Alert.alert = (title) => alerts.push(title);
+  t.after(() => { Alert.alert = alert; });
+  await preview();
+  await press('소리 끄기');
+  recapMake.silenced.broken = true;
+  await press('저장');
+  await press('공유하기');
+  assert.deepEqual([alerts, saves, shared], [['저장하지 못했어요', '공유하지 못했어요'], [], []]);
+  recapMake.silenced.broken = false;
+  await press('공유하기');
+  await press('저장');
+  assert.deepEqual([shared.map((s) => s.url), saves], [[SILENT], [[SILENT, true]]]);
+});
+
+test('소리를 끈 뒤 다시 만들면, 새 영상은 소리를 켠 채로 시작한다', async () => {
+  await preview();
+  await press('소리 끄기');
   await press('바꾸기');
   await press('영상 만들기');
   await act(async () => { recapMake.jobs.at(-1).finish({ ...FILMS, video: 'file:///v2.mp4' }); });
-  assert.equal(player.muted, true);
-  assert.ok(find((p) => p.accessibilityLabel === '소리 켜기'));
+  assert.equal(player.muted, false);
+  assert.ok(find((p) => p.accessibilityLabel === '소리 끄기'));
 });
 
 test('이미지를 보는 동안에는 그 뒤의 영상을 누르거나 읽을 수 없다', async () => {

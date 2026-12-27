@@ -154,6 +154,8 @@ public final class BuVideoModule: Module {
 
     Function("cancel") { self.discard() }
 
+    AsyncFunction("strip") { (from: URL, to: URL) async throws in try await Sound.strip(from, to: to) }
+
     Function("still") { (url: URL, pixels: Uint8Array, width: Int, height: Int, texts: [TextItem], pics: [PicItem]) in
       guard let ctx = CGContext(
         data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: self.rgb, bitmapInfo: self.bgra
