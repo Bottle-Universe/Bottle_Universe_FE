@@ -4,6 +4,7 @@ import { getLang, tr } from '../i18n';
 import { withKoName } from './localNames';
 import { displayName, matchesName } from './names';
 import type { Names, Rename } from './names';
+import { wineFamily } from './wineFamily';
 export type Cat = 'sake' | 'wine' | 'beer' | 'whisky';
 
 export interface Hero { delta: number; radar: number[]; body: string }
@@ -250,6 +251,10 @@ const withSeedNames = (r: TastedRecord): TastedRecord => {
   return seed && !seed.src ? { ...r, ...seed.names } : withKoName(r.id, r);
 };
 
+// 와인 기록의 계열은 불러올 때마다 다시 정한다 — 예전 앱이 소개 글로 짐작해 저장한 기록에는 화이트로 적힌 레드 와인이 많다.
+const withWineFamily = (r: TastedRecord): TastedRecord =>
+  (r.cat === 'wine' ? { ...r, cl: byId[r.id]?.cl ?? wineFamily(r) ?? r.cl } : r);
+
 // 시음 레코드 → 표시용 Bottle. 데이터셋(도감) 바틀은 seed 목록에 없어 카드·상세에서 이걸로 폴백.
 // pos/fpos는 UI에서 쓰지 않아 더미 — 3D 엔진은 자체 _byId로 실제 좌표를 계산한다.
 function recordToBottle(r: TastedRecord): Bottle {
@@ -341,7 +346,7 @@ export const BU = {
     drunkSet.clear(); tastedRecs.clear();
     recs.forEach((r) => BU.addTastedRec(r));
   },
-  addTastedRec(r: TastedRecord) { drunkSet.add(r.id); tastedRecs.set(r.id, withSeedNames(r)); },
+  addTastedRec(r: TastedRecord) { drunkSet.add(r.id); tastedRecs.set(r.id, withWineFamily(withSeedNames(r))); },
   // 시음 기록의 이름만 바꾼다. 그사이 취소한 기록은 되살리지 않고, 다시 등록한 기록의 날짜는 그대로 둔다. 바꾼 것이 있으면 true
   renameTasted(renames: Rename[]): boolean {
     const mine = renames.filter((x) => tastedRecs.has(x.id));

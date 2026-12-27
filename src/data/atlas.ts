@@ -16,6 +16,7 @@ import { clusterFor } from './adapter';
 import { getLang } from '../i18n';
 import type { Lang } from '../i18n';
 import { matchesName } from './names';
+import { wineFamily } from './wineFamily';
 
 export type AtlasSource = 'server' | 'local';
 export interface AtlasCountry { total: number; cats: Partial<Record<Cat, number>> }
@@ -62,8 +63,10 @@ export function refreshAtlas(): Promise<AtlasIndex> {
 
 // 서버 항목 → 시트·핀 행. 계열은 이름으로 추정(서버 목록엔 소개·세부 종류가 없다).
 export function serverRow(it: DogamItem): DogamBottle {
+  const { id, name, names, region, abv } = it.product;
   const cat = CAT_KEY[it.product.category.trim()] ?? 'whisky';
-  return { id: it.product.id, ...it.product.names, cat, cl: clusterFor(cat, it.product.name), abv: it.product.abv, rg: it.product.region || null };
+  const cl = (cat === 'wine' && wineFamily({ id, n: name, rg: region })) || clusterFor(cat, name);
+  return { id, ...names, cat, cl, abv, rg: region || null };
 }
 
 

@@ -4,6 +4,7 @@
 //  3) .tsx 파일은 typescript.transpileModule 로 JSX 를 변환해 실행(BUProvider·화면 렌더링 테스트용)
 //  4) `?flags=pub0,desc0` 등 쿼리 파라미터로 src/auth/features.ts 가상 모듈을 대체해
 //     PUBLIC_REVIEWS_ENABLED / PRODUCT_DESCRIPTION_ENABLED 의 true/false 를 각각 독립 검증
+//  5) assets 의 JSON 을 Metro 처럼 import 속성 없이 읽는다
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -171,6 +172,11 @@ export async function load(url, context, nextLoad) {
       },
     });
     return { format: 'module', source: out.outputText, shortCircuit: true };
+  }
+
+  // 앱의 JSON 데이터 — Metro 는 그냥 import 하지만 Node 는 `with { type: 'json' }` 를 요구한다
+  if (bare.startsWith('file://') && /\/assets\/.+\.json$/.test(bare) && context.importAttributes?.type !== 'json') {
+    return { format: 'module', source: `export default ${readFileSync(fileURLToPath(bare), 'utf8')};`, shortCircuit: true };
   }
   return nextLoad(url, context);
 }

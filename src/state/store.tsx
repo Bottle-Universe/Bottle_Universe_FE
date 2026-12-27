@@ -11,6 +11,7 @@ import type { WelcomeAt } from '../data/db';
 import { recognizeImage, recognizeText, recognizeExtract, Candidate, RecognitionResult } from '../scan/recognizer';
 import { countryToIso } from '../scan/match';
 import { clusterFor } from '../data/adapter';
+import { wineFamily } from '../data/wineFamily';
 import { track } from '../analytics/events';
 import * as auth from '../auth';
 import { EMAIL_AUTH_ENABLED } from '../auth/features';
@@ -637,10 +638,10 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     const name = ex ? [ex.brand, ex.name].filter(Boolean).join(' ').trim() : '';
     if (!ex || !name) return; // 이름을 못 읽었으면 등록하지 않는다(빈 바틀 방지)
     const cat: Cat = (ex.category && CAT_KEY[ex.category.trim()]) || 'whisky';
-    const cl = clusterFor(cat, [ex.name, ex.brand, ex.category].filter(Boolean).join(' '));
     const iso = countryToIso(ex.country);
     const slug = name.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9가-힣-]/g, '').slice(0, 48) || String(Date.now());
     const id = 'user:' + slug;
+    const cl = (cat === 'wine' && wineFamily({ id, n: name })) || clusterFor(cat, [ex.name, ex.brand, ex.category].filter(Boolean).join(' '));
     registerTasting({ id, iso, cat, cl, abv: ex.abv ?? null, n: name, at: Date.now() });
     set({ hasScan: true });
     discardScanPhoto();
