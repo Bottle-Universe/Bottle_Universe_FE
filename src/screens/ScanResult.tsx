@@ -5,7 +5,7 @@ import { ActivityIndicator, Image, Keyboard, Pressable, ScrollView, StyleSheet, 
 import { abvText } from '../data/abv';
 import { BU } from '../data/bottles';
 import { BUState, useBU, isDrunk, isMember } from '../state/store';
-import { openAuthPatch } from '../state/authNav';
+import { openAuthPatch, recordLabel } from '../state/authNav';
 import { canAutoRecognize, Candidate, categoryLabel, RecognitionResult } from '../scan/recognizer';
 import { countryName, regionName } from '../data/dogam';
 import { C, font, ink, shadow } from '../theme/tokens';
@@ -86,7 +86,7 @@ function BottleConfirm({ uri, box, onAdjust }: { uri: string; box: [number, numb
   );
 }
 
-function CandRow({ c, onPick }: { c: Candidate; onPick: () => void }) {
+function CandRow({ c, member, onPick }: { c: Candidate; member: boolean; onPick: () => void }) {
   const tasted = isDrunk(c.id);
   const clKo = BU.clusters[c.cl]?.ko || c.cl;
   const meta = [BU.cats[c.cat].ko, abvText(c), regionName(c.rg)].filter(Boolean).join(' · ');
@@ -109,7 +109,7 @@ function CandRow({ c, onPick }: { c: Candidate; onPick: () => void }) {
               <Tag kind="accent" style={{ paddingVertical: 2 }}>{tr('Tasted', '시음함')}</Tag>
               <T style={{ fontSize: 11, color: C.accent700 }}>{tr('View →', '보기 →')}</T>
             </View>)
-          : <T style={{ fontSize: 11, color: C.accent700 }}>{tr('Log →', '기록하기 →')}</T>}
+          : <T style={{ fontSize: 11, color: C.accent700 }}>{recordLabel(member, tr('Log', '기록하기'))} →</T>}
       </Pressable>
       {/* 등록 전 향미 미리보기 (백엔드 좌표계 fit + 좌표 부착 시에만 flavor가 옴) */}
       {c.flavor ? <View style={{ paddingBottom: 10 }}><FlavorBars flavor={c.flavor} color={BU.cats[c.cat].color} /></View> : null}
@@ -189,7 +189,7 @@ export default function ScanResult() {
     } else if (r.error === 'DAILY_LIMIT') {
       hint = tr('You’ve used all your label scans for today. Search by name, or scan again tomorrow.', '오늘 쓸 수 있는 라벨 스캔을 모두 썼어요. 이름으로 찾거나 내일 다시 스캔해 주세요.');
     } else if (r.error === 'LOOKUP_TIMEOUT' || (r.error === 'TIMEOUT' && r.source === 'manual')) {
-      hint = readLabel
+      hint = member && readLabel
         ? tr('Search timed out. Please try again in a moment or add the bottle manually.', '검색 시간이 초과되었어요. 잠시 후 다시 시도하거나 직접 등록해 보세요.')
         : tr('Search timed out. Please try searching again in a moment.', '검색 시간이 초과되었어요. 잠시 후 다시 검색해 보세요.');
     } else if (r.error === 'TIMEOUT') {
@@ -253,13 +253,13 @@ export default function ScanResult() {
                 {[BU.cats[single.cat].ko, single.iso && countryName(single.iso), abvText(single)].filter(Boolean).join(' · ')}
               </T>
               {single.flavor && <FlavorBars flavor={single.flavor} color={BU.cats[single.cat].color} />}
-              <Btn block label={isDrunk(single.id) ? tr('View in my universe', '내 우주에서 보기') : tr('Add to my universe', '내 우주에 기록하기')} onPress={() => pickCandidate(single)} />
+              <Btn block label={isDrunk(single.id) ? tr('View in my universe', '내 우주에서 보기') : recordLabel(member, tr('Add to my universe', '내 우주에 기록하기'))} onPress={() => pickCandidate(single)} />
             </View>
           ) : has ? (
             <View style={{ marginTop: 14 }}>
               <T style={{ fontSize: 18, color: C.text, marginBottom: 8 }}>{tr('Which bottle did you taste?', '어떤 바틀을 시음하셨나요?')}</T>
               {r.candidates.map((c) => (
-                <CandRow key={c.id} c={c} onPick={() => pickCandidate(c)} />
+                <CandRow key={c.id} c={c} member={member} onPick={() => pickCandidate(c)} />
               ))}
             </View>
           ) : (
@@ -288,30 +288,26 @@ export default function ScanResult() {
             />
           </View>
 
-          {/* 목록에 없을 때 폴백 — 웹 검색(적은 이름, 없으면 읽은 라벨로) / 직접 등록. 이름을 하나도 못 읽었으면 빈 바틀이 생기므로 직접 등록은 숨긴다 */}
-          {canWeb || readLabel ? (
+          {/* 목록에 없을 때 폴백 — 웹 검색(적은 이름, 없으면 읽은 라벨로) / 직접 등록. 둘 다 로그인해야 한다. 이름을 하나도 못 읽었으면 빈 바틀이 생기므로 직접 등록은 숨긴다 */}
+          {canWeb ? (
             <View style={{ marginTop: 14 }}>
               <T style={{ fontSize: 12, letterSpacing: 1.1, textTransform: 'uppercase', color: ink(55), marginBottom: 8 }}>
                 {tr('Not in the list?', '목록에 없나요?')}
               </T>
               <View style={{ flexDirection: 'row', gap: 8 }}>
-                {canWeb && (
-                  <View style={{ flex: 1 }}>
-                    <Btn kind="secondary" disabled={webOff} label={web === 'busy' ? tr('Searching…', '찾는 중…') : tr('Search the web', '웹에서 찾기')} onPress={findOnWeb} textStyle={{ fontSize: 12.5 }} />
-                  </View>
-                )}
+                <View style={{ flex: 1 }}>
+                  <Btn kind="secondary" disabled={webOff} label={web === 'busy' ? tr('Searching…', '찾는 중…') : tr('Search the web', '웹에서 찾기')} onPress={findOnWeb} textStyle={{ fontSize: 12.5 }} />
+                </View>
                 {!!readLabel && (
                   <View style={{ flex: 1 }}>
                     <Btn kind="secondary" label={tr('Add manually', '직접 등록')} onPress={registerManual} textStyle={{ fontSize: 12.5 }} />
                   </View>
                 )}
               </View>
-              {canWeb && (
-                <View accessibilityLiveRegion="polite" style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 }}>
-                  {web === 'busy' && <ActivityIndicator size="small" color={C.accent} />}
-                  <T style={{ flex: 1, fontSize: 12, lineHeight: 17, color: C.muted }}>{webNote(web, r.webLeft)}</T>
-                </View>
-              )}
+              <View accessibilityLiveRegion="polite" style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 }}>
+                {web === 'busy' && <ActivityIndicator size="small" color={C.accent} />}
+                <T style={{ flex: 1, fontSize: 12, lineHeight: 17, color: C.muted }}>{webNote(web, r.webLeft)}</T>
+              </View>
               {!!readLabel && (
                 <T style={{ fontSize: 12, lineHeight: 17, color: C.muted, marginTop: 4 }}>{tr('Adding manually registers the read label as is.', '직접 등록하면 읽은 라벨 그대로 등록해요.')}</T>
               )}

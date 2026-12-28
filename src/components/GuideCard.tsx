@@ -11,7 +11,8 @@ import { getProduct } from '../catalog/api';
 import { detailToRecord, serverToRecord } from '../collection/records';
 import { useRemote } from '../lib/useRemote';
 import { track } from '../analytics/events';
-import { useBU } from '../state/store';
+import { useBU, isMember } from '../state/store';
+import { openAuthPatch, recordLabel } from '../state/authNav';
 import { C, NEON } from '../theme/tokens';
 import { BottleThumb } from './BottleDisplay';
 import { Btn, KEEP_WORDS, T } from './ui';
@@ -24,7 +25,8 @@ export function HollowDot({ color, size = 11 }: { color: string; size?: number }
 
 // front = 우주 화면이 맨 앞에 있는지
 export default function GuideCard({ guide: g, front, close }: { guide: Guide; front: boolean; close: React.ReactNode }) {
-  const { markTasted, registerTasting, openProduct } = useBU();
+  const { st, set, markTasted, registerTasting, openProduct } = useBU();
+  const member = isMember(st.profile);
   // 사진과 원산지는 상품 상세에만 있다. 미리 받아 두면 [마셔봤어요]를 눌렀을 때 기다리지 않는다
   const info = useRemote(`guide:${g.id}`, () => getProduct(g.id)).data;
   const [busy, setBusy] = useState(false);
@@ -33,6 +35,7 @@ export default function GuideCard({ guide: g, front, close }: { guide: Guide; fr
   React.useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
 
   const taste = async () => {
+    if (!member) { set(openAuthPatch); return; }
     if (tapped.current) return; // 두 번 눌러도 한 번만 — 두 번째 기록이 별이 되는 장면을 끊는다
     tapped.current = true;
     const at = Date.now(), known = drinkOf(g.id);
@@ -76,7 +79,7 @@ export default function GuideCard({ guide: g, front, close }: { guide: Guide; fr
         </View>
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 14 }}>
-        <Btn kind="primary" disabled={busy} label={busy ? tr('Adding…', '별로 만드는 중…') : tr('I’ve had this', '마셔봤어요')} onPress={taste} />
+        <Btn kind="primary" disabled={busy} label={busy ? tr('Adding…', '별로 만드는 중…') : recordLabel(member, tr('I’ve had this', '마셔봤어요'))} onPress={taste} />
         <Btn kind="secondary" disabled={busy} label={tr('Details', '자세히')} onPress={detail} />
       </View>
     </View>

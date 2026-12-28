@@ -4,7 +4,7 @@ import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { act } from 'react';
-import { mockFetch, reply } from '../auth/helpers.mjs';
+import { loginBody, mockFetch, reply } from '../auth/helpers.mjs';
 import * as asyncStore from '../auth/stubs/async-storage.mjs';
 
 process.env.EXPO_PUBLIC_API_URL = 'http://api.test';
@@ -12,6 +12,7 @@ process.env.EXPO_PUBLIC_AUTH_API_URL = 'http://api.test';
 globalThis.require = createRequire(new URL('../../src/three/places.ts', import.meta.url)); // 지도·지역 데이터
 const { mount, press, unmount } = await import('./mount.mjs');
 const { default: DetailScreen } = await import('../../src/screens/DetailScreen.tsx?flags=pub0,desc0');
+const { setSession } = await import('../../src/auth/session.ts');
 const { setLang } = await import('../../src/i18n/index.ts');
 const { BU } = await import('../../src/data/bottles.ts');
 const { accountId, db } = await import('../../src/data/db.ts');
@@ -27,6 +28,7 @@ afterEach(() => BU.resetTasted([]));
 
 test('바틀 길잡이에서 연 상세에서 등록하면 별이 제 계열의 자리에 놓인다', async () => {
   const drinks = basicSections({ hidden: new Set(), tasted: [] }).flatMap((s) => s.rows.map((r) => r.drink));
+  await setSession(loginBody());
   const store = await mount(DetailScreen);
   try {
     for (const d of drinks) {

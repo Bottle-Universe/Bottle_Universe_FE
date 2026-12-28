@@ -29,8 +29,8 @@ import { atlasIndex } from '../data/atlas';
 import { isFavorite } from '../collection/favorites';
 import { isSyncableId } from '../collection/api';
 import { bus } from '../lib/events';
-import { isDrunk, useBU } from '../state/store';
-import { openAuthPatch } from '../state/authNav';
+import { isDrunk, isMember, useBU } from '../state/store';
+import { openAuthPatch, recordLabel } from '../state/authNav';
 import { useGuides } from '../state/useGuides';
 import WelcomeSky from '../components/welcome/WelcomeSky';
 import { SkyBuddy } from '../components/buddy/SkyBuddy';
@@ -777,7 +777,7 @@ export default function UniverseScreen() {
                   onPress={() => set({ detailId: sb.id, page: 'detail', backTo: null })}
                 />
                 {!isDrunk(sb.id) ? (
-                  <Btn label={tr('Log tasting', '시음 기록하기')} onPress={() => {
+                  <Btn label={recordLabel(isMember(st.profile), tr('Log tasting', '시음 기록하기'))} onPress={() => {
                     registerTasting({ id: sb.id, ...sb.names, iso: sb.country, cl: sb.cl, cat: sb.cat, abv: sb.abv, fpos: sb.fpos });
                   }} />
                 ) : selSyncable ? (

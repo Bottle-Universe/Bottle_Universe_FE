@@ -20,7 +20,7 @@ import { bundledNames, serverToDogam, serverToRecord } from '../collection/recor
 import { clearAtlasListCache, refreshAtlas } from '../data/atlas';
 import { clearFavorites, loadFavorites } from '../collection/favorites';
 import { setAiConsentScope } from '../legal/aiConsent';
-import { NO_PHOTO, closeAuthPatch, resetScanPatch } from './authNav';
+import { NO_PHOTO, closeAuthPatch, openAuthPatch, resetScanPatch } from './authNav';
 import type { CropBox, Size } from '../scan/crop';
 import * as Linking from 'expo-linking';
 import { Platform } from 'react-native';
@@ -147,12 +147,12 @@ interface StoreValue {
   cancelScan: () => void; // 진행 중인 스캔 취소
   scanManualSearch: (text: string) => void; // 결과 팝업 내 이름 재검색(도감에서만)
   scanWebSearch: (name: string) => Promise<RecognitionResult | null>; // "웹에서 찾기" — 적은 이름, 없으면 읽은 라벨로
-  registerTasting: (rec: TastedRecord, opts?: { guide?: boolean }) => void;
+  registerTasting: (rec: TastedRecord, opts?: { guide?: boolean }) => boolean; // 시음 등록 + 별로 이동. 로그인하지 않았으면 등록하지 않고 로그인 화면을 연다(false)
   registerManual: () => void; // 데이터셋/웹에 없을 때 읽은 라벨로 직접 등록
   goBottle: (id: string) => void; // 우주 탭 이동 + 포커스 + 파동
   setTastes: (tastes: Taste[]) => void; // 좋아하는 맛을 저장
   endWelcome: () => void; // 온보딩을 마치거나 건너뛰고 내 우주로
-  markTasted: (rec: TastedRecord) => void; // 도감에서 바틀 시음 기록
+  markTasted: (rec: TastedRecord) => void; // 시음 기록만 남긴다(로그인한 회원만)
   unmarkTasted: (id: string) => void; // 시음 취소(로컬 + 로그인 시 서버)
   openProduct: (p: collection.ServerProduct, opts?: { named?: boolean }) => void; // 서버 상품(보관함·스캔 기록·추천) 상세 열기
   login: () => void; // 게스트(로컬 전용, 서버 미전송) 계정 — 오프라인/백엔드 미배포 상황의 데모 경로
@@ -476,16 +476,14 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
 
   // 도감/스캔에서 바틀 시음 기록 — 지구본 진행률·별자리·과제에 반영, 계정별 영구 저장
   const markTasted = useCallback((rec: TastedRecord) => {
-    if (BU.drunk.has(rec.id)) return;
+    if (BU.drunk.has(rec.id) || !isMember(stRef.current.profile)) return;
     const withTime: TastedRecord = { ...rec, at: rec.at ?? Date.now() };
     BU.addTastedRec(withTime);
     const acctId = accountId(stRef.current.profile);
     db.addTasted(acctId, withTime);
     db.dropRemoved(acctId, [withTime.id]); // 취소했다가 다시 등록한 경우 — 삭제 대기 해제
-    // 로그인 계정이면 서버 보관함에도 기록. 서버 상품이 아니면 로컬 전용으로 기억, 실패는 다음 동기화 때 재시도.
-    if (syncsFor(acctId)) {
-      trackWrite(collection.pushTasted(withTime)).then((r) => { if (r === 'unavailable') db.addLocalOnly(acctId, [withTime.id]); });
-    }
+    // 서버 보관함에도 기록. 서버 상품이 아니면 로컬 전용으로 기억, 실패는 다음 동기화 때 재시도.
+    trackWrite(collection.pushTasted(withTime)).then((r) => { if (r === 'unavailable') db.addLocalOnly(acctId, [withTime.id]); });
     track('register', { id: rec.id, cat: rec.cat, iso: rec.iso, cl: rec.cl });
     bus.emit('bu-data-updated');
     set((s) => ({ dataVersion: s.dataVersion + 1 }));
@@ -572,6 +570,10 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   const registerTasting = useCallback((rec: TastedRecord, opts: { guide?: boolean } = {}) => {
     lookupSeqRef.current += 1;
     const fresh = !BU.drunk.has(rec.id);
+    if (fresh && !isMember(stRef.current.profile)) {
+      set((s) => ({ scanResultOn: false, ...openAuthPatch(s) }));
+      return false;
+    }
     const first = BU.drunk.size === 0;
     if (fresh) markTasted(rec);
     set(s => ({
@@ -581,6 +583,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       birth: fresh ? { id: rec.id, first, guide: opts.guide } : null,
       registered: fresh && !s.registered.includes(rec.id) ? [...s.registered, rec.id] : s.registered,
     }));
+    return true;
   }, [markTasted, set]);
 
   const discardScanPhoto = useCallback(() => {
@@ -594,10 +597,10 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   // 후보 확정 → 시음 등록 + 별자리로 이동
   const pickCandidate = useCallback((c: Candidate) => {
     // CSV 실데이터(주종_원문·지역·설명·출처)를 레코드에 저장 → 상세를 샤드 재로드 없이 바로 표시
-    registerTasting({
+    if (!registerTasting({
       id: c.id, iso: c.iso, cat: c.cat, cl: c.cl, abv: c.abv, n: c.n, nk: c.nk, ne: c.ne, at: Date.now(),
       sub: c.sub, rg: c.rg, desc: c.desc, src: c.src, fpos: c.fpos, radar: c.radar,
-    });
+    })) return;
     set({ hasScan: true });
     discardScanPhoto();
   }, [discardScanPhoto, registerTasting, set]);
@@ -644,7 +647,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     const slug = name.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9가-힣-]/g, '').slice(0, 48) || String(Date.now());
     const id = 'user:' + slug;
     const cl = (cat === 'wine' && wineFamily({ id, n: name })) || clusterFor(cat, [ex.name, ex.brand, ex.category].filter(Boolean).join(' '));
-    registerTasting({ id, iso, cat, cl, abv: ex.abv ?? null, n: name, at: Date.now() });
+    if (!registerTasting({ id, iso, cat, cl, abv: ex.abv ?? null, n: name, at: Date.now() })) return;
     set({ hasScan: true });
     discardScanPhoto();
   }, [discardScanPhoto, registerTasting, set]);

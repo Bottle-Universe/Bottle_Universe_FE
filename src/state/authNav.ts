@@ -1,8 +1,12 @@
 // 로그인 화면(page 'auth') 열기·닫기와 로그인 여부 판단 — 순수 함수라 테스트에서 그대로 쓴다.
 // 저장된 계정이 없으면 앱은 고스트(데모) 프로필로 시작하므로, "로그인됨" = 고스트가 아닌 프로필이 있는 상태다.
 import type { BUState, Profile } from './store';
+import { tr } from '../i18n';
 
 export const isSignedIn = (p: Profile | null | undefined): boolean => !!p && !p.ghost;
+
+// 시음 기록 버튼의 글자 — 회원(store 의 isMember)이 아니면 눌렀을 때 로그인 화면이 열린다
+export const recordLabel = (member: boolean, label: string): string => (member ? label : tr('Log in to add', '로그인하고 기록하기'));
 
 // 지금 보던 서브 화면(상세 등)을 기억해 두고 로그인 화면을 연다. 오류·안내 문구는 그대로 둔다
 // (이메일 인증 링크 실패처럼 안내를 들고 들어오는 경우가 있다).

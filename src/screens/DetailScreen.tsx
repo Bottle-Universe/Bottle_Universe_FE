@@ -7,8 +7,8 @@ import { BU } from '../data/bottles';
 import { similarBottles } from '../data/similar';
 import { countryName, regionName } from '../data/dogam';
 import { getLang, locale, tr } from '../i18n';
-import { useBU, isDrunk } from '../state/store';
-import { openAuthPatch } from '../state/authNav';
+import { useBU, isDrunk, isMember } from '../state/store';
+import { openAuthPatch, recordLabel } from '../state/authNav';
 import { C, ink } from '../theme/tokens';
 import { T, Tag, Btn, CLOSE_BAR_H, CloseBar, FormNotice, SectionHeader, useBarScroll } from '../components/ui';
 import BottleDisplay from '../components/BottleDisplay';
@@ -196,7 +196,7 @@ export default function DetailScreen() {
           onCountry={masked || !d.country ? undefined : openGlobe}
         />
         {!masked && !drunk && (
-          <Btn block style={{ marginTop: 16 }} label={tr('Add to my universe', '내 우주에 기록하기')}
+          <Btn block style={{ marginTop: 16 }} label={recordLabel(isMember(st.profile), tr('Add to my universe', '내 우주에 기록하기'))}
             onPress={() => registerTasting({ id: d.id, ...d.names, iso: d.country, cl: d.cl, cat: d.cat, abv: d.abv, rg: d.region })} />
         )}
 

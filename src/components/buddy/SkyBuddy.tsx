@@ -7,7 +7,7 @@ import type { PressableProps } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { C } from '../../theme/tokens';
 import { useScreenWidth } from '../../theme/useAtlasInsets';
-import { useBU } from '../../state/store';
+import { isMember, useBU } from '../../state/store';
 import { tr, useLang } from '../../i18n';
 import { ChevronIcon } from '../Icons';
 import { motionReduced } from '../Motion';
@@ -43,8 +43,8 @@ const fade = (v: Animated.Value, toValue: number, duration: number, delay = 0) =
 
 // 말풍선 — 한마디씩 꺼내 말하고(lines.ts), 말할 때마다 길잡이가 입을 열거나 딸꾹한다. part 는 말을 거는 때
 function Talk({ on, part, empty, ...bubble }: { on: boolean; part: Entry | Held; empty: boolean; x: number; w: number; press: PressableProps }) {
-  const { st } = useBU(), lang = useLang(), mine = useRef({ picks: st.tastes, fresh: st.newcomer });
-  mine.current = { picks: st.tastes, fresh: st.newcomer };
+  const { st } = useBU(), lang = useLang(), me = { picks: st.tastes, fresh: st.newcomer, guest: !isMember(st.profile) }, mine = useRef(me);
+  mine.current = me;
   const [say, setSay] = useState<string | null>(null);
   useEffect(() => {
     if (!on) { setSay(null); return; }

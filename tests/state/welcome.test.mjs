@@ -33,7 +33,7 @@ const { basicSections, tasteSections } = await import('../../src/data/bottleGuid
 const { catLine, plain } = await import('../../src/data/tastes.ts');
 const { displayName } = await import('../../src/data/names.ts');
 const { clearEvents, readEvents } = await import('../../src/analytics/events.ts');
-const { clearSession } = await import('../../src/auth/session.ts');
+const { clearSession, setSession } = await import('../../src/auth/session.ts');
 const { setLang } = await import('../../src/i18n/index.ts');
 const { seaFrame } = await import('../../src/theme/seaFrame.ts');
 const { NAME_NOTE, welcomeLayout } = await import('../../src/components/welcome/layout.ts');
@@ -59,6 +59,8 @@ function serve(over = {}) {
     return reply(404, { error: { code: 'not_found' } });
   });
 }
+// 로그인해 둔 계정으로 우주를 연다 — 시음 기록은 로그인해야 남길 수 있다
+const signedIn = async (...Screens) => { await setSession(loginBody({ user: user('BottleFriend') })); return mount(...Screens); };
 const steps = async () => { await settle(); return (await readEvents()).filter((e) => e.t === 'onboarding').map((e) => e.step); };
 const OPEN_MS = 280; // 우주 탭에서 열면 바다가 덮은 다음에 글이 뜬다
 // 카카오로 시작해 이름을 정하는 데까지
@@ -100,9 +102,10 @@ test('새 계정: 이름 → 첫 잔 → 첫 별 → 하늘. 고른 술이 바�
   assert.deepEqual(await steps(), ['ask', 'pick', 'birth', 'near']);
 });
 
-test('게스트로 기록한 술을 새 계정의 첫 잔으로 골라도 그 계정의 첫 별이 된다 — 새 계정의 기록을 아직 읽는 중이어도', async () => {
+test('예전에 게스트로 기록한 술을 새 계정의 첫 잔으로 골라도 그 계정의 첫 별이 된다 — 새 계정의 기록을 아직 읽는 중이어도', async () => {
+  await db.setTasted('ghost', [{ id: 'whisky_1260', iso: '826', cat: 'whisky', cl: 'light', abv: 40, n: 'Glenfiddich 12 year old', at: 1 }]);
   const get = await mount(WelcomeScreen), reading = gate();
-  await act(async () => { get().markTasted({ id: 'whisky_1260', iso: '826', cat: 'whisky', cl: 'light', abv: 40, n: 'Glenfiddich 12 year old', at: 1 }); });
+  assert.equal(BU.drunk.size, 1);
   asyncStore.hooks.onGet = (k) => (k === 'bu:tasted:user-밤산책' ? reading.promise : null);
   await signUp(get);
   assert.equal(BU.drunk.size, 0, '앞 계정의 기록은 바로 비운다');
@@ -607,7 +610,7 @@ test('추천이 늦어도 기다리지 않고 들어갈 수 있다. 머무는 �
 
 test('속 빈 별을 누르면 이유와 함께 카드가 뜨고, 상세에서도 이름을 가리지 않는다', async () => {
   serve({ '/v1/products/w_1': () => reply(200, { id: 'w_1', name: 'Beta', category: '위스키', abv: 43, origin: { country: '영국', iso: '826' }, is_active: true }) });
-  const get = await mount(UniverseScreen);
+  const get = await signedIn(UniverseScreen);
   await act(async () => { get().registerTasting({ id: 'whisky_1260', iso: '826', cat: 'whisky', cl: 'light', abv: 40, n: 'Glenfiddich 12 year old', at: 1 }); });
   await act(async () => { get().set({ introOn: false, authReady: true, birth: null, sel: 'whisky_1260' }); });
   await settle(60);
@@ -627,7 +630,7 @@ test('라벨이 한자인 사케(八海山)도 추천 카드와 상세에서 한
     '/v1/products/sake_0232/recommendations': () => reply(200, { status: 'insufficient_data', items: [] }),
     '/v1/products/sake_0209': () => reply(200, { id: 'sake_0209', name: '八海山', category: '사케', abv: null, origin: { country: '일본', iso: '392' }, is_active: true }),
   });
-  const get = await mount(UniverseScreen);
+  const get = await signedIn(UniverseScreen);
   await act(async () => { get().registerTasting({ id: 'sake_0232', iso: '392', cat: 'sake', cl: 'ginjo', abv: 15.6, n: 'Kubota', at: 1 }); });
   await act(async () => { get().set({ introOn: false, authReady: true, birth: null, sel: 'sake_0232' }); });
   await settle(60);
@@ -641,7 +644,7 @@ test('라벨이 한자인 사케(八海山)도 추천 카드와 상세에서 한
 
 test('[마셔봤어요]를 누르면 추천이 내 별이 되고, 그 별의 추천이 새로 펼쳐진다', async () => {
   serve({ '/v1/products/beer_1185/recommendations': () => reply(200, { status: 'insufficient_data', items: [] }) }); // 점수가 없는 맥주
-  const get = await mount(UniverseScreen);
+  const get = await signedIn(UniverseScreen);
   await act(async () => { get().registerTasting({ id: 'beer_1185', iso: '528', cat: 'beer', cl: 'lager', abv: 5, n: 'Heineken Lager Beer', at: 1 }); });
   await act(async () => { get().set({ introOn: false, authReady: true, birth: null, sel: 'beer_1185' }); });
   await settle(60);
@@ -661,7 +664,7 @@ test('[마셔봤어요]를 누르면 추천이 내 별이 되고, 그 별의 추
 
 // 별 하나와 그 둘레의 추천 셋(RECS)이 떠 있는 우주
 async function withGuides() {
-  const get = await mount(UniverseScreen);
+  const get = await signedIn(UniverseScreen);
   await act(async () => { get().registerTasting({ id: 'whisky_1260', iso: '826', cat: 'whisky', cl: 'light', abv: 40, n: 'Glenfiddich 12 year old', at: 1 }); });
   await act(async () => { get().set({ introOn: false, authReady: true, birth: null, sel: 'whisky_1260' }); });
   await settle(60);
