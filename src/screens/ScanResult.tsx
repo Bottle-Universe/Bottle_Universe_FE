@@ -5,6 +5,7 @@ import { Image, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimension
 import { abvText } from '../data/abv';
 import { BU } from '../data/bottles';
 import { BUState, useBU, isDrunk } from '../state/store';
+import { openAuthPatch } from '../state/authNav';
 import { canAutoRecognize, Candidate, categoryLabel } from '../scan/recognizer';
 import { countryName, regionName } from '../data/dogam';
 import { C, font, ink, shadow } from '../theme/tokens';
@@ -139,7 +140,7 @@ export default function ScanResult() {
   const has = r.candidates.length > 0;
   const fromPhoto = !!st.photo; // 사진첩 사진은 등록하거나 카메라로 돌아갈 때까지 남아 있다
   // 사진 내용이 아니라 통신·서버 문제로 실패했을 때만 같은 사진을 다시 보내 볼 만하다
-  const canRetry = fromPhoto && !has && r.source === 'vlm' && !!r.error && !['AI_CONSENT_REQUIRED', 'NO_KEY', 'NO_IMAGE', 'SESSION_CHANGED'].includes(r.error);
+  const canRetry = fromPhoto && !has && r.source === 'vlm' && !!r.error && !['AI_CONSENT_REQUIRED', 'NO_KEY', 'NO_IMAGE', 'SESSION_CHANGED', 'LOGIN_REQUIRED', 'DAILY_LIMIT'].includes(r.error);
   const backToScan = (scanIntent: BUState['scanIntent']) => { closeScanResult(); set({ tab: 'scan', scanIntent }); };
   const single = r.candidates.length === 1 ? r.candidates[0] : null;
   const isoKo = r.iso ? countryName(r.iso) : null;
@@ -149,6 +150,10 @@ export default function ScanResult() {
   if (!has) {
     if (r.error === 'AI_CONSENT_REQUIRED') {
       hint = tr('External AI data sharing is off, so the photo was not sent. Search by name to find and register your bottle.', '외부 AI 데이터 전송이 꺼져 있어 사진을 전송하지 않았어요. 이름으로 검색해 바틀을 찾아 등록해 보세요.');
+    } else if (r.error === 'LOGIN_REQUIRED') {
+      hint = tr('Log in to scan labels. You can search by name without logging in.', '라벨 스캔은 로그인하면 쓸 수 있어요. 이름으로 찾기는 로그인하지 않아도 돼요.');
+    } else if (r.error === 'DAILY_LIMIT') {
+      hint = tr('You’ve used all your label scans for today. Search by name, or scan again tomorrow.', '오늘 쓸 수 있는 라벨 스캔을 모두 썼어요. 이름으로 찾거나 내일 다시 스캔해 주세요.');
     } else if (r.error === 'LOOKUP_TIMEOUT' || (r.error === 'TIMEOUT' && r.source === 'manual')) {
       hint = readLabel
         ? tr('Search timed out. Please try again in a moment or add the bottle manually.', '검색 시간이 초과되었어요. 잠시 후 다시 시도하거나 직접 등록해 보세요.')
@@ -171,7 +176,11 @@ export default function ScanResult() {
     } else {
       hint = tr('Couldn’t read the label. Search by name or scan again.', '라벨을 읽지 못했어요. 이름으로 검색하거나 다시 스캔해 보세요.');
     }
+    // 웹에서는 찾아보지 못했다 — 세상에 없는 술로 오해하지 않게 이유를 덧붙인다
+    if (r.webSkipped === 'login_required') hint += ' ' + tr('Log in to search the web too.', '로그인하면 웹에서도 찾아볼 수 있어요.');
+    if (r.webSkipped === 'daily_limit') hint += ' ' + tr('You’ve used all your web searches for today, so try that again tomorrow.', '오늘 쓸 수 있는 웹 검색은 모두 썼으니 내일 다시 찾아보세요.');
   }
+  const askLogin = !has && (r.error === 'LOGIN_REQUIRED' || r.webSkipped === 'login_required');
 
   return (
     <View style={{ flex: 1, backgroundColor: 'rgba(4,6,12,0.78)', alignItems: 'center', justifyContent: 'flex-end' }}>
@@ -220,6 +229,7 @@ export default function ScanResult() {
           ) : (
             <T style={{ fontSize: 12, color: ink(70), lineHeight: 18, marginTop: 14 }}>{hint}</T>
           )}
+          {askLogin && <Btn block label={tr('Log in', '로그인하기')} onPress={() => { closeScanResult(); set(openAuthPatch); }} style={{ marginTop: 14 }} />}
 
           {/* 이름으로 직접 찾기 — 국가 인식 여부와 무관하게 항상 사용 가능(백엔드 전역 조회) */}
           <View style={{ marginTop: 16 }}>

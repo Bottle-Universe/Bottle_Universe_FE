@@ -84,6 +84,7 @@ export async function resolve(specifier, context, nextResolve) {
     (specifier === '../data/dogam' && (context.parentURL?.includes('/src/screens/') || context.parentURL?.includes('/src/components/') || context.parentURL?.includes('/src/recap/') || context.parentURL?.endsWith('/src/analytics/insights.ts'))) ||
     (specifier === './dogam' && context.parentURL?.includes('/src/data/demo.ts')) ||
     (specifier === '../components/Cosmos' && context.parentURL?.includes('/src/screens/')) ||
+    (specifier === '../components/LoginBackground' && context.parentURL?.includes('/src/screens/')) || // 영상 파일을 require 한다
     (specifier === '../components/welcome/SeaScene' && context.parentURL?.includes('/src/screens/WelcomeScreen.tsx')) || // 그림 파일을 require 한다
     (specifier === './art' && context.parentURL?.includes('/src/components/buddy/Buddy.tsx')) || // 〃
     (specifier === '../three/UniverseView' && context.parentURL?.includes('/src/screens/UniverseScreen.tsx'))

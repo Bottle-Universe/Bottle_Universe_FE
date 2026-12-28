@@ -20,7 +20,7 @@ import { bundledNames, serverToDogam, serverToRecord } from '../collection/recor
 import { clearAtlasListCache, refreshAtlas } from '../data/atlas';
 import { clearFavorites, loadFavorites } from '../collection/favorites';
 import { setAiConsentScope } from '../legal/aiConsent';
-import { NO_PHOTO, resetScanPatch } from './authNav';
+import { NO_PHOTO, closeAuthPatch, resetScanPatch } from './authNav';
 import type { CropBox, Size } from '../scan/crop';
 import * as Linking from 'expo-linking';
 import { Platform } from 'react-native';
@@ -613,7 +613,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     const startAuthEpoch = auth.getSessionEpoch();
     recognizeText(text, iso).then((r) => {
       if (lookupSeqRef.current !== reqSeq || accountGenRef.current !== startGen || auth.getSessionEpoch() !== startAuthEpoch) return;
-      set((s) => ({ scanResult: s.scanResult ? { ...s.scanResult, candidates: r.candidates, source: 'manual', error: r.error } : r }));
+      set((s) => ({ scanResult: s.scanResult ? { ...s.scanResult, candidates: r.candidates, source: 'manual', error: r.error, webSkipped: r.webSkipped } : r }));
     });
   }, [set]);
 
@@ -627,7 +627,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     recognizeExtract(ex).then((res) => {
       if (lookupSeqRef.current !== reqSeq || accountGenRef.current !== startGen || auth.getSessionEpoch() !== startAuthEpoch) return;
       set((s) => ({ scanResult: s.scanResult
-        ? { ...s.scanResult, candidates: res.candidates, iso: res.iso ?? s.scanResult.iso, source: 'manual', error: res.error }
+        ? { ...s.scanResult, candidates: res.candidates, iso: res.iso ?? s.scanResult.iso, source: 'manual', error: res.error, webSkipped: res.webSkipped }
         : res }));
     });
   }, [set]);
@@ -658,6 +658,8 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   // 로그인 화면의 "Continue as guest" 를 원탭으로 동작시킨다(백엔드 미배포 상황의 폴백 경로).
   const login = useCallback(() => {
     const s = stRef.current;
+    // 이미 게스트로 둘러보던 사람은 로그인 화면만 닫는다 — 새 이름을 만들면 다른 계정이 되어 지금까지의 시음 기록이 보이지 않는다.
+    if (s.profile && !s.profile.sub) { set(closeAuthPatch); return; }
     resetScanInFlight(accountId(s.profile));
     const name = s.authName.trim() || `Explorer ${Math.floor(1000 + Math.random() * 9000)}`;
     const p: Profile = { name, email: s.authEmail.trim() || undefined, joined: Date.now() };

@@ -14,6 +14,7 @@ import { UnconfirmedDeletionBanner } from '../components/UnconfirmedDeletionBann
 import LoginScreen from './LoginScreen';
 import SignUpScreen from './SignUpScreen';
 import { tr } from '../i18n';
+import { getSession } from '../auth';
 import { EMAIL_AUTH_ENABLED } from '../auth/features';
 
 export default function AuthScreen() {
@@ -22,10 +23,11 @@ export default function AuthScreen() {
   const close = () => set(closeAuthPatch);
 
   // 열 때 이미 로그인돼 있었다면 닫지 않는다 — 로그인 상태가 새로 생겼을 때만 닫는다.
-  const wasSignedIn = useRef(isSignedIn(st.profile));
+  // 게스트는 프로필이 이미 있어서, 서버 세션이 새로 생겼는지도 본다.
+  const before = useRef({ profile: isSignedIn(st.profile), session: !!getSession() }).current;
   useEffect(() => {
-    if (!wasSignedIn.current && isSignedIn(st.profile)) set(closeAuthPatch);
-  }, [st.profile, set]);
+    if ((!before.profile && isSignedIn(st.profile)) || (!before.session && getSession())) set(closeAuthPatch);
+  }, [st.profile, set, before]);
 
   // 이메일 가입이 꺼져 있으면 가입 화면 대신 로그인(소셜) 화면을 보여 준다 — 소셜은 첫 로그인 때 계정이 만들어진다.
   // 닉네임이 필요한 새 계정이면 글과 버튼만 거두고, 온보딩(WelcomeScreen)이 이 화면 위에서 이어받는다.

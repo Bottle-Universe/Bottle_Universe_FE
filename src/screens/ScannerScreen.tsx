@@ -12,7 +12,9 @@ import { Btn, Overline, T } from '../components/ui';
 import { PhotoCropper } from '../components/PhotoCropper';
 import { CheckIcon } from '../components/Icons';
 import { useBU } from '../state/store';
-import { NO_PHOTO } from '../state/authNav';
+import { NO_PHOTO, openAuthPatch } from '../state/authNav';
+import { canSync } from '../collection/api';
+import { BU } from '../data/bottles';
 import { accountId } from '../data/db';
 import { cleanupTempFileUri, deleteAppCacheFileUri, getSessionEpoch, isAppCacheFileUri, trackTempFileUri } from '../auth';
 import { preparePhotoCopy, prepareScanImage, ScanImagePrepareError } from '../scan/prepareImage';
@@ -187,6 +189,8 @@ function ScanProgress({ startedAt, onCancel }: { startedAt: number; onCancel: ()
 export default function ScannerScreen() {
   const insets = useAtlasInsets();
   const { st, set, startScan, cancelScan, discardScanPhoto } = useBU();
+  // 라벨 스캔은 할 때마다 비용이 들어 로그인한 사람만 쓸 수 있다(서버가 계정별로 하루 횟수를 센다)
+  const signedIn = !!st.profile && !st.profile.ghost && canSync();
   const camRef = useRef<CameraView>(null);
   const [, requestPermission] = useCameraPermissions();
   const camBusy = useRef(false); // startCam 중복 실행 가드
@@ -232,6 +236,7 @@ export default function ScannerScreen() {
   }, [st.tab]);
 
   const goNameSearch = () => set({ tab: 'universe', uniMode: 'space', searchOn: true, q: '', filterOn: false, sel: null });
+  const goLogin = () => set(openAuthPatch);
 
   const lensOptions = useMemo(() => {
     if (Platform.OS !== 'ios' || !availableLenses.length) return [];
@@ -259,7 +264,7 @@ export default function ScannerScreen() {
 
   // 카메라 연결 — 권한 요청 후 camOn/camErr 갱신 (reference startCam)
   const startCam = async () => {
-    if (camBusy.current || st.camOn || st.camErr === 'unsupported') return;
+    if (!signedIn || camBusy.current || st.camOn || st.camErr === 'unsupported') return;
     camBusy.current = true;
     try {
       const res = await requestPermission();
@@ -271,11 +276,16 @@ export default function ScannerScreen() {
     camBusy.current = false;
   };
 
-  // 화면 마운트 시 카메라 연결 시도
+  // 스캔 화면에 들어왔을 때, 또는 로그인하고 돌아왔을 때 카메라를 한 번 연결한다.
+  // 로그인하자마자 온보딩으로 넘어가는 새 계정이나 로그인 화면이 아직 덮여 있을 때 권한 창이 뜨지 않게 한다.
+  const camAsked = useRef(false);
+  const canAskCam = signedIn && st.tab === 'scan' && !st.page;
   useEffect(() => {
+    if (!canAskCam || camAsked.current) return;
+    camAsked.current = true;
     void startCam();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [canAskCam]);
 
   // 계정이 바뀌면 이전 계정의 사진 준비 오류 배너를 비운다
   useEffect(() => {
@@ -371,6 +381,7 @@ export default function ScannerScreen() {
 
   const pickPhoto = () => {
     if (activeTabRef.current !== 'scan' || st.scanning || activeOpRef.current !== null) return;
+    if (!signedIn) { goLogin(); return; }
     if (aiConsent !== 'granted') {
       setPendingConsent('photo');
       return;
@@ -513,6 +524,7 @@ export default function ScannerScreen() {
 
   const onShutter = () => {
     if (activeTabRef.current !== 'scan' || st.scanning || activeOpRef.current !== null) return;
+    if (!signedIn) { goLogin(); return; }
     if (aiConsent !== 'granted') {
       setPendingConsent('shutter');
       return;
@@ -567,7 +579,7 @@ export default function ScannerScreen() {
 
   // 사진을 고르면 카메라 대신 자르기 화면을 보여 준다
   const photoMode = st.photo != null && st.photoSize != null;
-  const showCam = st.camOn && !photoMode;
+  const showCam = signedIn && st.camOn && !photoMode;
   // 촬영한 뒤 결과창을 닫을 때까지 카메라 위에 덮어 둘 사진. 원본은 전송을 시작하면 파일이 지워지므로 전송한 사진(capture)을 그 위에 겹친다.
   const sent = st.scanning || st.scanReady || st.scanResultOn;
   const frozen = photoMode ? [] : [preparing || sent ? shot : null, sent ? st.capture : null].filter((u): u is string => !!u);
@@ -628,7 +640,7 @@ export default function ScannerScreen() {
         </View>
         <T sb style={{ fontSize: 28, letterSpacing: -0.6, marginTop: 9, marginBottom: 2 }}>{tr('Label Scanner', '라벨 스캐너')}</T>
         <T style={{ fontSize: 14, color: C.muted }}>
-          {tr('Frame the label, then tap the shutter.', '라벨을 맞추고 촬영 버튼을 누르세요.')}
+          {signedIn ? tr('Frame the label, then tap the shutter.', '라벨을 맞추고 촬영 버튼을 누르세요.') : tr('Take a photo of a label to find the bottle.', '라벨을 찍으면 어떤 바틀인지 찾아 줘요.')}
         </T>
       </View>
       )}
@@ -672,7 +684,7 @@ export default function ScannerScreen() {
           </Rise>
         )}
 
-        {!st.scanning && !photoMode && !loadingPhoto && !frozen.length && (
+        {signedIn && !st.scanning && !photoMode && !loadingPhoto && !frozen.length && (
           <View style={{ position: 'absolute', bottom: 14, left: 0, right: 0, alignItems: 'center', gap: 10 }}>
             {showCam && lensOptions.length > 1 && (
               <View
@@ -756,6 +768,20 @@ export default function ScannerScreen() {
             onPress={onShutter}
           />
           <Btn kind="ghost" disabled={busy} label={tr('Choose another photo', '다른 사진 고르기')} onPress={pickPhoto} style={{ alignSelf: 'center' }} />
+        </View>
+      ) : !signedIn ? (
+        // 로그인 전 — 셔터 자리에서 찍기 전에 먼저 알린다. 로그인하지 않아도 되는 이름 검색을 함께 둔다
+        <View style={{ paddingTop: 16, paddingHorizontal: 22, paddingBottom: insets.bottom + 80, gap: 4 }}>
+          <T style={{ fontSize: 14, lineHeight: 20, color: C.muted, textAlign: 'center', marginBottom: 10 }}>
+            {tr('Log in to scan labels. You can search by name without logging in.', '라벨 스캔은 로그인하면 쓸 수 있어요.\n이름 검색은 로그인하지 않아도 돼요.')}
+          </T>
+          {!st.profile?.sub && BU.drunk.size > 0 && (
+            <T style={{ fontSize: 12, lineHeight: 17, color: C.muted, textAlign: 'center', marginTop: -6, marginBottom: 10 }}>
+              {tr('Tastings you logged before signing in don’t move to your account.', '로그인하기 전에 남긴 시음 기록은 계정으로 옮겨지지 않아요.')}
+            </T>
+          )}
+          <Btn block label={tr('Log in', '로그인하기')} onPress={goLogin} />
+          <Btn kind="ghost" label={tr('Search by name', '이름으로 검색하기')} onPress={goNameSearch} style={{ alignSelf: 'center' }} />
         </View>
       ) : (
       <>
