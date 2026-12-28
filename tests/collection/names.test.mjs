@@ -11,10 +11,9 @@ import { mockFetch, reply, loginBody } from '../auth/helpers.mjs';
 const S = await import('../../src/auth/session.ts');
 const C = await import('../../src/collection/api.ts');
 const { setLang } = await import('../../src/i18n/index.ts');
-const { displayName, matchesName, originalName, squash, toNames } = await import('../../src/data/names.ts');
+const { displayName, listName, matchesName, originalName, squash, toNames } = await import('../../src/data/names.ts');
 const { BU } = await import('../../src/data/bottles.ts');
-const { STARTERS } = await import('../../src/data/starter.ts');
-const { GLASSES } = await import('../../src/data/tastes.ts');
+const { FAMILIAR } = await import('../../src/data/starter.ts');
 const { bundledNames, serverToDogam } = await import('../../src/collection/records.ts');
 const { loaded } = await import('../auth/stubs/dogam-names.mjs');
 
@@ -24,6 +23,14 @@ const rec = (id, names) => ({ id, iso: '392', cat: 'sake', cl: 'ginjo', abv: 16,
 
 beforeEach(async () => { await S.setSession(loginBody()); S.setForcedLogoutHandler(() => {}); });
 afterEach(() => { setLang('en'); BU.resetTasted([]); });
+
+test('권하는 목록에서는 와인의 빈티지와 산지를 뺀다. 이름의 일부인 숫자와 다른 술의 연도는 그대로', () => {
+  const list = (n, cat = 'wine', nk) => listName({ n, nk }, cat);
+  setLang('ko');
+  assert.deepEqual([list('Cloudy Bay 2014 Sauvignon Blanc (Marlborough)'), list('x', 'wine', '샤또 디켐 2005'), list('Taittinger NV Brut (Champagne)')], ['Cloudy Bay Sauvignon Blanc', '샤또 디켐', 'Taittinger Brut']);
+  assert.deepEqual([list('x', 'wine', '1865 카베르네 소비뇽'), list('19 Crimes Red'), list('2012')], ['1865 카베르네 소비뇽', '19 Crimes Red', '2012']);
+  assert.equal(list('x', 'whisky', '글렌드로낙 1993 (한정판)'), '글렌드로낙 1993 (한정판)');
+});
 
 test('앱 언어에 맞는 이름을 크게, 원래 이름을 작게 — 언어를 바꾸면 바로 바뀐다', () => {
   assert.deepEqual([displayName(DASSAI), originalName(DASSAI)], ['Dassai', '獺祭']);
@@ -169,7 +176,7 @@ test('앱에 든 이름 데이터 — 개수가 맞고, 한국어·영어 이름
   assert.ok(matchesName(byId.get('sake_0232'), '구보타')); // 다른 표기(na)도 들어 있다
   const seeds = BU.list.filter((b) => !b.src);
   assert.equal(seeds.length, 55);
-  const guided = [...STARTERS, ...GLASSES].filter((b) => b.cat === 'sake' || b.cat === 'whisky'); // 온보딩과 바틀 길잡이에 나오는 술
+  const guided = FAMILIAR.filter((b) => b.cat === 'sake' || b.cat === 'whisky'); // 온보딩과 바틀 길잡이에 나오는 술
   for (const b of [...seeds, ...guided]) {
     const { n, nk, ne } = byId.get(b.id);
     assert.deepEqual(b.names, { n, nk, ne }, b.id);

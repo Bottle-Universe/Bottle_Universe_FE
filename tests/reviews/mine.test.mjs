@@ -1,0 +1,70 @@
+// 내가 리뷰에 매긴 점수 모아 두기(src/reviews/mine.ts) — 추천이 점수표보다 먼저 보는 값. 계정이 바뀔 때 받고 비우기, 리뷰를 쓰거나 지웠을 때 바로 바꾸기.
+// 이 점수로 추천이 어떻게 달라지는지는 tests/state/alike.test.mjs. 실행: npm run test:reviews
+import { test, afterEach, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { loginBody, mockFetch, reply } from '../auth/helpers.mjs';
+
+const S = await import('../../src/auth/session.ts');
+const { clearRatings, keepRating, loadRatings, ratings } = await import('../../src/reviews/mine.ts');
+const { emptyScores } = await import('../../src/reviews/axes.ts');
+const { bus } = await import('../../src/lib/events.ts');
+
+const raw = (id, scores = {}, over = {}) => ({ id: `r-${id}`, product_id: id, type: 'short', body: null, scores, analysis: { status: 'not_required' }, updated_at: '2026-12-20T00:00:00Z', ...over });
+const review = (scores) => ({ scores: { ...emptyScores(), ...scores } });
+const got = () => Object.fromEntries([...ratings()].map(([id, s]) => [id, Object.fromEntries(Object.entries(s).filter(([, v]) => v !== null))]));
+let told = 0;
+bus.on('bu-ratings-updated', () => { told++; });
+
+beforeEach(async () => { await S.setSession(loginBody()); clearRatings(); told = 0; });
+afterEach(() => clearRatings());
+
+test('내 리뷰를 끝까지 받아 바틀마다 점수를 모은다. 분석을 기다리는 글 리뷰는 아직 없는 것으로', async () => {
+  const calls = mockFetch(async (req) => (new URL(req.url).searchParams.get('cursor') ? reply(200, { items: [raw('c', { peat_smoky: 0 })], next_cursor: null })
+    : reply(200, { items: [raw('a', { sweet: 7, body: 3 }), raw('b', {}, { type: 'long', analysis: { status: 'pending' } })], next_cursor: 'n2' })));
+  await loadRatings();
+  assert.deepEqual(calls.map((c) => c.url.replace(/^.*\/v1/, '/v1')), ['/v1/users/me/reviews?limit=50', '/v1/users/me/reviews?limit=50&cursor=n2']);
+  assert.deepEqual([got(), told], [{ a: { sweet: 7, body: 3 }, c: { peat_smoky: 0 } }, 1], '0점은 매긴 점수다');
+});
+
+test('리뷰를 쓰거나 고치거나 지우면 바로 바뀐다. 달라진 것이 없으면 다시 그리게 하지 않는다', () => {
+  keepRating('a', review({ sweet: 7 }));
+  const before = ratings();
+  keepRating('a', review({ sweet: 7 }));
+  assert.deepEqual([got(), told, ratings() === before], [{ a: { sweet: 7 } }, 1, true]);
+  keepRating('a', review({ sweet: 2, fruity: 9 }));
+  assert.ok(ratings() !== before, '새로 만들어 화면이 알아챈다');
+  assert.deepEqual([got(), told], [{ a: { sweet: 2, fruity: 9 } }, 2]);
+  keepRating('a', null);
+  keepRating('b', null);
+  assert.deepEqual([got(), told], [{}, 3]);
+});
+
+test('목록을 받는 동안 쓰거나 지운 리뷰를 먼저 보낸 요청의 답이 덮어쓰지 않는다', async () => {
+  let open; const gate = new Promise((r) => { open = r; });
+  mockFetch(async () => { await gate; return reply(200, { items: [raw('a', { sweet: 1 }), raw('b', { sweet: 1 }), raw('c', { sweet: 1 })], next_cursor: null }); });
+  const loading = loadRatings();
+  keepRating('a', review({ sweet: 9 }));
+  keepRating('b', null);
+  open(); await loading;
+  assert.deepEqual(got(), { a: { sweet: 9 }, c: { sweet: 1 } });
+});
+
+test('받지 못하면 지금 값을 지키고, 로그아웃하면 비운다. 받는 도중에 계정이 바뀌면 늦은 답은 버린다', async () => {
+  keepRating('a', review({ sweet: 7 }));
+  mockFetch(async () => reply(503, {}));
+  await loadRatings();
+  assert.deepEqual(got(), { a: { sweet: 7 } });
+
+  let open; const gate = new Promise((r) => { open = r; });
+  mockFetch(async () => { await gate; return reply(200, { items: [raw('old', { sweet: 1 })], next_cursor: null }); });
+  const late = loadRatings();
+  clearRatings();
+  open(); await late;
+  assert.deepEqual(got(), {});
+
+  keepRating('a', review({ sweet: 7 }));
+  await S.clearSession();
+  const calls = mockFetch(async () => reply(200, { items: [], next_cursor: null }));
+  await loadRatings();
+  assert.deepEqual([got(), calls.length], [{}, 0], '로그인하지 않았으면 묻지 않는다');
+});

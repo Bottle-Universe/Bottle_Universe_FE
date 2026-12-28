@@ -5,10 +5,11 @@ import type { Taste } from '../../data/tastes';
 
 export type XY = [number, number];
 
-// 하늘에 흩어 놓은 열두 맛(너비 300 기준). 비슷한 맛끼리 가까이 두되 줄이 맞아 보이지 않게 했다
+// 하늘에 흩어 놓은 열두 맛(너비 300 기준). 비슷한 맛끼리 가까이 두되 줄이 맞아 보이지 않게 했다.
+// 가운데 줄의 맛은 양옆보다 충분히 높다 — 양옆의 두 맛을 고르면 이어지는 선이 가운데 맛의 이름을 줄 긋듯 지나가지 않게
 const SPOT: Record<Taste, XY> = {
-  honey: [62, 206], citrus: [150, 192], coffee: [238, 208], orchard: [46, 280], vanilla: [130, 266], chocolate: [222, 284],
-  peach: [80, 354], caramel: [170, 342], campfire: [254, 360], berry: [50, 430], nuts: [138, 418], raisin: [226, 436],
+  sweet: [58, 222], carbonation: [163, 192], nutty_roasted: [246, 214], floral_herbal: [48, 287], body: [141, 261], oak_vanilla: [235, 283],
+  fruity: [71, 362], umami: [171, 343], peat_smoky: [256, 372], acidity: [50, 436], yeast_earthy: [152, 411], spicy: [231, 435],
 };
 const SPAN = 244; // 가장 위와 가장 아래 맛의 높이 차이
 

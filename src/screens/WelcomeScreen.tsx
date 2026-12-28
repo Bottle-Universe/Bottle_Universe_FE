@@ -27,7 +27,7 @@ import { NAME_NOTE, welcomeLayout } from '../components/welcome/layout';
 import type { WelcomeLayout } from '../components/welcome/layout';
 import { MEET_MS, tasteLayout } from '../components/welcome/tasteLayout';
 import { isValidNickname, nicknameHint, nicknameRule } from '../auth/nickname';
-import { PICKS } from '../data/tastes';
+import { PICKS, tasteColor, tasteHint } from '../data/tastes';
 import type { Taste } from '../data/tastes';
 import { tasteRows } from '../data/bottleGuide';
 import { BU } from '../data/bottles';
@@ -215,7 +215,7 @@ function Scene({ show, onGone }: { show: boolean; onGone: () => void }) {
 
       <Stage on={on('name')} quick={!show || !!gone}><NameStep layout={L} onBox={onBox} onCancel={cancelSocialNickname} top={insets.headerTop} /></Stage>
       <Stage on={on('taste')} quick={!show}>
-        <TasteStep layout={L} note={TL.note} count={picks.length} next={alone ? tr('See my bottles', '추천 바틀 보기') : tr('Enter my universe', '내 우주로 들어가기')} onNext={toGuide} />
+        <TasteStep layout={L} note={TL.note} picks={picks} next={alone ? tr('See my bottles', '추천 바틀 보기') : tr('Enter my universe', '내 우주로 들어가기')} onNext={toGuide} />
         <TopLink side="right" top={insets.headerTop} label={alone ? tr('Close', '닫기') : tr('Skip', '건너뛰기')} onPress={skip} />
       </Stage>
     </Animated.View>
@@ -288,8 +288,17 @@ function NameStep({ layout: L, top, onBox, onCancel }: { layout: WelcomeLayout; 
   );
 }
 
-// 좋아하는 맛 셋 — 맛의 별은 TasteStars 가 그리고, 여기는 글과 버튼만
-function TasteStep({ layout: L, note, count, next, onNext }: { layout: WelcomeLayout; note: number; count: number; next: string; onNext: () => void }) {
+// 좋아하는 맛 셋 — 맛의 별은 TasteStars 가 그리고, 여기는 글과 버튼만.
+// 효모·흙처럼 이름만으로는 떠오르지 않는 맛이 있어, 고르면 어떤 맛인지 쉬운 예를 잠시 보여 준 뒤 몇 가지 남았는지로 돌아간다
+const HINT_MS = 3200;
+function TasteStep({ layout: L, note, picks, next, onNext }: { layout: WelcomeLayout; note: number; picks: Taste[]; next: string; onNext: () => void }) {
+  const [was, setWas] = useState(picks), [hint, setHint] = useState<Taste | null>(null), count = picks.length;
+  if (picks !== was) { setWas(picks); setHint(count > was.length ? picks[count - 1] : null); }
+  useEffect(() => {
+    if (!hint) return;
+    const timer = setTimeout(() => setHint(null), HINT_MS);
+    return () => clearTimeout(timer);
+  }, [hint, picks]);
   const lines = [tr('Pick three from the sky', '하늘에서 세 가지를 골라 주세요'), tr('Good. Two more to go', '좋아요. 두 가지 더 골라 주세요'),
     tr('One more to go', '하나만 더 골라 주세요'), tr('Your three are connected', '셋이 이어졌어요')];
   return (
@@ -298,7 +307,7 @@ function TasteStep({ layout: L, note, count, next, onNext }: { layout: WelcomeLa
         <Serif accessibilityRole="header" size={L.title} line={L.titleLine} style={{ textAlign: 'center' }}>{tr('No need to know drinks.\nWhat flavors do you like?', '술은 몰라도 괜찮아요.\n어떤 맛을 좋아하세요?')}</Serif>
       </Reveal>
       <Reveal index={2} dy={8} style={{ position: 'absolute', left: L.side, right: L.side, top: note }}>
-        <Soft accessibilityLiveRegion="polite" style={{ textAlign: 'center' }}>{lines[count]}</Soft>
+        <View accessibilityLiveRegion="polite"><Reveal key={hint ?? count} dy={5}><Soft style={{ textAlign: 'center', ...(hint && { color: tasteColor(hint) }) }}>{hint ? tasteHint(hint) : lines[count]}</Soft></Reveal></View>
       </Reveal>
       <FadePresence show={count === PICKS} duration={260} style={{ position: 'absolute', left: L.side, right: L.side, bottom: L.bottom }}><Reveal dy={10}><Btn block label={next} onPress={onNext} /></Reveal></FadePresence>
     </>

@@ -19,6 +19,7 @@ import * as collection from '../collection/api';
 import { bundledNames, serverToDogam, serverToRecord } from '../collection/records';
 import { clearAtlasListCache, refreshAtlas } from '../data/atlas';
 import { clearFavorites, loadFavorites } from '../collection/favorites';
+import { clearRatings, loadRatings } from '../reviews/mine';
 import { setAiConsentScope } from '../legal/aiConsent';
 import { NO_PHOTO, closeAuthPatch, openAuthPatch, resetScanPatch } from './authNav';
 import type { CropBox, Size } from '../scan/crop';
@@ -270,6 +271,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     lookupSeqRef.current += 1;
     abortScan();
     clearFavorites();
+    clearRatings();
     clearAtlasListCache();
     BU.resetTasted([]);
     bus.emit('bu-data-updated');
@@ -454,6 +456,10 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   // 관심(★) 집합 — 로그인 계정이면 서버 관심 목록을 받고, 아니면 비운다. 바뀌면 목록들을 다시 그린다.
   useEffect(() => bus.on('bu-favorites-updated', () => set((s) => ({ dataVersion: s.dataVersion + 1 }))), [set]);
   useEffect(() => { if (syncsFor(acct)) loadFavorites(); else clearFavorites(); }, [acct]);
+
+  // 내가 리뷰에 매긴 점수 — 추천이 점수표보다 먼저 본다. 관심과 같은 때에 받고 비운다.
+  useEffect(() => bus.on('bu-ratings-updated', () => set((s) => ({ dataVersion: s.dataVersion + 1 }))), [set]);
+  useEffect(() => { if (syncsFor(acct)) loadRatings(); else clearRatings(); }, [acct]);
 
   // 상세 열람 계측 — page='detail' 진입 시 1회(같은 바틀 반복 제외)
   const lastDetail = useRef('');

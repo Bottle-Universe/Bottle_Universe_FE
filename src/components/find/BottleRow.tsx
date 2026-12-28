@@ -4,7 +4,7 @@ import React from 'react';
 import { View } from 'react-native';
 import { usePhoto } from '../../catalog/photos';
 import type { GuideRow } from '../../data/bottleGuide';
-import { displayName, originalName } from '../../data/names';
+import { listName, originalName } from '../../data/names';
 import type { Starter } from '../../data/starter';
 import { catLine, plain } from '../../data/tastes';
 import { tr } from '../../i18n';
@@ -19,7 +19,7 @@ export const THUMB = { card: { width: 62, height: 86 }, flat: { width: 54, heigh
 const card = { marginTop: 10, padding: 10, paddingRight: 14, borderRadius: radius, backgroundColor: C.card } as const, line = { paddingVertical: 10, paddingHorizontal: 16 } as const;
 
 export const BottleRow = React.memo(function BottleRow({ row, flat, onOpen }: { row: GuideRow; flat?: boolean; onOpen: (d: Starter) => void }) {
-  const d = row.drink, thumb = THUMB[flat ? 'flat' : 'card'], uri = usePhoto(d.id), name = displayName(d.names), orig = originalName(d.names), had = tr('Tasted', '마셔 봤어요'), why = plain(row.why);
+  const d = row.drink, thumb = THUMB[flat ? 'flat' : 'card'], uri = usePhoto(d.id), name = listName(d.names, d.cat), orig = originalName(d.names), had = tr('Tasted', '마셔 봤어요'), why = plain(row.why);
   return (
     <PressScale accessibilityRole="button" accessibilityLabel={[name, catLine(d), why, row.had && had].filter(Boolean).join(', ')} onPress={() => onOpen(d)}
       style={[{ flexDirection: 'row', alignItems: 'center', gap: 14 }, flat ? line : card]}>
