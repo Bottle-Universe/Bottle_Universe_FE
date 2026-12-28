@@ -1,10 +1,9 @@
 // starter.ts — 앱이 이름을 아는 술 목록. id 는 모두 서버 상품 id.
-// 온보딩(첫 잔 카드·이름 찾기)과 바틀 길잡이의 두 리스트(bottleGuide.ts), 향미 점수가 아직 없는 술의 길잡이 별(guides.ts)에 함께 쓴다.
+// 탐색 탭의 목록(bottleGuide.ts)과, 향미 점수가 아직 없는 술의 길잡이 별(guides.ts)에 함께 쓴다.
 // 도감의 계열(cl)은 소개 글까지 훑어 붙인 값이라 어긋날 때가 있어, 여기 있는 술은 계열을 직접 적었다.
 import { BU } from './bottles';
 import type { Bottle, Cat, TastedRecord } from './bottles';
-import { nameKey, withKoName } from './localNames';
-import { matchesName, squash } from './names';
+import { nameKey, sameDrink, withKoName } from './localNames';
 import type { Names } from './names';
 
 // kind = "같은 ○○예요"라고 말할 수 있는 묶음(guides.ts KIND). 비었거나 표에 없으면 그런 말을 하지 않는다
@@ -15,7 +14,6 @@ export interface Starter { id: string; names: Names; cat: Cat; cl: string; kind:
 type Row = [id: string, name: string | [string, string, string], cat: Cat, cl: string, kind: string, abv: number | null, iso: string];
 // 이름만 들어도 떠올릴 수 있는 술
 const ROWS: Row[] = [
-  // 주종마다 앞의 네 개가 온보딩의 첫 잔 카드 — 모두 사진이 있는 상품
   ['whisky_1260', ['Glenfiddich 12 year old', '글렌피딕 12년', 'Glenfiddich 12 Year Old'], 'whisky', 'light', 'malt', 40, '826'],
   ['whisky_wd_0547', ['Balvenie DoubleWood 12 year old', '발베니 12년 더블우드', 'Balvenie 12 Year Old DoubleWood'], 'whisky', 'sherry', 'malt', 43, '826'],
   ['whisky_0777', ['Johnnie Walker Black Label 12 year old', '조니워커 블랙 라벨 12년', 'Johnnie Walker Black Label 12 Year Old'], 'whisky', 'light', 'blend', 40, '826'],
@@ -66,7 +64,7 @@ const ROWS: Row[] = [
   ['wine_095138', 'Oyster Bay Sauvignon Blanc', 'wine', 'white', 'white', 13, '554'],
 ];
 
-// 좋아하는 맛으로 추천할 때(tastes.ts) 더 필요한 술. 덜 알려졌거나 맛이 치우쳐 있어 첫 잔 카드와 같은 종류 추천에는 쓰지 않는다
+// 좋아하는 맛으로 추천할 때(tastes.ts) 더 필요한 술. 덜 알려졌거나 맛이 치우쳐 있어 같은 종류 추천에는 쓰지 않는다
 const MORE_ROWS: Row[] = [
   ['beer_07217', 'Lindemans Pêche', 'beer', 'belgian', 'belgian', 2.5, '056'],
   ['beer_07567', 'Lindemans Framboise', 'beer', 'belgian', 'belgian', 2.5, '056'],
@@ -118,23 +116,14 @@ export function drinkOf(id: string): Starter | undefined {
   return byId.get(id) ?? (seed && ofSeed(seed));
 }
 
-export const FIRST_CATS: Cat[] = ['whisky', 'wine', 'beer', 'sake'];
-export const firstGlasses = (cat: Cat): Starter[] => STARTERS.filter((s) => s.cat === cat).slice(0, 4);
-
 // 서버를 기다리지 않고 바로 별이 되게
 export const starterRecord = (s: Starter, at: number): TastedRecord => ({ id: s.id, iso: s.iso, cat: s.cat, cl: s.cl, abv: s.abv, ...s.names, at });
 
-// 이름 찾기 — 한글·영어 이름 모두, 띄어쓰기나 소리가 같은 다른 표기는 무시(names.ts). 위 목록에 앱이 품고 있는 나머지 바틀까지 찾고,
-// 그 이름으로 시작하는 술을 앞에 둔다. 영어 이름이 따로 없는 술은 원래 이름이 영어 이름이다
+// 앱이 이름을 아는 술 전부 — 위 목록에 앱이 품고 있는 나머지 바틀을 더한다. 널리 알려진 술이 앞에 있다
 const listed = new Set([...byId.values()].map((s) => nameKey(s.names)));
-const FINDABLE = [
-  ...byId.values(),
-  ...BU.list.filter((b) => !byId.has(b.id) && !listed.has(nameKey(b.names))).map(ofSeed),
-].map((s) => ({ s, look: { ...s.names, ne: s.names.ne ?? s.names.n } }));
-export function searchStarters(q: string, limit = 5): Starter[] {
-  const k = squash(q);
-  if (!k) return [];
-  const hits = FINDABLE.filter((o) => matchesName(o.look, q));
-  const first = ({ look }: (typeof hits)[number]) => [look.n, look.nk, look.ne].some((v) => squash(v ?? '').startsWith(k));
-  return [...hits.filter(first), ...hits.filter((o) => !first(o))].slice(0, limit).map((o) => o.s);
-}
+export const FAMILIAR: Starter[] = [...byId.values(), ...BU.list.filter((b) => !byId.has(b.id) && !listed.has(nameKey(b.names))).map(ofSeed)];
+
+// 기록한 술이 앱이 이름을 아는 술이면 그 술. 스캔이나 검색으로 기록하면 id 가 달라 이름으로도 견준다
+const known = new Map(FAMILIAR.flatMap((s) => [[s.id, s], [`${s.cat} ${nameKey(s.names)}`, s]])), wines = FAMILIAR.filter((s) => s.cat === 'wine');
+export const familiar = (r: TastedRecord): Starter | undefined =>
+  known.get(r.id) ?? known.get(`${r.cat} ${nameKey(r)}`) ?? (r.cat === 'wine' ? wines.find((s) => sameDrink(s, r)) : undefined);

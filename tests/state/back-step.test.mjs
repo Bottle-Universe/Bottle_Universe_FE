@@ -7,7 +7,7 @@ const { backStep } = await import('../../src/state/useHardwareBack.ts');
 
 const base = {
   tab: 'universe', page: null, backTo: null, scanResultOn: false, emailVerify: null,
-  searchOn: false, q: '', filterOn: false, hintOn: false, sel: null, focus: null, country: null, uniMode: null,
+  searchOn: false, q: '', filterOn: false, hintOn: false, sel: null, focus: null, country: null, uniMode: null, finding: null,
   profile: null, socialNicknamePrompt: null, authView: 'login', welcome: null,
 };
 // 상태에 패치를 계속 적용하며 뒤로가기를 끝까지 누른다 → 단계별로 무엇을 닫았는지
@@ -43,21 +43,22 @@ test('[원칙 B] 탈퇴 진행 중(accountDeleting=true)에는 Android 뒤로가
   assert.equal(touched, false);
 });
 
-test('바틀 길잡이에서 연 상세 → 바틀 길잡이 → 우주 → 종료', () => {
-  const { steps, s } = pressUntilExit({ page: 'detail', backTo: 'bottleguide' });
-  assert.deepEqual(steps, ['page', 'page', 'EXIT']);
+test('탐색 탭에서 연 상세 → 보던 목록 → 첫 탭 → 종료', () => {
+  const { steps, s } = pressUntilExit({ tab: 'find', page: 'detail' });
+  assert.deepEqual(steps, ['page', 'tab', 'EXIT']);
   assert.equal(s.page, null);
+});
+
+test('탐색 탭: 이름으로 찾기나 길잡이가 권한 이번 주의 술을 보고 있었으면 그것부터 닫고 추천으로', () => {
+  for (const finding of ['name', 'flavor', 'category']) {
+    assert.deepEqual(pressUntilExit({ tab: 'find', page: 'detail', finding }).steps, ['page', 'finding', 'tab', 'EXIT'], finding);
+  }
 });
 
 test('설정에서 연 인사이트 콘솔 → 설정 → 탭 화면 → 첫 탭 → 종료', () => {
   const { steps, s } = pressUntilExit({ tab: 'acct', page: 'insights' });
   assert.deepEqual(steps, ['page', 'page', 'tab', 'EXIT']);
   assert.equal(s.page, null);
-});
-
-test('도감 탭: 추천 → 내 도감 → 첫 탭 → 종료', () => {
-  const { steps } = pressUntilExit({ tab: 'atlas', atlasView: 'reco' });
-  assert.deepEqual(steps, ['atlasView', 'tab', 'EXIT']);
 });
 
 test('우주: 검색창 → 필터 → 힌트 → 선택 카드 → 선택 나라 → 지구본→별자리 → 종료', () => {
@@ -91,8 +92,8 @@ test('첫 탭(우주)에서 닫을 게 없으면 처리하지 않음(종료 안�
   assert.equal(backStep(base, () => { throw new Error('no set'); }, () => {}), false);
 });
 
-test('도감과 스캐너에서 뒤로 가면 우주 탭이 열린다', () => {
-  for (const tab of ['atlas', 'scan']) {
+test('어느 탭에서든 뒤로 가면 우주 탭이 열린다', () => {
+  for (const tab of ['atlas', 'scan', 'find', 'acct']) {
     assert.deepEqual(pressUntilExit({ tab }).steps, ['tab', 'EXIT']);
   }
 });
@@ -145,7 +146,7 @@ test('첫 화면에서 가입할 때도 뒤로가기는 닉네임 입력부터 �
 });
 
 test('온보딩 중에는 뒤에 가려진 화면을 건드리지 않는다', () => {
-  for (const welcome of ['sea', 'sky', 'taste', 'list']) {
+  for (const welcome of ['sea', 'sky', 'taste', 'gather']) {
     assert.equal(backStep({ ...base, tab: 'atlas', searchOn: true, sel: 'x', page: 'settings', welcome }, () => { throw new Error('no set'); }, () => { throw new Error('no clear'); }), false);
   }
 });

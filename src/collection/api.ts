@@ -30,10 +30,6 @@ export interface ServerProduct {
 export interface ServerTasted { product: ServerProduct; tastedAt: number | null }
 export interface CollectionItem { product: ServerProduct; isFavorite: boolean; tastedAt: number | null; updatedAt: number | null }
 export interface CollectionState { productId: string; isFavorite: boolean; tasted: boolean; tastedAt: number | null }
-export interface CollectionSummary {
-  tastedCount: number; favoriteCount: number; averageAbv: number | null;
-  categories: { value: string; count: number }[]; countries: { value: string; count: number }[];
-}
 export interface ScanItem {
   id: string; status: string; createdAt: number | null;
   product: ServerProduct | null; // 매칭된 상품(있으면)
@@ -209,20 +205,6 @@ export async function listProducts(filter: 'all' | 'favorite' | 'tasted', cursor
     if (product) items.push({ product, isFavorite: it.is_favorite === true, tastedAt: ts(it.tasted_at), updatedAt: ts(it.updated_at) });
   }
   return { items, nextCursor: d?.next_cursor || null };
-}
-
-export async function getSummary(): Promise<CollectionSummary> {
-  const r = await call('GET', '/v1/users/me/products/summary');
-  if (!ok(r)) fail(r);
-  const d = (r.data || {}) as { tasted_count?: unknown; favorite_count?: unknown; average_abv?: unknown; categories?: unknown; countries?: unknown };
-  const counts = (a: unknown) => (Array.isArray(a) ? a : [])
-    .map((x) => ({ value: String((x as { value?: unknown }).value ?? ''), count: Number((x as { count?: unknown }).count) || 0 }))
-    .filter((x) => x.value);
-  return {
-    tastedCount: Number(d.tasted_count) || 0, favoriteCount: Number(d.favorite_count) || 0,
-    averageAbv: typeof d.average_abv === 'number' ? d.average_abv : null,
-    categories: counts(d.categories), countries: counts(d.countries),
-  };
 }
 
 // ── 스캔 기록 ────────────────────────────────────────────────────────────

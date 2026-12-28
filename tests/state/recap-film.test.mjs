@@ -15,10 +15,9 @@ const { dress } = await import('../../src/recap/cast.ts');
 const { FOCUS, H, MIDDLE, PACE, POLE, timeline, VIEW, W } = await import('../../src/recap/timeline.ts');
 const { GLOBE_R } = await import('../../src/three/places.ts');
 const { tasteProfile } = await import('../../src/analytics/taste.ts');
-const { clearFavorites, markFavorite } = await import('../../src/collection/favorites.ts');
 const { setLang } = await import('../../src/i18n/index.ts');
 
-afterEach(() => { setLang('en'); clearFavorites(); });
+afterEach(() => { setLang('en'); });
 
 const gl = fakeGL();
 
@@ -38,8 +37,8 @@ const sample = (n, dated = true) => Array.from({ length: n }, (_, i) => {
 // 흰 바탕에 선 병 그림
 const bottle = (_uri, _texts, px) => { px.fill(255); for (let y = 20; y < 780; y++) for (let x = 80; x < 160; x++) px.fill(30, (y * 240 + x) * 4, (y * 240 + x) * 4 + 3); return [240, 792]; };
 
-async function setup(records, { names = true, nickname = null } = {}) {
-  const stars = toStars(records), { radar } = tasteProfile(records);
+async function setup(records, { names = true, nickname = null, likes = {} } = {}) {
+  const stars = toStars(records, likes), { radar } = tasteProfile(records);
   const props = { photo: async () => null, picture: bottle, measure, art: {} };
   const deck = names ? await dress(stars, catsOf(stars), radar, props) : { cards: [], main: 0 }, time = timeline(planOf(stars, radar, deck.main));
   const stage = new RecapScene(gl, stars, time, radar, deck), options = { records, names, nickname, measure, art: { logo: 'logo', icon: 'icon' } };
@@ -189,12 +188,11 @@ test('기록한 때를 모르면 날짜를 지어내지 않는다', async () => 
   }
 });
 
-test('관심 표시한 술을 지구본에서 먼저 보여 준다', async () => {
+test('좋아요한 술을 지구본에서 먼저 보여 준다', async () => {
   setLang('ko');
-  const line = async () => spoken(await setup(sample(8))).find((x) => x.startsWith('Japan · '));
+  const line = async (likes) => spoken(await setup(sample(8), { likes })).find((x) => x.startsWith('Japan · '));
   assert.match(await line(), /Yebisu 외 1종$/);
-  markFavorite('b2', true);
-  assert.match(await line(), /닷사이 23 외 1종$/);
+  assert.match(await line({ b2: 'like' }), /닷사이 23 외 1종$/);
 });
 
 // ── 이미지: 이름의 바다 ──

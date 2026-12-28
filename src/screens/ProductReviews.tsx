@@ -12,26 +12,25 @@ import { locale, tr } from '../i18n';
 
 const PAGE = 5;
 
-// 점수가 높은 축 순으로 최대 n개 — "Sweetness 7 · Oak & vanilla 6"
+// 점수가 높은 축 순으로 최대 n개 — "Sweetness 7, Oak · Vanilla 6"
 export function topNotes(r: Review, n = 4): string {
   return FLAVOR_AXES.filter((a) => r.scores[a] != null)
     .sort((a, b) => (r.scores[b] as number) - (r.scores[a] as number))
     .slice(0, n)
     .map((a) => `${AXIS_INFO[a].label} ${r.scores[a]}`)
-    .join(' · ');
+    .join(', '); // 향미 이름에 가운뎃점이 들어 있어(피트 · 스모크) 쉼표로 나눈다
 }
 
 export const shortDate = (t: number | null | undefined) =>
   t ? new Date(t).toLocaleDateString(locale(), { year: 'numeric', month: 'short', day: 'numeric' }) : '';
 
-export function ReviewCard({ r, mine, title }: { r: Review; mine?: boolean; title?: React.ReactNode }) {
+function ReviewCard({ r, mine }: { r: Review; mine?: boolean }) {
   const notes = topNotes(r);
   const analyzing = r.type === 'long' && (r.analysis.status === 'pending' || r.analysis.status === 'processing');
   return (
     <View style={{ paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: ink(8) }}>
-      {title}
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
-        {!title && <T sb style={{ fontSize: 12.5 }}>{r.author || tr('Anonymous', '익명')}</T>}
+        <T sb style={{ fontSize: 12.5 }}>{r.author || tr('Anonymous', '익명')}</T>
         {mine && <Tag kind="accent" style={{ paddingVertical: 1 }}>{tr('You', '나')}</Tag>}
         <T style={{ fontSize: 10.5, color: ink(50) }}>
           {[r.type === 'short' ? tr('Quick review', '간단 리뷰') : tr('Written review', '글 리뷰'), shortDate(r.createdAt ?? r.updatedAt)].filter(Boolean).join(' · ')}

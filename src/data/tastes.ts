@@ -73,9 +73,9 @@ export const GLASSES: Glass[] = ROWS.flatMap(([id, tastes]) => {
 });
 export const shared = (g: Glass, picks: Taste[]): Taste[] => picks.filter((t) => g.tastes.includes(t));
 
-// ── 글 ── 맛 이름만 그 맛의 색으로 칠할 수 있게 조각으로 나눈 문장(components/TasteText.tsx)
-export type Words = (string | { taste: Taste; text: string })[];
-export const plain = (words: Words): string => words.map((w) => (typeof w === 'string' ? w : w.text)).join('');
+// ── 글 ── 맛 이름은 그 맛의 색으로, 드신 술의 이름(drank)은 별의 금색으로 칠할 수 있게 조각으로 나눈 문장(components/TasteText.tsx)
+export type Words = (string | { taste: Taste; text: string } | { drank: string })[];
+export const plain = (words: Words): string => words.map((w) => (typeof w === 'string' ? w : 'drank' in w ? w.drank : w.text)).join('');
 // head = 문장이나 목록의 첫머리(영어는 대문자로 시작한다)
 export const inline = (t: Taste, head = false): string => (head || getLang() === 'ko' ? tasteName(t) : tasteName(t).toLowerCase());
 

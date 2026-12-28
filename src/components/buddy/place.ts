@@ -2,12 +2,10 @@
 // 자리는 머물 수 있는 범위 안의 비율로 기억해 화면 크기가 달라도 맞는다. 별이 없는 하늘과 별이 생긴 하늘을 따로 둔다.
 import { useMemo, useSyncExternalStore } from 'react';
 import { useWindowDimensions } from 'react-native';
-import BuVideo from '../../../modules/bu-video';
-import { BU } from '../../data/bottles';
 import { storage } from '../../data/storage';
 import { useAtlasInsets, useScreenWidth } from '../../theme/useAtlasInsets';
 import { clamp } from '../welcome/layout';
-import { cornerSpot, raiseFor, roomFor, skySpot } from './spots';
+import { cornerSpot, nearest, roomFor, skySpot } from './spots';
 import type { Area, Point, Spot } from './spots';
 
 type Rate = [number, number];
@@ -45,10 +43,10 @@ export function keepPlace(empty: boolean, at: Point, room: Area): void {
 // 하늘의 길잡이 — base 처음 자리, spot 지금 자리(옮기지 않았으면 처음 자리), room 옮길 수 있는 범위
 export function useSkySpot(empty: boolean): { base: Spot; spot: Spot; room: Area } {
   const insets = useAtlasInsets(), w = useScreenWidth(), { height: h } = useWindowDimensions(), { headerTop, bottom } = insets;
-  const moved = useSyncExternalStore(subscribe, () => kept[empty ? 'empty' : 'stars'], () => undefined), raise = raiseFor(BU.tastedList().length, !!BuVideo);
+  const moved = useSyncExternalStore(subscribe, () => kept[empty ? 'empty' : 'stars'], () => undefined);
   return useMemo(() => {
-    const base = empty ? skySpot(w, h, headerTop, bottom) : cornerSpot(w, h, bottom, raise), room = roomFor(base, w, h, headerTop, bottom, empty);
-    const spot = moved ? { x: room.left + (room.right - room.left) * moved[0], y: room.top + (room.bottom - room.top) * moved[1], u: base.u } : base;
+    const base = empty ? skySpot(w, h, headerTop, bottom) : cornerSpot(w, h, bottom), room = roomFor(base, w, h, headerTop, bottom, empty);
+    const spot = moved ? { ...nearest({ x: room.left + (room.right - room.left) * moved[0], y: room.top + (room.bottom - room.top) * moved[1] }, room), u: base.u } : base;
     return { base, spot, room };
-  }, [empty, w, h, headerTop, bottom, raise, moved]);
+  }, [empty, w, h, headerTop, bottom, moved]);
 }

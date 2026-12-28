@@ -53,10 +53,11 @@ export function useLang(): Lang {
 export function tr(en: string, ko: string): string {
   return cur === 'ko' ? ko : en;
 }
-// 앞말에 맞는 조사 — josa('꿀', '은', '는') → '은'. 받침이 있으면 앞의 것을 쓴다
+// 앞말에 맞는 조사 — josa('꿀', '은', '는') → '은'. 받침이 있으면 앞의 것을 쓴다. 이름 끝의 숫자는 한국어로 읽은 소리로(2006 → 육),
+// 로마자는 흔히 옮겨 적는 소리로 어림한다(Blanc → 블랑, Ale → 에일). 대문자로 끝나면 글자 이름으로 읽는다(IPA, KBS)
 export function josa(word: string, closed: string, open: string): string {
-  const c = word.charCodeAt(word.length - 1);
-  return c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 > 0 ? closed : open;
+  const w = word.replace(/[^\p{L}\p{N}]+$/u, ''), c = w.charCodeAt(w.length - 1);
+  return (c >= 0xac00 && c <= 0xd7a3 ? (c - 0xac00) % 28 > 0 : /(?:[013678]|[LMNR]|[lmn]e?|ng|c|ck)$/.test(w)) ? closed : open;
 }
 // 줄이 바뀌어도 숫자와 뒤에 붙은 말은 떨어지지 않게("오리지널 10" / "년" ✕) — 사이에 보이지 않는 이음 글자를 넣는다
 export const keepUnits = (s: string): string => s.replace(/(\d)(?=[가-힣])/g, '$1\u2060');

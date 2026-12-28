@@ -53,7 +53,7 @@ function Row({ b, tasted, onOpen }: { b: DogamBottle; tasted: boolean; onOpen: (
       <View style={{ width: 9, height: 9, borderRadius: 4.5, backgroundColor: tasted ? GINK[b.cat] : C.unkInk }} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <BottleName of={tasted ? b : { n: '???' }} style={{ fontSize: 13 }} numberOfLines={1}
-          before={isFavorite(b.id) && <T style={{ color: C.accent700 }}>★ </T>} />
+          before={!tasted && isFavorite(b.id) && <T style={{ color: C.accent700 }}>★ </T>} />
         <T style={{ fontSize: 12, color: C.muted }} numberOfLines={1}>{tasted ? `${clKo} · ${meta}` : meta}</T>
       </View>
       {tasted

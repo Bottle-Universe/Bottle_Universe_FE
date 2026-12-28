@@ -4,7 +4,6 @@ import { BU } from '../data/bottles';
 import type { Cat, TastedRecord } from '../data/bottles';
 import { countryName } from '../data/dogam';
 import { radarAxes, tasteShift } from '../analytics/taste';
-import { isFavorite } from '../collection/favorites';
 import { C, CAT_INK } from '../theme/tokens';
 import { locale, tr } from '../i18n';
 import type { Pic, Txt } from '../../modules/bu-video';
@@ -142,8 +141,8 @@ function place(stage: Stage, width: Ruler, tags: Tag[], i: number, from: number,
   return best;
 }
 
-// 이름을 먼저 보여 줄 순서 — 관심(★), 그다음 짧은 이름
-const rank = (a: Star, b: Star) => Number(isFavorite(b.id)) - Number(isFavorite(a.id)) || a.name.length - b.name.length;
+// 이름을 먼저 보여 줄 순서 — 좋아요한 술, 그다음 짧은 이름
+const rank = (a: Star, b: Star) => Number(b.loved) - Number(a.loved) || a.name.length - b.name.length;
 
 // draw: 시각 t 의 글자와 그림 · names: 마지막 장면에서 이름이 뜨는 별과 그때 — 음악이 함께 울린다
 export function makeOverlay(stage: Stage, o: Options): { draw: (t: number) => { texts: Txt[]; pics: Pic[] }; names: { star: number; at: number }[] } {

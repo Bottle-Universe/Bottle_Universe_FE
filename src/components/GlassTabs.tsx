@@ -1,23 +1,29 @@
-// 유리 탭바 — 화면 아래에 떠 있는 탭. 앱의 탭 바(TabBar)와 바틀 길잡이의 두 탭이 같은 모양을 쓴다.
+// 유리 탭 바 — 화면 아래에 떠 있는 탭. 가운데 하나(round)는 이름 없이 둥근 버튼으로 돋보이게 둔다.
 import { useAtlasInsets } from '../theme/useAtlasInsets';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, View } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import { C } from '../theme/tokens';
 import { T } from './ui';
 import type { ScanTabIcon } from './Icons';
-import { ease, motionReduced } from './Motion';
+import { FadePresence, ease, motionReduced } from './Motion';
 
-export interface GlassTab<K extends string> { key: K; label: string; Icon: typeof ScanTabIcon }
-const PAD = 6;
+// 유리 바탕 — 뒤로 지나가는 화면을 실제로 흐리게 하고 옅은 광택만 더한다. 모서리는 부모가 자른다(overflow: 'hidden')
+export const Glass = () => (
+  <>
+    <BlurView pointerEvents="none" intensity={38} tint="systemUltraThinMaterialDark" style={StyleSheet.absoluteFill} />
+    <LinearGradient pointerEvents="none" style={StyleSheet.absoluteFill} colors={['#ffffff12', '#ffffff04']} />
+  </>
+);
 
-// maxWidth = 탭이 적을 때 너무 넓게 벌어지지 않게 하는 너비
-export default function GlassTabs<K extends string>({ tabs, value, onChange, maxWidth }: {
-  tabs: GlassTab<K>[]; value: K; onChange: (key: K) => void; maxWidth?: number;
-}) {
+export interface GlassTab<K extends string> { key: K; label: string; Icon: typeof ScanTabIcon; round?: boolean }
+const PAD = 6, ROUND = 48;
+const WARM = ['#fff4e6', '#f1b194'] as const;
+
+export default function GlassTabs<K extends string>({ tabs, value, onChange }: { tabs: GlassTab<K>[]; value: K; onChange: (key: K) => void }) {
   const insets = useAtlasInsets();
-  const idx = Math.max(0, tabs.findIndex((t) => t.key === value));
+  const idx = Math.max(0, tabs.findIndex((t) => t.key === value)), mid = tabs.findIndex((t) => t.round);
   const [inner, setInner] = useState(0);
   const seg = inner > 0 ? (inner - PAD * 2) / tabs.length : 0;
 
@@ -27,6 +33,8 @@ export default function GlassTabs<K extends string>({ tabs, value, onChange, max
     if (motionReduced()) pos.setValue(idx);
     else Animated.spring(pos, { toValue: idx, useNativeDriver: true, damping: 19, stiffness: 210, mass: 0.9 }).start();
   }, [idx, pos]);
+  // 둥근 버튼 뒤로 지나갈 때는 옅어진다 — 버튼의 색과 겹쳐 지저분해 보이지 않게
+  const pill = useMemo(() => (mid < 0 ? 1 : pos.interpolate({ inputRange: [mid - 0.75, mid - 0.3, mid + 0.3, mid + 0.75], outputRange: [1, 0, 0, 1], extrapolate: 'clamp' })), [pos, mid]);
 
   // 처음 나타날 때 아래에서 떠오른다.
   const rise = useRef(new Animated.Value(0)).current;
@@ -41,19 +49,19 @@ export default function GlassTabs<K extends string>({ tabs, value, onChange, max
     }}>
       <View
         onLayout={(e) => setInner(e.nativeEvent.layout.width)}
-        style={{ width: '100%', maxWidth, flexDirection: 'row', alignItems: 'center', borderRadius: 38, padding: PAD, overflow: 'hidden' }}
+        style={{ width: '100%', flexDirection: 'row', alignItems: 'center', borderRadius: 38, padding: PAD, overflow: 'hidden' }}
       >
-        {/* 뒤로 지나가는 화면을 실제로 흐리게 하고 옅은 광택만 더한다. */}
-        <BlurView pointerEvents="none" intensity={38} tint="systemUltraThinMaterialDark" style={StyleSheet.absoluteFill} />
-        <LinearGradient pointerEvents="none" style={StyleSheet.absoluteFill} colors={['#ffffff12', '#ffffff04']} />
+        <Glass />
         {seg > 0 && (
           <Animated.View pointerEvents="none" style={{
-            position: 'absolute', top: PAD, bottom: PAD, left: PAD, width: seg, borderRadius: 30, backgroundColor: C.accent,
+            position: 'absolute', top: PAD, bottom: PAD, left: PAD, width: seg, borderRadius: 30, backgroundColor: C.accent, opacity: pill,
             transform: [{ translateX: Animated.multiply(pos, seg) }],
           }} />
         )}
-        {tabs.map(({ key, label, Icon }, i) => {
+        {tabs.map(({ key, label, Icon, round }, i) => {
           const on = value === key;
+          const button = { accessibilityLabel: label, accessibilityRole: 'tab', accessibilityState: { selected: on }, onPress: () => onChange(key) } as const;
+          if (round) return <Pressable key={key} {...button} style={{ flex: 1, alignItems: 'center' }}>{({ pressed }) => <Round Icon={Icon} on={on} pressed={pressed} />}</Pressable>;
           // 선택 표시가 이 탭 위에 있을수록 고른 색의 아이콘이 드러난다.
           const dark = pos.interpolate({ inputRange: [i - 1, i, i + 1], outputRange: [0, 1, 0], extrapolate: 'clamp' });
           const light = Animated.subtract(1, dark);
@@ -64,11 +72,7 @@ export default function GlassTabs<K extends string>({ tabs, value, onChange, max
             </>
           );
           return (
-            <Pressable
-              key={key} accessibilityLabel={label} accessibilityRole="tab" accessibilityState={{ selected: on }}
-              onPress={() => onChange(key)}
-              style={{ flex: 1, paddingVertical: 7, borderRadius: 30 }}
-            >
+            <Pressable key={key} {...button} style={{ flex: 1, paddingVertical: 7, borderRadius: 30 }}>
               {({ pressed }) => (
                 <View style={{ transform: [{ scale: pressed ? 0.92 : 1 }] }}>
                   <Animated.View style={{ alignItems: 'center', gap: 3, opacity: light }}>{content(C.text)}</Animated.View>
@@ -80,5 +84,19 @@ export default function GlassTabs<K extends string>({ tabs, value, onChange, max
         })}
       </View>
     </Animated.View>
+  );
+}
+
+// 살구빛 둥근 버튼 — 고르면 둘레에 얇은 고리가 켜진다
+function Round({ Icon, on, pressed }: { Icon: typeof ScanTabIcon; on: boolean; pressed: boolean }) {
+  return (
+    <View style={{ width: ROUND, height: ROUND, borderRadius: ROUND / 2, shadowColor: WARM[1], shadowOpacity: 0.32, shadowRadius: 11, shadowOffset: { width: 0, height: 0 }, transform: [{ scale: pressed ? 0.94 : 1 }] }}>
+      <LinearGradient colors={WARM} start={{ x: 0.1, y: 0 }} end={{ x: 0.9, y: 1 }} style={{ flex: 1, borderRadius: ROUND / 2, alignItems: 'center', justifyContent: 'center' }}>
+        <Icon size={ROUND * 0.43} color={C.night} />
+      </LinearGradient>
+      <FadePresence show={on} duration={200} through style={{ position: 'absolute', left: -4, right: -4, top: -4, bottom: -4 }}>
+        <View pointerEvents="none" style={{ flex: 1, borderRadius: ROUND / 2 + 4, borderWidth: 1.5, borderColor: C.accent }} />
+      </FadePresence>
+    </View>
   );
 }

@@ -45,7 +45,7 @@ const FLAG_SCOPED_SUFFIXES = [
   '/src/screens/DetailScreen.tsx',
   '/src/screens/UniverseScreen.tsx',
   '/src/screens/SettingsScreen.tsx',
-  '/src/screens/MyReviewsScreen.tsx',
+  '/src/screens/AtlasScreen.tsx',
   '/src/screens/ReviewSheet.tsx',
 ];
 
@@ -91,6 +91,11 @@ export async function resolve(specifier, context, nextResolve) {
   ) {
     const stub = specifier === '../data/atlas' ? './stubs/atlas.mjs' : './stubs/ui-mocks.mjs';
     return { url: new URL(stub, import.meta.url).href, shortCircuit: true };
+  }
+  // 이름으로 찾기 — 나라 이름은 화면들과 같은 스텁으로, 이름 파일(require)은 저장소의 파일을 그대로 읽는 스텁으로
+  if (context.parentURL?.endsWith('/src/components/find/NameSearch.tsx')) {
+    const stub = { '../../data/dogam': './stubs/ui-mocks.mjs', '../../data/nameFiles': './stubs/name-files.mjs' }[specifier];
+    if (stub) return { url: new URL(stub, import.meta.url).href, shortCircuit: true };
   }
   if (specifier === '../recap/make' && context.parentURL?.includes('/src/screens/RecapScreen.tsx')) {
     return { url: new URL('./stubs/recap-make.mjs', import.meta.url).href, shortCircuit: true };

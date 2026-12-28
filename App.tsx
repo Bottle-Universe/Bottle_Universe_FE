@@ -21,19 +21,17 @@ import { loadPlace } from './src/components/buddy/place';
 import { isCropping } from './src/scan/crop';
 import UniverseScreen from './src/screens/UniverseScreen';
 import ScannerScreen from './src/screens/ScannerScreen';
-import QuestsScreen from './src/screens/QuestsScreen';
+import FindScreen from './src/screens/FindScreen';
 import AccountScreen from './src/screens/AccountScreen';
 import ScanResult from './src/screens/ScanResult';
 import { ScanReadyToast, showScanReady } from './src/components/ScanReadyToast';
 import DetailScreen from './src/screens/DetailScreen';
-import BottleGuideScreen from './src/screens/BottleGuideScreen';
 import InsightsScreen from './src/screens/InsightsScreen';
 import RecapScreen from './src/screens/RecapScreen';
 import ReportScreen from './src/screens/ReportScreen';
 import ScansScreen from './src/screens/ScansScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
 import { useHardwareBack } from './src/state/useHardwareBack';
-import MyReviewsScreen from './src/screens/MyReviewsScreen';
 import AuthScreen from './src/screens/AuthScreen';
 import IntroScreen from './src/screens/IntroScreen';
 import WelcomeScreen from './src/screens/WelcomeScreen';
@@ -41,7 +39,7 @@ import EmailVerifyScreen from './src/screens/EmailVerifyScreen';
 import { EMAIL_AUTH_ENABLED } from './src/auth/features';
 import { loadLang, tr, useLang } from './src/i18n';
 import { loadAiConsent } from './src/legal/aiConsent';
-import { FadePresence, SheetIn, SheetPresence, ease, motionReduced } from './src/components/Motion';
+import { FadePresence, SheetIn, ease, motionReduced } from './src/components/Motion';
 import type { Tab } from './src/state/store';
 import { isSignedIn } from './src/state/authNav';
 
@@ -58,8 +56,8 @@ function Shell() {
   }, [st.introOn, st.authReady, st.profile, set]);
   // 온보딩이 화면을 덮고 있는 동안
   const welcoming = !!st.socialNicknamePrompt || st.welcome === 'sea';
-  // 온보딩의 마지막 장면 — 하늘은 보이지만 탭 바는 아직 나오지 않는다
-  const arriving = st.welcome === 'sky' || (st.welcome === 'gather' && !st.page);
+  // 고른 맛 셋이 하늘에 모이는 동안 — 하늘은 보이지만 탭 바는 아직 나오지 않는다
+  const arriving = st.welcome === 'gather' && st.tab === 'universe';
   // 앱을 켠 직후 — 세션 확인이 끝나고 첫 화면(인트로, 또는 지난번에 하다 만 온보딩)이 다 나타날 때까지 어두운 바탕으로 덮어, 뒤의 우주 화면이 스치지 않게 한다.
   const [bootCover, setBootCover] = useState(true);
   useEffect(() => {
@@ -102,11 +100,7 @@ function Shell() {
         </SheetIn>
       )}
 
-      {/* z5 — 바틀 길잡이 (추천 리스트, 풀스크린 push). 여기서 연 상세의 뒤에도 남겨 두어, 닫으면 보던 자리로 돌아온다 */}
-      <SheetPresence show={st.page === 'bottleguide' || (st.page === 'detail' && st.backTo === 'bottleguide')} top={st.page === 'bottleguide'}
-        style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 5 }}>
-        <BottleGuideScreen />
-      </SheetPresence>
+      {/* z5 — 하늘과 찾기 탭을 오가는 바틀 길잡이. 탭 바 위로 뛰어 건넌다 */}
       <ListBuddy />
 
       {/* z5 — 바틀 상세 (풀스크린 push) */}
@@ -123,7 +117,7 @@ function Shell() {
         </SheetIn>
       )}
 
-      {/* z5 — U1 취향 리포트 (풀스크린 push). 추천(U2)은 도감 탭에 들어 있다. */}
+      {/* z5 — U1 취향 리포트 (풀스크린 push). 추천(U2)은 찾기 탭에 있다. */}
       {st.page === 'report' && (
         <SheetIn style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 5 }}>
           <ReportScreen />
@@ -132,11 +126,6 @@ function Shell() {
       {st.page === 'scans' && (
         <SheetIn style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 5 }}>
           <ScansScreen />
-        </SheetIn>
-      )}
-      {st.page === 'myreviews' && (
-        <SheetIn style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 5 }}>
-          <MyReviewsScreen />
         </SheetIn>
       )}
 
@@ -226,50 +215,53 @@ function Shell() {
   return body;
 }
 
-const TAB_ORDER: Tab[] = ['universe', 'atlas', 'scan', 'quests', 'acct'];
+const TAB_ORDER: Tab[] = ['universe', 'atlas', 'scan', 'find', 'acct'];
 
 // 보조 탭 무대 — 우주 탭과는 레이어 전체를 크로스페이드하고,
 // 보조 탭끼리는 탭바에서 이동한 방향으로 화면이 살짝 밀려 들어온다.
+// 큰 화면이 놓이는 동안에는 애니메이션도 멈춘다. 그동안 앞 화면을 그대로 두었다가 다 놓인 다음에 시작해, 비거나 중간을 건너뛰지 않게 한다.
+interface Scene { tab: Tab; v: Animated.Value; dir: number; ms: number } // v 는 이 화면이 나타난 정도
 function SecondaryStage({ tab }: { tab: Tab }) {
   const target = tab === 'universe' ? null : tab;
-  const [shown, setShown] = useState<Tab | null>(target);
+  const [scene, setScene] = useState<Scene | null>(() => target && { tab: target, v: new Animated.Value(1), dir: 1, ms: 0 });
   const layer = useRef(new Animated.Value(target ? 1 : 0)).current;
-  const scene = useRef(new Animated.Value(1)).current;
-  const dir = useRef(1);
   const prev = useRef(tab);
   useEffect(() => {
-    if (prev.current === tab) return;
-    dir.current = Math.sign(TAB_ORDER.indexOf(tab) - TAB_ORDER.indexOf(prev.current)) || 1;
-    const fromUniverse = prev.current === 'universe';
+    const from = prev.current;
+    if (from === tab) return;
     prev.current = tab;
-    const quick = motionReduced();
     if (target) {
-      scene.setValue(0);
-      setShown(target);
-      Animated.parallel([
-        Animated.timing(layer, { toValue: 1, duration: quick ? 120 : 300, easing: ease.out, useNativeDriver: true }),
-        Animated.timing(scene, { toValue: 1, duration: quick ? 120 : fromUniverse ? 460 : 380, easing: ease.out, useNativeDriver: true }),
-      ]).start();
+      const dir = Math.sign(TAB_ORDER.indexOf(tab) - TAB_ORDER.indexOf(from)) || 1;
+      setScene((cur) => (cur?.tab === target ? cur : { tab: target, v: new Animated.Value(0), dir, ms: from === 'universe' ? 460 : 380 }));
     } else {
-      Animated.timing(layer, { toValue: 0, duration: quick ? 120 : 320, easing: ease.inOut, useNativeDriver: true })
-        .start(({ finished }) => { if (finished) setShown(null); });
+      Animated.timing(layer, { toValue: 0, duration: motionReduced() ? 120 : 320, easing: ease.inOut, useNativeDriver: true })
+        .start(({ finished }) => { if (finished && prev.current === 'universe') setScene(null); }); // 그새 다른 탭을 열었으면 비우지 않는다
     }
-  }, [tab, target, layer, scene]);
-  if (!shown) return null;
-  const quick = motionReduced();
+  }, [tab, target, layer]);
+  useEffect(() => {
+    if (!target || scene?.tab !== target) return;
+    const quick = motionReduced(), { v, ms } = scene;
+    const frame = requestAnimationFrame(() => Animated.parallel([
+      Animated.timing(layer, { toValue: 1, duration: quick ? 120 : 300, easing: ease.out, useNativeDriver: true }),
+      Animated.timing(v, { toValue: 1, duration: quick ? 120 : ms, easing: ease.out, useNativeDriver: true }),
+    ]).start());
+    return () => cancelAnimationFrame(frame);
+  }, [target, scene, layer]);
+  if (!scene) return null;
+  const { tab: shown, v, dir } = scene;
   return (
     <Animated.View pointerEvents={target ? 'auto' : 'none'} style={{ flex: 1, zIndex: 2, backgroundColor: C.bg, opacity: layer }}>
       <Cosmos />
-      <Animated.View style={{
-        flex: 1, opacity: scene,
-        transform: quick ? [] : [
-          { translateX: scene.interpolate({ inputRange: [0, 1], outputRange: [dir.current * 28, 0] }) },
-          { scale: scene.interpolate({ inputRange: [0, 1], outputRange: [0.985, 1] }) },
+      <Animated.View key={shown} style={{
+        flex: 1, opacity: v,
+        transform: motionReduced() ? [] : [
+          { translateX: v.interpolate({ inputRange: [0, 1], outputRange: [dir * 28, 0] }) },
+          { scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.985, 1] }) },
         ],
       }}>
         {shown === 'atlas' && <AtlasScreen />}
         {shown === 'scan' && <ScannerScreen />}
-        {shown === 'quests' && <QuestsScreen />}
+        {shown === 'find' && <FindScreen />}
         {shown === 'acct' && <AccountScreen />}
       </Animated.View>
     </Animated.View>

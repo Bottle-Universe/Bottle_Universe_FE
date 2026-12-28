@@ -1,7 +1,6 @@
 // 술 카드 — 벽을 채울 술과 그 가운데 크게 보여 줄 술을 별자리(주종)마다 골고루 뽑아, 상품 사진을 카드 한 장에 하나씩 담는다. 사진은 오려 내지 않고 있는 그대로 쓴다.
 // 사진이 없거나 너무 작으면, 원래 이름을 라벨에 적은 병 그림이 대신 들어간다.
 import type { Cat } from '../data/bottles';
-import { isFavorite } from '../collection/favorites';
 import type { Txt } from '../../modules/bu-video';
 import { alike } from './stars';
 import type { Star } from './stars';
@@ -105,10 +104,10 @@ export function seats(counts: number[], total: number): number[] {
   }
 }
 
-// 카드를 준비한다. 크게 보여 줄 술은 주종 안에서 관심(★) → 사진이 있는 술 → 내 취향과 닮은 술 차례로 고른다.
+// 카드를 준비한다. 크게 보여 줄 술은 주종 안에서 좋아요한 술 → 사진이 있는 술 → 내 취향과 닮은 술 차례로 고른다.
 // 별이 적은 주종부터 보여 주고, 별이 가장 많은 주종의 술이 마지막에 남는다
 export async function dress(stars: Star[], cats: { cat: Cat; count: number }[], radar: number[] | null, props: Props): Promise<Deck> {
-  const counts = cats.map((c) => c.count), places = seats(counts, Math.min(MOST, stars.length)), crowd = seats(counts, Math.min(CROWD, stars.length)), star = (i: number) => Number(isFavorite(stars[i].id));
+  const counts = cats.map((c) => c.count), places = seats(counts, Math.min(MOST, stars.length)), crowd = seats(counts, Math.min(CROWD, stars.length)), star = (i: number) => Number(stars[i].loved);
   const room = new Uint8Array(READ * READ * 4);
   const read = (uri: string, limit: number, texts: Txt[] = []): Shot | null => {
     const [w, h] = props.picture(uri, texts, room, limit), how = w > 2 && h > 2 ? frame(room, w, h) : null;

@@ -33,21 +33,30 @@ const words = (name: string): string[] => name.toLowerCase().normalize('NFKD').r
   .replace(/\b(19|20)\d{2}\b/g, ' ').replace(/\b(the|year|years|yr|old|nv)\b/g, ' ')
   .replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ');
 
+// 기록이 많으면 같은 이름을 수백 번 견주므로 한 번 나눈 낱말은 기억해 둔다. bare = 끝의 (산지)를 뺀 것
+const seen = new WeakMap<Names, { all: string[]; bare: string[] }>();
+function wordsOf(b: Names) {
+  const got = seen.get(b) ?? { all: words(plainName(b)), bare: words(plainName(b).replace(/\([^)]*\)/g, ' ')) };
+  seen.set(b, got);
+  return got;
+}
+
 // 이름까지 다르게 적힌 같은 술 — 블랙 라벨은 언제나 12년이고, 글렌드로낙 12년은 '오리지널'이라고도 적는다
 const TWIN: Record<string, string> = { '12 black johnnie label walker': 'black johnnie label walker', '12 glendronach original': '12 glendronach' };
 
 // 같은 술인지 볼 때 쓰는 열쇠. 도감에는 같은 술이 다른 id 로 두 번 들어 있기도 하다
 // ("Glenfiddich 12" / "Glenfiddich 12 year old", 빈티지만 다른 와인). 와인 이름 끝의 (산지)는 뺀다
 export function nameKey(b: Names): string {
-  const key = words(plainName(b).replace(/\([^)]*\)/g, ' ')).sort().join(' ');
+  const key = [...wordsOf(b).bare].sort().join(' ');
   return TWIN[key] ?? key;
 }
 
 // 추천하려는 술(want)을 이미 기록했는지(got). 라벨 스캔이나 검색으로 기록하면 id 가 다를 수 있고, 와인 이름에는 생산자와 산지가 더 붙어 있다
-// ("Casillero del Diablo Cabernet Sauvignon" ← "Concha y Toro 2012 Casillero del Diablo Reserva Cabernet Sauvignon (Central Valley)")
+// ("Casillero del Diablo Cabernet Sauvignon" ← "Concha y Toro 2012 Casillero del Diablo Reserva Cabernet Sauvignon (Central Valley)").
+// 거꾸로 추천하려는 술의 이름에 산지가 더 적혀 있기도 하다("Penfolds 2009 South Australia Bin 389 …" ← "Penfolds 2006 Bin 389 … (Barossa)")
 export function sameDrink(want: { id: string; names: Names; cat: string }, got: Names & { id: string }): boolean {
   if (want.id === got.id || nameKey(want.names) === nameKey(got)) return true;
   if (want.cat !== 'wine') return false;
-  const label = new Set(words(plainName(got)));
-  return words(plainName(want.names)).every((w) => label.has(w));
+  const name = wordsOf(want.names).all, { all, bare } = wordsOf(got);
+  return name.every((w) => all.includes(w)) || (bare.length > 3 && bare.every((w) => name.includes(w)));
 }

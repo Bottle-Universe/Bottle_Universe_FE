@@ -1,18 +1,21 @@
+// 앱의 다섯 탭 — 마신 술은 우주와 도감에, 마실 술은 탐색에 있다. 스캔은 한가운데의 둥근 버튼
 import React from 'react';
 import GlassTabs from './GlassTabs';
-import { AtlasTabIcon, AcctTabIcon, QuestsTabIcon, ScanTabIcon, UniverseTabIcon } from './Icons';
+import { AcctTabIcon, AtlasTabIcon, FindTabIcon, ScanTabIcon, UniverseTabIcon } from './Icons';
 import { Tab, useBU } from '../state/store';
 import { tr } from '../i18n';
 
-const TABS: { key: Tab; label: () => string; Icon: typeof ScanTabIcon }[] = [
+const TABS: { key: Tab; label: () => string; Icon: typeof ScanTabIcon; round?: boolean }[] = [
   { key: 'universe', label: () => tr('Universe', '우주'), Icon: UniverseTabIcon },
   { key: 'atlas', label: () => tr('Atlas', '도감'), Icon: AtlasTabIcon },
-  { key: 'scan', label: () => tr('Scan', '스캔'), Icon: ScanTabIcon },
-  { key: 'quests', label: () => tr('Quests', '과제'), Icon: QuestsTabIcon },
+  { key: 'scan', label: () => tr('Scan', '스캔'), Icon: ScanTabIcon, round: true },
+  { key: 'find', label: () => tr('Discover', '탐색'), Icon: FindTabIcon },
   { key: 'acct', label: () => tr('Me', '나'), Icon: AcctTabIcon },
 ];
 
 export default function TabBar() {
   const { st, set } = useBU();
-  return <GlassTabs tabs={TABS.map((t) => ({ ...t, label: t.label() }))} value={st.tab} onChange={(tab) => set({ tab })} />;
+  if (st.liking) return null; // 좋아요 고르기는 상세처럼 화면 전체를 쓰고, 위의 뒤로로 나간다
+  // 탐색 탭을 다시 누르면 열어 둔 것(이름 검색, 길잡이가 권한 술)을 닫고 처음 모습으로
+  return <GlassTabs tabs={TABS.map((t) => ({ ...t, label: t.label() }))} value={st.tab} onChange={(tab) => set({ tab, finding: null })} />;
 }

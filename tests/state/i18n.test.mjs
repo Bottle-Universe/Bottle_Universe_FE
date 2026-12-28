@@ -25,6 +25,9 @@ test('tr: 현재 언어의 문구, 날짜 로캘도 함께', () => {
 
 test('조사는 앞말의 받침에 맞추고, 줄이 바뀌어도 숫자와 단위는 붙어 있다', () => {
   assert.deepEqual(['꿀', '커피', 'IPA'].map((w) => w + josa(w, '이', '가')), ['꿀이', '커피가', 'IPA가']);
+  // 우리말로 읽는 소리로 — 숫자는 일·삼·육·칠·팔·영에 받침이 있고, 로마자는 어림한다. 끝의 괄호나 점은 건너뛴다
+  const ends = { 과: ['오퍼스 원 2006', '글렌드로낙 12년', 'Octomore 13.1', 'Sauvignon Blanc', 'Pale Ale', 'Glenfiddich 10', 'Riesling', 'Malbec', '아주 긴 이름…'], 와: ['와일드 터키 95', 'Lot 42', 'KBS', 'Shiraz', '발베니 (더블우드)', 'Rioja'] };
+  for (const [want, words] of Object.entries(ends)) for (const w of words) assert.equal(josa(w, '과', '와'), want, w);
   assert.equal(keepUnits('글렌모렌지 오리지널 10년'), '글렌모렌지 오리지널 10\u2060년');
   for (const s of ['19 크라임스 레드', '오퍼스 원 2006', 'Glenfiddich 12 Year Old']) assert.equal(keepUnits(s), s);
 });

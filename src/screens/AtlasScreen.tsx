@@ -1,206 +1,272 @@
-// 도감 탭 — 하단 전환 탭으로 추천(다음에 마실 바틀)과 도감(내가 시음한 바틀)을 오간다.
-// 우주 탭의 별자리·지구본 전환과 같은 모양. 두 화면은 처음 열 때 만들고 전환해도 유지해서
-// 도감의 검색어·스크롤 위치가 남는다. 추천은 처음 볼 때 만들어야 노출 계측이 실제 노출과 맞는다.
+// 도감 탭 — 내가 마신 술을 사진으로 모아 본다. 주종별로 골라 보고, 이름·주종·나라로 찾고, 이름순으로 늘어놓을 수 있다.
+// 사진의 하트를 누르면 좋아요. 탐색 탭에서 '좋아요 고르기'로 열면(liking) 사진 전체가 하트 버튼이 되고, 위에 뒤로가 놓인다. 고른 술은 추천에 쓴다.
+// 로그인하면 마셔 보고 싶어 ☆ 로 저장한 관심 바틀과 내가 쓴 리뷰도 여기서 본다. 둘 다 서버에 있어 로그인한 계정만 볼 수 있다.
+// 관심 바틀은 마시면 관심에서 빠지고 마신 술로 들어온다. 마실 술을 고르는 곳은 탐색 탭이다.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, FlatList, Keyboard, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
-import { BlurView } from 'expo-blur';
-import { LinearGradient } from 'expo-linear-gradient';
+import { Animated, BackHandler, FlatList, Keyboard, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { usePhoto } from '../catalog/photos';
+import { collectionErrorMessage, listProducts } from '../collection/api';
+import type { ServerProduct } from '../collection/api';
+import { wantedIds } from '../collection/favorites';
+import { serverToDogam } from '../collection/records';
+import { BottleThumb } from '../components/BottleDisplay';
+import { ChevronIcon, SearchIcon, SortIcon } from '../components/Icons';
+import { HeartMark } from '../components/Like';
+import { PressScale, RowIn, ease, motionReduced } from '../components/Motion';
+import { Btn, CLOSE_BAR_H, CloseBar, FormNotice, Overline, RoundBtn, T, useBarScroll } from '../components/ui';
 import { abvText } from '../data/abv';
-import { BU, Cat } from '../data/bottles';
+import { BU } from '../data/bottles';
+import type { Cat, TastedRecord } from '../data/bottles';
+import { accountId } from '../data/db';
+import type { Like } from '../data/db';
 import { countryName } from '../data/dogam';
-import { AtlasTabIcon, RecoFabIcon, SearchIcon } from '../components/Icons';
-import { BottleName } from '../components/BottleName';
-import { Btn, Overline, T } from '../components/ui';
 import { displayName, matchesName } from '../data/names';
-import { ease, motionReduced } from '../components/Motion';
-import { RecoView } from './AtlasReco';
-import { C, CAT_INK, radius, type as typography } from '../theme/tokens';
-import { useAtlasInsets } from '../theme/useAtlasInsets';
-import { AtlasView, useBU } from '../state/store';
 import { locale, tr, useLang } from '../i18n';
+import { usePaged } from '../lib/usePaged';
+import type { Paged } from '../lib/usePaged';
+import { canReview, reviewApi, reviewErrorMessage } from '../reviews/api';
+import type { Review } from '../reviews/api';
+import { isSignedIn } from '../state/authNav';
+import { useBU } from '../state/store';
+import { C, CAT_INK, radius, type as typography } from '../theme/tokens';
+import { useAtlasInsets, useScreenWidth } from '../theme/useAtlasInsets';
+import { shortDate, topNotes } from './ProductReviews';
 
-// 하단 전환 탭이 탭 바 위에 떠 있어 목록 끝이 가리지 않게 두는 여백
-const SWITCH_CLEAR = 150;
-const SEG_W = 112;
+const SIDE = 20, GAP = 12, COLS = 3;
+const CATS = Object.keys(CAT_INK) as Cat[]; // 다른 화면과 같은 순서로
+const HEAD_H = 77; // 제목 세 줄의 높이 — 검색 칸이 그 자리에 들어와도 아래의 목록이 움직이지 않게
+type Shelf = Cat | 'wants' | 'reviews' | null; // 골라 보는 것. null 이면 마신 술 전체
+type Mine = TastedRecord & { meta: string; photo?: string | null }; // photo 는 이미 아는 사진 주소 — 관심 바틀은 목록과 함께 받는다
+type Item = { id: string; cells: Mine[] } | { id: string; review: Review };
+const metaOf = (r: Pick<TastedRecord, 'id' | 'cat' | 'iso' | 'abv'>) => [BU.cats[r.cat].ko, r.iso && countryName(r.iso), abvText(r)].filter(Boolean).join(' · ');
 
-function Header({ title, sub }: { title: string; sub: string }) {
-  return (
+// 서버 보관함의 상품 → 사진 한 칸
+function wantOf(p: ServerProduct): Mine {
+  const b = serverToDogam(p), known = BU.resolve(p.id), r = { ...b, ...(known?.names ?? p.names), cat: known?.cat ?? b.cat, abv: known?.abv || b.abv, iso: b.iso || known?.country || null };
+  return { ...r, at: 0, meta: metaOf(r), photo: p.image_url };
+}
+
+export default function AtlasScreen() {
+  const { st, set, setLike, openProduct } = useBU(), insets = useAtlasInsets(), lang = useLang();
+  const width = useScreenWidth(), cell = Math.floor((width - SIDE * 2 - GAP * (COLS - 1)) / COLS);
+  const [query, setQuery] = useState(''), [searching, setSearching] = useState(false);
+  const [pick, setPick] = useState<Shelf>(null), [byName, setByName] = useState(false);
+
+  const { records, counts, countries } = useMemo(() => {
+    const counts = new Map<Cat, number>();
+    const records = BU.tastedList().map((r): Mine => {
+      counts.set(r.cat, (counts.get(r.cat) ?? 0) + 1);
+      return { ...r, meta: metaOf(r) };
+    });
+    return { records, counts, countries: new Set(records.map((r) => r.iso).filter(Boolean)).size };
+  }, [st.dataVersion, lang]);
+
+  // 내 리뷰 — 상세를 보고 돌아오면 다시 받는다. 거기서 쓰거나 지웠을 수 있다
+  const signedIn = isSignedIn(st.profile) && canReview(), covered = !!st.page, was = useRef(covered), [visits, setVisits] = useState(0);
+  useEffect(() => { if (was.current && !covered) setVisits((n) => n + 1); was.current = covered; }, [covered]);
+  const reviews = usePaged(signedIn ? `reviews:${accountId(st.profile)}` : null, visits, (cursor) => reviewApi.listMine(cursor, 20), (r) => r.id);
+
+  // 관심 — 안 마신 술만. 받은 쪽이 모두 마신 술이면 다음 쪽을 이어 받는다
+  const liking = st.liking, member = isSignedIn(st.profile), inWants = pick === 'wants' && member && !liking;
+  const wanted = useMemo(() => (member ? wantedIds().size : 0), [member, st.dataVersion]); // eslint-disable-line react-hooks/exhaustive-deps
+  const saved = usePaged(inWants ? `saved:${accountId(st.profile)}` : null, st.dataVersion, (cursor) => listProducts('favorite', cursor, 30), (x) => x.product.id);
+  const wants = useMemo(() => saved.items.filter((x) => !BU.drunk.has(x.product.id)).map((x) => wantOf(x.product)), [saved.items, st.dataVersion, lang]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (inWants && !wants.length && saved.more) saved.loadMore(); }, [inWants, wants, saved]);
+  const showWant = (id: string) => { const p = saved.items.find((x) => x.product.id === id)?.product; if (p) openProduct(p, { named: true }); };
+
+  // 좋아요 — 누를 때마다 저장한다
+  const liked = records.filter((r) => st.likes[r.id]).length, bar = useBarScroll();
+  const heart = (id: string) => setLike(id, !st.likes[id], 'atlas');
+  const show = (id: string) => set({ page: 'detail', detailId: id, detailBottle: null, backTo: null });
+
+  const cat = pick && pick !== 'reviews' && pick !== 'wants' && counts.has(pick) ? pick : null, inReviews = pick === 'reviews' && signedIn && !liking, q = query.trim();
+  const items = useMemo((): Item[] => {
+    if (inReviews) return reviews.items.filter((r) => !q || matchesName(namesOf(r), q)).map((review) => ({ id: review.id, review }));
+    const list = (inWants ? wants : records).filter((r) => (!cat || r.cat === cat) && (!q || matchesName(r, q, r.meta)));
+    const by = byName ? new Intl.Collator(locale(), { numeric: true }) : null;
+    if (!inWants) list.sort((a, b) => (by ? by.compare(displayName(a), displayName(b)) : (b.at ?? 0) - (a.at ?? 0))); // 관심은 서버가 준 순서 그대로
+    return Array.from({ length: Math.ceil(list.length / COLS) }, (_, i) => { const cells = list.slice(i * COLS, (i + 1) * COLS); return { id: cells[0].id, cells }; });
+  }, [records, reviews.items, wants, cat, inReviews, inWants, q, byName]);
+
+  const turned = useRef(0); // 목록을 바꾼 때 — 그 직후에 놓이는 줄만 차례로 떠오른다
+  const choose = (k: typeof pick) => { turned.current = Date.now(); setPick(k); };
+  const sort = () => { turned.current = Date.now(); setByName((v) => !v); };
+  const stopSearch = () => { Keyboard.dismiss(); setQuery(''); setSearching(false); };
+  // Android 뒤로가기 — 검색 칸이 열려 있으면 그것부터 닫는다(위에 다른 화면이 있으면 그 화면이 먼저다)
+  useEffect(() => {
+    if (!searching || covered) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { stopSearch(); return true; });
+    return () => sub.remove();
+  }, [searching, covered]);
+  const openReview = (r: Review) => openProduct({
+    id: r.productId, name: r.product?.name || r.productId, names: r.product?.names ?? { n: r.productId }, brand: '', category: r.product?.category || '',
+    country: '', region: '', abv: null, image_url: null, is_active: r.product?.isActive !== false,
+  });
+
+  const any = records.length > 0, sub = inWants ? tr(`${wanted} you want to try`, `마셔 보고 싶은 술 ${wanted}개`) : !any ? tr('Bottles you taste gather here', '시음한 바틀이 여기에 모여요')
+    : tr(`${records.length} tasted · ${countries} ${countries === 1 ? 'country' : 'countries'}`, `시음 ${records.length}개 · ${countries}개국`) + (byName ? ' · ' + tr('A–Z', '이름순') : '');
+  const chips: { key: Shelf; label: string; color?: string }[] = [
+    { key: null, label: tr('All', '전체') },
+    ...(member && !liking ? [{ key: 'wants' as const, label: tr('Saved', '관심') + (wanted ? ` ${wanted}` : '') }] : []),
+    ...(signedIn && !liking ? [{ key: 'reviews' as const, label: tr('Reviews', '리뷰') + (reviews.items.length ? ` ${reviews.items.length}${reviews.more ? '+' : ''}` : '') }] : []),
+    ...(counts.size > 1 ? CATS.filter((k) => counts.has(k)).map((k) => ({ key: k, label: `${BU.cats[k].ko} ${counts.get(k)}`, color: CAT_INK[k] })) : []),
+  ];
+  const header = (
     <>
-      <Overline>Bottle Universe</Overline>
-      <T sb style={typography.title}>{title}</T>
-      <T style={{ ...typography.sub, color: C.muted }}>{sub}</T>
+      <View style={{ minHeight: HEAD_H }}>
+        {searching ? <SearchBar value={query} onChange={setQuery} onCancel={stopSearch} /> : (
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' }}>
+            <View style={{ flexShrink: 1 }}>
+              <Overline>Bottle Universe</Overline>
+              <T sb accessibilityRole="header" style={typography.title}>{liking ? tr('Pick favorites', '좋아요 고르기') : tr('Atlas', '도감')}</T>
+              <T accessibilityLiveRegion="polite" style={{ ...typography.sub, color: C.muted }}>{liking ? tr('Tap every bottle you liked', '마음에 든 술을 모두 눌러 주세요') + (liked ? tr(` · ${liked}`, ` · ${liked}개`) : '') : sub}</T>
+            </View>
+            {(any || inWants) && !liking && (
+              <View style={{ flexDirection: 'row', gap: 8, marginBottom: 20, marginRight: insets.headerRight }}>
+                {records.length > 1 && !inReviews && !inWants && (
+                  <RoundBtn label={byName ? tr('Sort by newest', '최신순으로 보기') : tr('Sort by name', '이름순으로 보기')} on={byName} onPress={sort}><SortIcon size={19} color={byName ? C.night : C.text} /></RoundBtn>
+                )}
+                <RoundBtn label={tr('Search atlas', '도감 검색')} onPress={() => setSearching(true)}><SearchIcon size={18} color={C.text} /></RoundBtn>
+              </View>
+            )}
+          </View>
+        )}
+      </View>
+      {(any || reviews.items.length > 0 || wanted > 0 || inWants) && chips.length > 1 && (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ marginHorizontal: -SIDE }} contentContainerStyle={{ gap: 8, paddingTop: 16, paddingHorizontal: SIDE }}>
+          {chips.map(({ key, label, color }) => {
+            const on = key === (inReviews ? 'reviews' : inWants ? 'wants' : cat);
+            return (
+              <Pressable key={key ?? 'all'} accessibilityRole="button" accessibilityState={{ selected: on }} hitSlop={{ top: 4, bottom: 4 }} onPress={() => choose(on ? null : key)}
+                style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 20, minHeight: 36, paddingHorizontal: 12, backgroundColor: on ? C.accent : C.card, opacity: pressed ? 0.7 : 1 })}>
+                {!!color && <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }} />}
+                <T sb style={{ fontSize: 13, color: on ? C.night : C.muted }}>{label}</T>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      )}
     </>
   );
-}
-
-// 내가 시음한 바틀 — 검색·주종·정렬
-function MineView({ paddingTop, paddingBottom }: { paddingTop: number; paddingBottom: number }) {
-  const { st, set } = useBU();
-  const lang = useLang();
-  const [query, setQuery] = useState('');
-  const [category, setCategory] = useState<Cat | null>(null);
-  const [byName, setByName] = useState(false);
-  const { records, counts } = useMemo(() => {
-    const counts = new Map<Cat, number>();
-    const records = BU.tastedList().map(r => {
-      counts.set(r.cat, (counts.get(r.cat) ?? 0) + 1);
-      const meta = [BU.cats[r.cat].ko, r.iso && countryName(r.iso), abvText(r)].filter(Boolean).join(' · ');
-      return { ...r, meta };
-    });
-    return { records, counts };
-  }, [st.dataVersion, lang]);
-  const countries = useMemo(() => new Set(records.map(r => r.iso).filter(Boolean)).size, [records]);
-  const q = query.trim();
-  const active = category && counts.has(category) && counts.size > 1 ? category : null;
-  const rows = useMemo(() => {
-    const matches = records.filter(r => (!active || r.cat === active) && (!q || matchesName(r, q, r.meta)));
-    const collator = byName ? new Intl.Collator(locale(), { numeric: true }) : null;
-    return matches.sort((a, b) => collator ? collator.compare(displayName(a), displayName(b)) : (b.at ?? 0) - (a.at ?? 0));
-  }, [records, active, q, byName]);
 
   return (
-    <FlatList
-      keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets
-      contentContainerStyle={{ paddingTop, paddingHorizontal: 20, paddingBottom }}
-      data={rows} keyExtractor={r => r.id}
-      ListHeaderComponent={<>
-        <Header title={tr('Atlas', '도감')}
-          sub={records.length ? tr(`${records.length} tasted · ${countries} ${countries === 1 ? 'country' : 'countries'}`, `시음 ${records.length}개 · ${countries}개국`) : tr('Bottles you taste gather here', '시음한 바틀이 여기에 모여요')} />
-        {records.length > 0 && <View style={{ marginTop: 20 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: C.elevated, borderRadius: radius, paddingLeft: 14, gap: 10 }}>
-            <SearchIcon color={C.muted} size={18} />
-            <TextInput value={query} onChangeText={setQuery} placeholderTextColor={C.muted} autoCorrect={false}
-              accessibilityLabel={tr('Search atlas', '도감 검색')} placeholder={tr('Bottle, category or country', '바틀, 주종, 국가 검색')}
-              style={{ ...typography.body, flex: 1, color: C.text, paddingVertical: 14 }} />
-            {!!query && <Btn kind="ghost" label={tr('Clear', '지우기')} onPress={() => setQuery('')} />}
-          </View>
-          {counts.size > 1 && (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8, paddingTop: 12 }}>
-              {[null, ...counts.keys()].map(cat => {
-                const selected = cat === active;
-                return (
-                  <Pressable key={cat ?? 'all'} accessibilityRole="button" accessibilityState={{ selected }} hitSlop={{ top: 4, bottom: 4 }}
-                    onPress={() => setCategory(selected ? null : cat)}
-                    style={{ flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 20, minHeight: 36, paddingHorizontal: 12,
-                      backgroundColor: selected ? C.accent : C.card }}>
-                    {!!cat && <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: CAT_INK[cat] }} />}
-                    <T sb style={{ color: selected ? C.night : C.muted, fontSize: 13 }}>{cat ? BU.cats[cat].ko + ' ' + counts.get(cat) : tr('All', '전체')}</T>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          )}
-          {(q || active || rows.length > 1) ? <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 8, minHeight: 32 }}>
-            <T accessibilityLiveRegion="polite" style={{ color: C.muted, fontSize: 13 }}>{tr(`${rows.length} ${rows.length === 1 ? 'bottle' : 'bottles'}`, `바틀 ${rows.length}개`)}</T>
-            {rows.length > 1 && <Btn kind="ghost" label={byName ? tr('Name ↕', '이름순 ↕') : tr('Newest ↕', '최신순 ↕')} onPress={() => setByName(v => !v)} />}
-          </View> : null}
-        </View>}
-      </>}
-      ListEmptyComponent={<View style={{ paddingTop: 54, alignItems: 'center', gap: 16 }}>
-        <T style={{ fontSize: 36, color: C.gold }}>✦</T>
-        <T sb style={typography.body}>{records.length ? tr('No matches', '검색 결과가 없어요') : tr('No tastings yet', '아직 시음한 바틀이 없어요')}</T>
-        {!records.length && <T style={{ ...typography.caption, color: C.muted, textAlign: 'center', marginTop: -8 }}>{tr('Scan a label, or find one to try in For you', '라벨을 스캔하거나 추천에서 마실 바틀을 찾아보세요')}</T>}
-        <Btn kind="secondary" label={records.length ? tr('Show all bottles','모든 바틀 보기') : tr('Scan a label','라벨 스캔하기')}
-          onPress={() => { if (records.length) { Keyboard.dismiss(); setQuery(''); setCategory(null); } else set({ tab: 'scan' }); }} />
-        {!records.length && <Btn kind="ghost" label={tr('See recommendations', '추천 보기')} onPress={() => set({ atlasView: 'reco' })} style={{ marginTop: -8 }} />}
-      </View>}
-      renderItem={({item}) => (
-        <Pressable accessibilityRole="button" onPress={() => set({ page: 'detail', detailId: item.id, detailBottle: null, backTo: null })}
-          style={({ pressed }) => ({ flexDirection: 'row', gap: 14, alignItems: 'center', paddingVertical: 18, paddingHorizontal: 18, marginTop: 10, borderRadius: radius, backgroundColor: C.card, opacity: pressed ? 0.65 : 1 })}>
-          <T style={{ color: CAT_INK[item.cat], fontSize: 26, textShadowColor: CAT_INK[item.cat], textShadowRadius: 12 }}>✦</T>
-          <View style={{ flex: 1, gap: 4 }}>
-            <BottleName of={item} style={typography.body} />
-            <T style={{ ...typography.sub, color: C.muted }}>{item.meta}</T>
-          </View>
-          <T style={{ color: C.accent }}>→</T>
-        </Pressable>
-      )}
-    />
-  );
-}
-
-// 하단 전환 탭 — 탭 바와 같은 유리 면, 선택 표시가 옆으로 미끄러진다.
-function ViewSwitch({ view, onChange }: { view: AtlasView; onChange: (v: AtlasView) => void }) {
-  const insets = useAtlasInsets();
-  const slide = useRef(new Animated.Value(view === 'reco' ? 0 : 1)).current;
-  useEffect(() => {
-    const to = view === 'reco' ? 0 : 1;
-    if (motionReduced()) slide.setValue(to);
-    else Animated.timing(slide, { toValue: to, duration: 180, easing: ease.inOut, useNativeDriver: true }).start();
-  }, [view, slide]);
-  const items: { k: AtlasView; label: string; Icon: typeof AtlasTabIcon }[] = [
-    { k: 'reco', label: tr('For you', '추천'), Icon: RecoFabIcon },
-    { k: 'mine', label: tr('Atlas', '도감'), Icon: AtlasTabIcon },
-  ];
-  return (
-    <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: insets.bottom + 82, alignItems: 'center' }}>
-      <View accessibilityRole="tablist" style={{ flexDirection: 'row', padding: 4, borderRadius: 28, overflow: 'hidden' }}>
-        <BlurView pointerEvents="none" intensity={38} tint="systemUltraThinMaterialDark" style={StyleSheet.absoluteFill} />
-        <LinearGradient pointerEvents="none" style={StyleSheet.absoluteFill} colors={['#ffffff14', '#ffffff06']} />
-        <Animated.View pointerEvents="none" style={{ position: 'absolute', left: 4, top: 4, bottom: 4, width: SEG_W,
-          borderRadius: 23, backgroundColor: C.accent, transform: [{ translateX: Animated.multiply(slide, SEG_W) }] }} />
-        {items.map(({ k, label, Icon }) => {
-          const selected = view === k;
-          const color = selected ? C.night : C.muted;
-          return (
-            <Pressable key={k} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected }}
-              onPress={() => onChange(k)}
-              style={({ pressed }) => ({ width: SEG_W, minHeight: 44, paddingHorizontal: 6, borderRadius: 23, flexDirection: 'row',
-                alignItems: 'center', justifyContent: 'center', gap: 6, opacity: pressed ? 0.75 : 1 })}>
-              <Icon size={20} color={color} />
-              <T sb style={{ color, fontSize: 14 }}>{label}</T>
-            </Pressable>
-          );
-        })}
-      </View>
+    <View style={{ flex: 1 }}>
+      <FlatList
+        data={items} keyExtractor={(x) => x.id} ListHeaderComponent={header} showsVerticalScrollIndicator={false}
+        onScroll={bar.onScroll} scrollEventThrottle={bar.scrollEventThrottle} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets
+        contentContainerStyle={{ paddingTop: liking ? CLOSE_BAR_H : insets.headerTop, paddingHorizontal: SIDE, paddingBottom: insets.bottom + 90 }}
+        renderItem={({ item, index }) => (
+          <RowIn index={index} since={turned}>
+            {'review' in item ? <ReviewRow r={item.review} onOpen={openReview} /> : (
+              <View style={{ flexDirection: 'row', gap: GAP, marginTop: 16 }}>
+                {item.cells.map((r) => <Shot key={r.id} r={r} w={cell} liking={liking} now={st.likes[r.id]} onOpen={inWants ? showWant : show} onHeart={inWants ? undefined : heart} />)}
+              </View>
+            )}
+          </RowIn>
+        )}
+        ListEmptyComponent={
+          inReviews && !q ? <NoReviews list={reviews} />
+            : inWants && !q ? <NoWants list={saved} onFind={() => set({ tab: 'find' })} />
+            : any || inWants ? <Empty title={tr('No matches', '검색 결과가 없어요')} action={tr('Show all bottles', '모든 바틀 보기')} onAction={() => { stopSearch(); choose(null); }} />
+              : (
+                <Empty title={tr('No tastings yet', '아직 시음한 바틀이 없어요')} text={tr('Scan a label, or find one to try in Discover', '라벨을 스캔하거나 탐색 탭에서 마실 바틀을 찾아보세요')}
+                  action={tr('Scan a label', '라벨 스캔하기')} onAction={() => set({ tab: 'scan' })} other={tr('Browse bottles', '바틀 둘러보기')} onOther={() => set({ tab: 'find' })} />
+              )
+        }
+        ListFooterComponent={inReviews && reviews.items.length ? <More list={reviews} say={reviewErrorMessage} /> : inWants && wants.length ? <More list={saved} say={collectionErrorMessage} /> : undefined} />
+      {liking && <CloseBar label={tr('← Back', '← 뒤로')} onPress={() => set({ tab: 'find' })} scrolled={bar.scrolled} />}
     </View>
   );
 }
 
-export default function AtlasScreen() {
-  const insets = useAtlasInsets();
-  const { st, set } = useBU();
-  const view = st.atlasView;
-  // 한 번 연 화면만 마운트해 유지한다 — 추천은 처음 볼 때 노출을 기록한다.
-  // 현재 view 는 useEffect 를 기다리지 않고 같은 렌더에서 즉시 마운트해야 Fabric 네이티브 fade 애니메이션이 0에서 멈추지 않는다.
-  const [opened, setOpened] = useState<ReadonlySet<AtlasView>>(() => new Set([view]));
-  useEffect(() => { setOpened(s => (s.has(view) ? s : new Set(s).add(view))); }, [view]);
-  const showReco = view === 'reco' || opened.has('reco');
-  const showMine = view === 'mine' || opened.has('mine');
-  // 전환하면 새 화면이 살짝 떠오르며 나타난다.
-  const fade = useRef(new Animated.Value(1)).current;
-  const first = useRef(true);
-  useEffect(() => {
-    if (first.current) { first.current = false; return; }
-    if (motionReduced()) { fade.setValue(1); return; }
-    fade.setValue(0);
-    const anim = Animated.timing(fade, { toValue: 1, duration: 260, easing: ease.out, useNativeDriver: true });
-    anim.start();
-    return () => anim.stop();
-  }, [view, fade]);
-  const change = (v: AtlasView) => { if (v !== view) { Keyboard.dismiss(); set({ atlasView: v }); } };
+// 바틀 이름 — 앱에 있는 이름(기본 바틀·시음 기록) 우선, 없으면 서버 이름, 둘 다 비었으면 상품 번호
+const namesOf = (r: Review) => [BU.resolve(r.productId)?.names, r.product?.names].find((x) => x && displayName(x)) ?? { n: r.productId };
 
-  const tasted = BU.tastedList().length;
-  const padTop = insets.headerTop, padBottom = insets.bottom + SWITCH_CLEAR;
-  const layer = (v: AtlasView) => [StyleSheet.absoluteFill, view === v
-    ? { opacity: fade, transform: [{ translateY: fade.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) }] }
-    : { display: 'none' as const }];
-
+// 제목 자리에 들어오는 검색 칸
+function SearchBar({ value, onChange, onCancel }: { value: string; onChange: (q: string) => void; onCancel: () => void }) {
+  const v = useRef(new Animated.Value(0)).current;
+  useEffect(() => { Animated.timing(v, { toValue: 1, duration: motionReduced() ? 120 : 240, easing: ease.out, useNativeDriver: true }).start(); }, [v]);
   return (
-    <View style={{ flex: 1 }}>
-      {showReco && (
-        <Animated.View style={layer('reco')}>
-          <RecoView paddingTop={padTop} paddingBottom={padBottom}
-            header={<Header title={tr('For you', '추천')}
-              sub={tasted ? tr('Picked from the flavors you’ve tasted', '내가 시음한 바틀의 향미 취향으로 골랐어요') : tr('No tastings yet — start with an aroma you like', '아직 시음 기록이 없어요 — 끌리는 향부터 골라 보세요')} />} />
-        </Animated.View>
+    <Animated.View style={{ height: HEAD_H, flexDirection: 'row', alignItems: 'center', marginRight: -8, opacity: v, transform: [{ translateX: motionReduced() ? 0 : v.interpolate({ inputRange: [0, 1], outputRange: [22, 0] }) }] }}>
+      <View style={{ flex: 1, height: 46, flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 16, borderRadius: 23, backgroundColor: C.elevated }}>
+        <SearchIcon size={18} color={C.muted} />
+        <TextInput value={value} onChangeText={onChange} autoFocus autoCorrect={false} autoCapitalize="none" returnKeyType="search" clearButtonMode="while-editing" placeholderTextColor={C.muted}
+          accessibilityLabel={tr('Search atlas', '도감 검색')} placeholder={tr('Bottle, category or country', '바틀, 주종, 나라')}
+          style={{ flex: 1, height: 46, paddingRight: 12, paddingVertical: 0, fontFamily: 'PretendardRegular', fontSize: 15.5, color: C.text }} />
+      </View>
+      <Btn kind="ghost" label={tr('Cancel', '취소')} onPress={onCancel} style={{ paddingHorizontal: 12 }} textStyle={{ fontSize: 15 }} />
+    </Animated.View>
+  );
+}
+
+// 마신 술 한 칸 — 사진(없으면 주종 색의 병 그림)과 이름 두 줄. 사진 귀퉁이의 하트는 상세를 열지 않고 바로 누른다. 좋아요를 고르는 중(liking)에는 어디를 눌러도 하트다.
+// 관심 바틀은 아직 마시지 않아 하트가 없다(onHeart 없음)
+interface ShotProps { r: Mine; w: number; liking: boolean; now?: Like; onOpen: (id: string) => void; onHeart?: (id: string) => void }
+const Shot = React.memo(function Shot({ r, w, liking, now, onOpen, onHeart }: ShotProps) {
+  const uri = usePhoto(r.id, r.photo), name = displayName(r), like = now === 'like';
+  return (
+    <View style={{ width: w }}>
+      <PressScale accessibilityRole={liking ? 'checkbox' : 'button'} accessibilityLabel={`${name}, ${r.meta}`} accessibilityState={liking ? { checked: like } : undefined} onPress={() => (liking && onHeart ? onHeart : onOpen)(r.id)}>
+        <View style={{ borderRadius: 18, padding: 6, backgroundColor: C.card }}><BottleThumb cat={r.cat} uri={uri} name={name} height={Math.round(w * 1.16)} /></View>
+        <View style={{ flexDirection: 'row', gap: 6, marginTop: 8, paddingHorizontal: 3 }}>
+          <View style={{ width: 7, height: 7, borderRadius: 4, marginTop: 5.5, backgroundColor: CAT_INK[r.cat] }} />
+          <T sb numberOfLines={2} lineBreakStrategyIOS="hangul-word" style={{ flex: 1, fontSize: 13, lineHeight: 18, letterSpacing: -0.2 }}>{name}</T>
+        </View>
+      </PressScale>
+      {liking ? <View pointerEvents="none" style={{ position: 'absolute', top: 11, right: 11 }}><HeartMark on={like} /></View> : onHeart && (
+        <Pressable accessibilityRole="button" accessibilityLabel={tr(`Like ${name}`, `${name} 좋아요`)} accessibilityState={{ selected: like }} onPress={() => onHeart(r.id)} style={{ position: 'absolute', top: 3, right: 3, padding: 8 }}><HeartMark on={like} /></Pressable>
       )}
-      {showMine && (
-        <Animated.View style={layer('mine')}>
-          <MineView paddingTop={padTop} paddingBottom={padBottom} />
-        </Animated.View>
-      )}
-      <ViewSwitch view={view} onChange={change} />
+    </View>
+  );
+}, (a, b) => a.r === b.r && a.w === b.w && a.liking === b.liking && a.now === b.now && !a.onHeart === !b.onHeart);
+
+// 내가 쓴 리뷰 한 줄 — 사진, 이름, 날짜, 매긴 향미나 쓴 글
+const ReviewRow = React.memo(function ReviewRow({ r, onOpen }: { r: Review; onOpen: (r: Review) => void }) {
+  const uri = usePhoto(r.productId), name = displayName(namesOf(r)), notes = topNotes(r), known = BU.resolve(r.productId);
+  const when = [r.type === 'short' ? tr('Quick review', '간단 리뷰') : tr('Written review', '글 리뷰'), shortDate(r.createdAt ?? r.updatedAt), r.product && !r.product.isActive && tr('Unavailable', '지금은 볼 수 없는 바틀')].filter(Boolean).join(' · ');
+  const analyzing = r.type === 'long' && (r.analysis.status === 'pending' || r.analysis.status === 'processing');
+  return (
+    <PressScale accessibilityRole="button" onPress={() => onOpen(r)} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 10, padding: 10, paddingRight: 14, borderRadius: radius, backgroundColor: C.card }}>
+      <View style={{ width: 62 }}><BottleThumb cat={known?.cat ?? null} uri={uri} name={name} height={86} /></View>
+      <View style={{ flex: 1, gap: 3 }}>
+        <T sb numberOfLines={2} lineBreakStrategyIOS="hangul-word" style={{ fontSize: 16, lineHeight: 22 }}>{name}</T>
+        <T numberOfLines={1} style={{ fontSize: 13, lineHeight: 18, color: C.neutral400 }}>{when}</T>
+        {r.type === 'long' && !!r.body && <T numberOfLines={2} lineBreakStrategyIOS="hangul-word" style={{ fontSize: 14, lineHeight: 20, color: C.muted }}>{r.body}</T>}
+        {!!notes && <T numberOfLines={2} style={{ fontSize: 13, lineHeight: 19, color: C.accent700 }}>{notes}</T>}
+        {analyzing && <T style={{ fontSize: 13, lineHeight: 18, color: C.neutral400 }}>{tr('Analyzing flavor…', '향미 분석 중…')}</T>}
+      </View>
+      <ChevronIcon color={C.neutral600} />
+    </PressScale>
+  );
+});
+
+// 서버에서 받는 목록(관심·리뷰)의 아래쪽 — 오류와 더 보기
+type Listed = Pick<Paged<unknown>, 'loaded' | 'error' | 'more' | 'loadMore' | 'retry'>;
+function More({ list, say }: { list: Listed; say: (e: unknown) => string }) {
+  const small = { alignSelf: 'flex-start', marginTop: 14 } as const;
+  if (list.error) return <View style={{ marginTop: 18 }}><FormNotice tone="error">{say(list.error)}</FormNotice><Btn kind="secondary" label={tr('Try again', '다시 시도')} onPress={list.retry} style={small} /></View>;
+  return list.more ? <Btn kind="secondary" label={tr('Load more', '더 보기')} onPress={list.loadMore} style={small} /> : null;
+}
+const Loading = () => <T style={{ fontSize: 13, color: C.muted, marginTop: 24 }}>{tr('Loading…', '불러오는 중…')}</T>;
+function NoReviews({ list }: { list: Listed }) {
+  if (list.error) return <More list={list} say={reviewErrorMessage} />;
+  if (!list.loaded) return <Loading />;
+  return <Empty title={tr('No reviews yet', '아직 쓴 리뷰가 없어요')} text={tr('Open a bottle you’ve tasted and tell how it was', '마신 바틀을 열어 어떤 맛이었는지 남겨 보세요')} />;
+}
+function NoWants({ list, onFind }: { list: Listed; onFind: () => void }) {
+  if (list.error) return <More list={list} say={collectionErrorMessage} />;
+  if (!list.loaded || list.more) return <Loading />;
+  return <Empty title={tr('Nothing saved yet', '아직 관심에 담은 술이 없어요')} text={tr('Tap ☆ on a bottle you want to try', '마셔 보고 싶은 술을 열고 ☆을 눌러 보세요')} action={tr('Browse bottles', '바틀 둘러보기')} onAction={onFind} />;
+}
+
+function Empty({ title, text, action, onAction, other, onOther }: { title: string; text?: string; action?: string; onAction?: () => void; other?: string; onOther?: () => void }) {
+  return (
+    <View style={{ paddingTop: 54, alignItems: 'center', gap: 16 }}>
+      <T style={{ fontSize: 36, color: C.gold }}>✦</T>
+      <T sb style={typography.body}>{title}</T>
+      {!!text && <T lineBreakStrategyIOS="hangul-word" style={{ ...typography.caption, color: C.muted, textAlign: 'center', marginTop: -8 }}>{text}</T>}
+      {!!action && <Btn kind="secondary" label={action} onPress={onAction} />}
+      {!!other && <Btn kind="ghost" label={other} onPress={onOther} style={{ marginTop: -8 }} />}
     </View>
   );
 }

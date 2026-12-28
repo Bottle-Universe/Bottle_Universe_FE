@@ -20,10 +20,6 @@
 // 온보딩은 같은 수평선·같은 인물의 정지 화면을 쓴다. SCENE으로 고른다.
 //   줄기가 그친 잔잔한 바다:   SCENE=calm  node scripts/render-login-cosmos.mjs still 0 1 /tmp/calm.png
 //                              ffmpeg -i /tmp/calm.png -q:v 4 assets/onboarding-sea.jpg
-//   바다에 비친 별빛(투명 배경): SCENE=glint node scripts/render-login-cosmos.mjs still 0 1 /tmp/glint-a.png
-//                              SCENE=glint node scripts/render-login-cosmos.mjs still 1 1 /tmp/glint-b.png
-//     앱이 두 장을 번갈아 밝히며 주종 색으로 물들인다. 화면 가운데(x=540)에서 아래로 뻗은 자리만 잘라 쓴다:
-//                              ffmpeg -i /tmp/glint-a.png -vf crop=640:800:220:1340,scale=480:-1 -pred mixed assets/onboarding-glint-a.png
 import { spawn } from 'node:child_process';
 
 const [mode, a1, a2, a3, a4] = process.argv.slice(2);
@@ -416,39 +412,6 @@ function calmStatic(buf) {
   return buf;
 }
 
-// 별빛이 물 위에 부서지는 길 — 화면 가운데에서 앞으로 올수록 넓어지고 물결마다 끊어진다. 밝기만 투명도로 내보낸다.
-function renderGlint(t) {
-  const r = mulberry(77 + Math.round(t * 10));
-  const buf = newBuf();
-  const light = (x, d) => {
-    const wave = smooth(-.16, .46, fbm(x / (56 + d * .16) + t * 3.1, d / (6 + d * .035) + t * 5.7, 2));
-    return 1.7 * Math.exp(-(((x - 540) / (26 + d * .24)) ** 2)) * wave * smooth(0, 7, d) * Math.exp(-d / 330) * smooth(780, 560, d);
-  };
-  for (let i = 0; i < 1500; i++) {
-    const y0 = HORIZON + 2 + 780 * r() ** 1.9, half = 60 + (y0 - HORIZON) * .52;
-    for (let x = 540 - half; x < 540 + half; x += .8) {
-      const y = seaY(y0, x), e = .03 * light(x, y - HORIZON);
-      if (e > 1e-5) splat(buf, x, y, e, 1, 1, 1);
-    }
-  }
-  for (let i = 0; i < 5200; i++) {
-    const y0 = HORIZON + 3 + 760 * r() ** 1.7, d = y0 - HORIZON;
-    const x = 540 + (r() + r() + r() - 1.5) * (60 + d * .5), y = seaY(y0, x);
-    const e = (r() < .06 ? 5 : .5 + 1.6 * r() ** 2) * light(x, d);
-    if (e > .01) splat(buf, x, y, e, 1, 1, 1, .7 + 1.5 * d / F + r() * .4);
-  }
-  const low = down(buf);
-  addUp(buf, blur(low, LW, LH, 3 * SCALE * 2), .5);
-  addUp(buf, blur(low, LW, LH, 14 * SCALE * 2), .6);
-  const out = Buffer.alloc(W * H * 4);
-  for (let i = 0; i < W * H; i++) {
-    const a = Math.pow(1 - Math.exp(-buf[i * 3] * 1.25), 1 / 2.2) * 1.06 - .06; // 끝자락은 완전히 투명하게
-    out[i * 4] = out[i * 4 + 1] = out[i * 4 + 2] = 255;
-    out[i * 4 + 3] = Math.max(0, Math.min(255, Math.round(a * 255)));
-  }
-  return out;
-}
-
 // 사람 실루엣 (화면 공간, 발끝 기준)
 const FIG = { x: 448, y: 1372, h: 34 };
 function figureMask(x, y) {
@@ -553,9 +516,8 @@ function renderFrame(t) {
 
 if (mode === 'still') {
   const t = +a1;
-  const glint = SCENE === 'glint';
-  const ff = spawn('ffmpeg', ['-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', glint ? 'rgba' : 'rgb24', '-s', `${W}x${H}`, '-i', '-', a3]);
-  ff.stdin.end(glint ? renderGlint(t) : renderFrame(t));
+  const ff = spawn('ffmpeg', ['-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', `${W}x${H}`, '-i', '-', a3]);
+  ff.stdin.end(renderFrame(t));
   await new Promise(r => ff.on('close', r));
 } else if (mode === 'stats') {
   const from = +a1, to = +a2;

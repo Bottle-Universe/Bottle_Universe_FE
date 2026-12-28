@@ -1,5 +1,5 @@
 // 길잡이의 몸짓 — 기분 좋게 취한 별이라 살랑살랑 흔들리고, 눈이 스르르 감기고, 가끔 딸꾹한다. 모두 네이티브 드라이버로 움직인다.
-// 길잡이는 앱에 하나뿐이라 움직이는 값도 한 벌만 둔다. 우주 화면과 리스트가 같은 값을 보고 그려, 자리를 넘겨받는 순간에도 자세가 이어진다.
+// 길잡이는 앱에 하나뿐이라 움직이는 값도 한 벌만 둔다. 우주 화면과 탐색 탭이 같은 값을 보고 그려, 자리를 넘겨받는 순간에도 자세가 이어진다.
 import { useEffect } from 'react';
 import { Animated, Easing } from 'react-native';
 import { ease, motionReduced } from '../Motion';
@@ -134,7 +134,7 @@ export const duck = () => { if (!motionReduced()) bounce(pose.squash, 0.85, 0, 4
 export const rise = () => { if (!motionReduced() && !airborne && !held) bounce(pose.squash, 0).start(); };
 // 폴짝 — 두 팔을 번쩍 들고 웃으며 뛰어오르고, 기포가 보글 솟는다
 export function leap() {
-  if (motionReduced()) return;
+  if (motionReduced() || airborne) return;
   airborne = true;
   busy(900);
   fizz(TRAIL_MS, 30);
@@ -154,6 +154,8 @@ export function land() {
     to(pose.joy, 0, 160, ease.out, 640),
   ]).start();
 }
+// 뛰어가다 말고 다른 탭으로 갔다 — 떠 있던 자세를 푼다
+export const ground = () => { if (airborne) land(); };
 // 팔을 벌리고 기포를 남기며 떠내려오는 자세. 도착하면 land 로 푼다
 export function drop() {
   if (motionReduced()) return;
@@ -226,7 +228,7 @@ function begin() {
   return () => { clearTimeout(timer); loops.forEach((l) => l.stop()); STILL.forEach(([v, still]) => { v.stopAnimation(); v.setValue(still); }); };
 }
 
-// 길잡이가 보이는 동안만 살아 움직인다. 우주 화면에서 리스트로 넘어가는 순간에는 멈추지 않고, 물러날 때는 다 사라진 뒤에 멈춘다
+// 길잡이가 보이는 동안만 살아 움직인다. 우주 화면에서 탐색 탭으로 넘어가는 순간에는 멈추지 않고, 물러날 때는 다 사라진 뒤에 멈춘다
 let watching = 0, stop: (() => void) | null = null;
 export function useLife(live: boolean) {
   useEffect(() => {

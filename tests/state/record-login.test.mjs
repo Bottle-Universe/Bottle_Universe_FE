@@ -180,19 +180,6 @@ test('예전에 로그인하지 않고 남긴 기록은 그대로 보고 지울 
   assert.ok(button(LOGIN));
 });
 
-test('우주의 안내: 다음 잔은 라벨만 찍으면 된다는 말은 로그인한 사람에게만 한다', async () => {
-  const SCAN = '다음 잔은 라벨만 찍으면 돼요';
-  for (const id of ['ghost', user.id]) await db.setTasted(id, [REC]);
-  const get = await mount(UniverseScreen);
-  await act(async () => { get().set({ introOn: false }); });
-  await settle();
-  assert.equal(BU.drunk.size, 1);
-  assert.ok(text().includes('드래그해 회전') && !text().includes(SCAN));
-  await logIn(get);
-  assert.equal(BU.drunk.size, 1);
-  assert.ok(text().includes(SCAN));
-});
-
 test('바틀 길잡이: 로그인하지 않은 사람에게는 로그인하면 별로 띄워 준다고 말한다', async () => {
   const Sky = () => createElement(SkyBuddy, { show: true, sky: true, empty: true, onOpen() {} });
   try {

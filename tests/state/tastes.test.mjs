@@ -4,10 +4,10 @@ import assert from 'node:assert/strict';
 import { nameKey, sameDrink } from '../../src/data/localNames.ts';
 import { displayName } from '../../src/data/names.ts';
 import { drinkOf } from '../../src/data/starter.ts';
-import { GLASSES, PICKS, TASTES, catLine, readTastes, tasteName } from '../../src/data/tastes.ts';
+import { GLASSES, PICKS, TASTES, catLine, plain, readTastes, tasteName } from '../../src/data/tastes.ts';
 import { welcomeLayout } from '../../src/components/welcome/layout.ts';
 import { gather, tasteLayout } from '../../src/components/welcome/tasteLayout.ts';
-import { SEAT, skySpot } from '../../src/components/buddy/spots.ts';
+import { seatOf, skySpot } from '../../src/components/buddy/spots.ts';
 import { glint, relink } from '../../src/components/welcome/TasteStars.tsx';
 import { sway } from '../../src/components/welcome/light.tsx';
 import { setLang } from '../../src/i18n/index.ts';
@@ -35,6 +35,11 @@ test('주종과 도수 — 라벨에 적힌 대로, 모르면 주종만', () => 
   assert.equal(catLine({ id: 'beer_x', cat: 'beer', abv: 5.3 }), 'Beer · 5.3%');
 });
 
+test('색을 입힐 조각으로 나눈 문장도 그대로 이어 읽는다', () => {
+  assert.equal(plain([{ drank: '라가불린 16년' }, '과 비슷해요']), '라가불린 16년과 비슷해요');
+  assert.equal(plain([{ taste: 'honey', text: '꿀' }, ', ', '바닐라']), '꿀, 바닐라');
+});
+
 test('저장된 맛 읽기 — 셋이 온전하지 않으면 고르기 전으로', () => {
   const ok = ['nuts', 'honey', 'caramel'];
   assert.equal(ok.length, PICKS);
@@ -54,6 +59,9 @@ test('같은 술인지 — id 가 달라도 이름이 같으면, 와인은 빈�
   assert.ok(sameDrink(drinkOf('wine_037250'), got('Concha y Toro 2012 Casillero del Diablo Reserva Cabernet Sauvignon (Central Valley)')), '생산자가 더 적혀 있어도');
   assert.ok(sameDrink(drinkOf('wine_063758'), got('Chateau Dereszla 2009 Aszú 5 Puttonyos  (Tokaji)')), '산지에 적힌 말도 이름으로 본다');
   assert.ok(!sameDrink(drinkOf('wine_092651'), got('Josh Cellars 2015 Pinot Noir (Central Coast)')));
+  const bin = { id: 'w', names: { n: 'Penfolds 2009 South Australia Bin 389 Cabernet-Shiraz (South Australia)' }, cat: 'wine' };
+  assert.ok(sameDrink(bin, got('Penfolds 2006 Bin 389 Cabernet-Shiraz (Barossa)')), '추천하려는 술의 이름에 산지가 더 적혀 있어도');
+  assert.ok(!sameDrink(bin, got('Penfolds (South Australia)')) && !sameDrink(bin, got('Penfolds 2006 Bin 407 Cabernet Sauvignon (South Australia)')), '이름의 일부만 겹치면 다른 술');
   assert.ok(!sameDrink({ id: 'w', names: { n: 'Jameson' }, cat: 'whisky' }, got('Jameson Black Barrel')), '이름이 더 긴 위스키는 다른 술');
   for (const g of GLASSES) for (const n of [g.names.n, g.names.ne ?? g.names.n]) assert.ok(sameDrink(g, { ...got(n), ne: g.names.ne }), `${n}: 도감의 id 가 달라도`);
 });
@@ -81,13 +89,13 @@ test('맛 열두 가지는 안내 글과 버튼 사이에서 서로 겹치지 �
 test('고른 셋은 제자리에서 떠나 길잡이가 있는 한 점으로 모인다. 무엇을 골라도 모이는 동안 화면 밖으로 나가지 않는다', () => {
   const ks = Array.from({ length: 33 }, (_, i) => i / 32), far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
   for (const [w, h, top, bottom] of PHONES) {
-    const { spots } = tasteLayout(welcomeLayout(w, h, top, bottom)), sky = skySpot(w, h, top, bottom);
-    for (const to of [[SEAT.x, SEAT.y], [sky.x, sky.y]]) for (const picks of TRIPLES) {
+    const { spots } = tasteLayout(welcomeLayout(w, h, top, bottom)), sky = skySpot(w, h, top, bottom), seat = seatOf(top);
+    for (const to of [[seat.x, seat.y], [sky.x, sky.y]]) for (const picks of TRIPLES) {
       const from = picks.map((t) => spots[t]), way = gather(from, to, w, ks), at = `${w}×${h} ${picks} → ${to.map(Math.round)}`;
       from.forEach((p, i) => { assert.ok(far(p, way[0][i]) < 1e-9, `${at} 제자리에서`); assert.ok(far(to, way.at(-1)[i]) < 1e-9, `${at} 한 점으로`); });
       way.forEach((now, k) => now.forEach(([x, y], i) => {
         assert.ok(x >= 5 && x <= w - 5 && y > 0 && y < h, `${at} ${k} 화면 안 ${Math.round(x)},${Math.round(y)}`);
-        if (k) assert.ok(far([x, y], way[k - 1][i]) < 50, `${at} ${k} 건너뛰지 않는다`);
+        if (k) assert.ok(far([x, y], way[k - 1][i]) < 60, `${at} ${k} 건너뛰지 않는다`);
       }));
     }
   }

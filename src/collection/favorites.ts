@@ -1,6 +1,8 @@
-// favorites.ts — 관심(★) 바틀 id 집합. 목록 화면(도감 시트·시음 목록·우주 선택 카드)이 ★ 를 그릴 때 쓴다.
+// favorites.ts — 관심(★) 바틀 id 집합. 관심은 아직 마시지 않은 술에만 보인다. 마신 술에는 좋아요가 그 자리를 대신한다(data/db.ts).
+// 마셨다고 서버의 관심을 지우지는 않는다 — 시음을 취소하면 관심으로 돌아온다. 그래서 여기에는 마신 술도 섞여 있고, 그리는 쪽에서 거른다.
 // 로그인 계정이 바뀌면 서버 관심 목록(GET /v1/users/me/products?filter=favorite)을 다시 받고,
 // 상세에서 ☆/★ 를 바꾸면 markFavorite 로 바로 반영한다. 바뀌면 'bu-favorites-updated' 를 보낸다.
+import { BU } from '../data/bottles';
 import { bus } from '../lib/events';
 import { canSync, listProducts } from './api';
 
@@ -9,6 +11,7 @@ let ids = new Set<string>();
 let seq = 0;
 
 export const isFavorite = (id: string): boolean => ids.has(id);
+export const wantedIds = (): ReadonlySet<string> => new Set([...ids].filter((id) => !BU.drunk.has(id))); // 관심에 담았고 아직 마시지 않은 술
 
 export function clearFavorites(): void {
   seq++;

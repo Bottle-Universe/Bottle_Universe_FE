@@ -410,6 +410,7 @@ test('db.clearAccountData: 해당 계정의 프로필·시음·동기화큐·피
   await db.addLocalOnly(uid, ['user:1']);
   await db.addRemoved(uid, ['beer_0290']);
   await db.setRecoFeedback(uid, { beer_0290: 'like' });
+  await db.setLike(uid, 'beer_0290', true);
 
   await db.clearAccountData(uid);
   assert.equal(await db.getProfile(), null);
@@ -417,6 +418,7 @@ test('db.clearAccountData: 해당 계정의 프로필·시음·동기화큐·피
   assert.equal((await db.getLocalOnly(uid)).size, 0);
   assert.equal((await db.getRemoved(uid)).size, 0);
   assert.deepEqual(await db.getRecoFeedback(uid), {});
+  assert.deepEqual(await db.getLikes(uid), {});
 });
 
 test('소셜 가입 1회 로그인: 422 nickname_required 의 signup_token 추출 후 POST /v1/auth/oauth/complete 로 재로그인 없이 완료', async () => {

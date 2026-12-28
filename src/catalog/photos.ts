@@ -18,12 +18,14 @@ export function photoOf(id: string): Promise<string | null> {
   }
   return p;
 }
-export function usePhoto(id: string): string | null {
+// given 은 목록과 함께 받아 이미 아는 주소 — 있으면 따로 물어보지 않는다
+export function usePhoto(id: string, given?: string | null): string | null {
   const [uri, setUri] = useState<string | null>(ready.get(id) ?? null);
   useEffect(() => {
+    if (given) return;
     let live = true;
     photoOf(id).then((u) => { if (live) setUri(u); });
     return () => { live = false; };
-  }, [id]);
-  return uri;
+  }, [id, given]);
+  return given || uri;
 }

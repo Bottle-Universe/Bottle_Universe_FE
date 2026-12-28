@@ -8,11 +8,9 @@ import type { Box, Mote } from './dustPath';
 
 const COLOR = '#ffeed8';
 
-function Layer({ i, t, motes, sky, star }: { i: number; t: Animated.Value; motes: Mote[]; sky: Box; star: { x: number; y: number } }) {
+function Layer({ i, t, motes, sky }: { i: number; t: Animated.Value; motes: Mote[]; sky: Box }) {
   const a = useSway(6200 + i * 1100, i % 2 === 1), b = useSway(8300 - i * 900, i % 4 > 1); // 묶음마다 빠르기와 먼저 가는 쪽이 다르다
-  // 모일 때는 떠다니던 만큼을 거둬 정확히 한 점으로 간다
-  const calm = useMemo(() => t.interpolate({ inputRange: [1, 1.7], outputRange: [1, 0], extrapolate: 'clamp' }), [t]);
-  const sway = (v: Animated.AnimatedInterpolation<number>, r: number) => Animated.multiply(calm, v.interpolate({ inputRange: [0, 1], outputRange: [-r, r] }));
+  const sway = (v: Animated.AnimatedInterpolation<number>, r: number) => v.interpolate({ inputRange: [0, 1], outputRange: [-r, r] });
   const haze = useMemo(() => hazePath(26, sky, 7 + i * 31), [sky, i]);
   const dots = useMemo(() => motes.map((m, k) => {
     const on = (outputRange: number[]) => t.interpolate({ inputRange: m.t, outputRange, extrapolate: 'clamp' });
@@ -23,11 +21,7 @@ function Layer({ i, t, motes, sky, star }: { i: number; t: Animated.Value; motes
   }), [motes, t]);
   return (
     <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ translateX: sway(a, 8) }, { translateY: sway(b, 7) }] }]}>
-      <Animated.View style={[StyleSheet.absoluteFill, {
-        opacity: t.interpolate({ inputRange: [0.3, 0.95, 1.05, 1.6], outputRange: [0, 0.55, 0.55, 0], extrapolate: 'clamp' }),
-        transformOrigin: `${star.x}px ${star.y}px`,
-        transform: [{ scale: t.interpolate({ inputRange: [1, 1.3, 1.65], outputRange: [1, 0.86, 0.3], extrapolate: 'clamp' }) }],
-      }]}>
+      <Animated.View style={[StyleSheet.absoluteFill, { opacity: t.interpolate({ inputRange: [0.3, 0.95], outputRange: [0, 0.55], extrapolate: 'clamp' }) }]}>
         <Svg width={sky.x * 2 + sky.w} height={sky.y + sky.h + 4}><Path d={haze} fill={COLOR} /></Svg>
       </Animated.View>
       {dots}
@@ -35,11 +29,11 @@ function Layer({ i, t, motes, sky, star }: { i: number; t: Animated.Value; motes
   );
 }
 
-export const Dust = React.memo(function Dust({ motes, t, sky, star }: { motes: Mote[]; t: Animated.Value; sky: Box; star: { x: number; y: number } }) {
+export const Dust = React.memo(function Dust({ motes, t, sky }: { motes: Mote[]; t: Animated.Value; sky: Box }) {
   const groups = useMemo(() => Array.from({ length: LAYERS }, (_, i) => motes.filter((m) => m.layer === i)), [motes]);
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      {groups.map((g, i) => <Layer key={i} i={i} t={t} motes={g} sky={sky} star={star} />)}
+      {groups.map((g, i) => <Layer key={i} i={i} t={t} motes={g} sky={sky} />)}
     </View>
   );
 });

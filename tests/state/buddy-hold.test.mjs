@@ -94,6 +94,23 @@ test('벽에 부딪치면 살짝 튀고 그 빠르기를 알려 준다. 밖에�
   }
 });
 
+test('전환 버튼 쪽으로 던지거나 그 위에서 놓아도, 버튼을 가리지 않는 자리에 멎는다', () => {
+  const over = (p) => p.x < SMALL_ROOM.ledge.x - 0.5 && p.y > SMALL_ROOM.ledge.y + 0.5; // 버튼과 겹치는 자리
+  for (const hz of [30, 60, 120]) for (const [vx, vy] of [[0, 0], [-500, 0], [-1700, 0], [-5000, 40], [0, 1700], [-1200, 1200], [900, 0]]) {
+    for (const at of [CORNER, { x: SMALL_ROOM.left, y: SMALL_ROOM.ledge.y - 60 }, { x: 60, y: CORNER.y }, { x: SMALL_ROOM.ledge.x - 12, y: CORNER.y + 30 }, { x: 20, y: H }]) {
+      const b = thrown(at, vx, vy), { goal, t, seen } = fly(b, SMALL_ROOM, hz), name = `${hz}Hz ${vx},${vy} @ ${Math.round(at.x)},${Math.round(at.y)}`;
+      assert.ok(goal && t < 3.5, `${name} ${t}초`);
+      assert.ok(!over(b) && !over(goal), `${name} 버튼 위 ${b.x},${b.y}`);
+      near(outside(b, SMALL_ROOM), 0, 0.5, name);
+      assert.ok(seen.every((p) => Number.isFinite(p.x + p.y) && p.x > -40 && p.x < W + 40 && p.y < H + 60), `${name} 화면 안`);
+    }
+  }
+  // 들고 있는 동안은 버튼 위로도 손을 따라간다
+  const hand = { x: 65, y: CORNER.y - 4 }, held = still(CORNER);
+  for (let i = 0; i < 60; i++) step(held, 1 / 60, SMALL_ROOM, { hand });
+  near(Math.hypot(held.x - hand.x, held.y - hand.y), 0, 1, '손');
+});
+
 test('화면이 느려도(30Hz) 빨라도(120Hz) 같은 자리에 멎는다', () => {
   for (const [vx, vy] of [[500, -200], [-1500, 900]]) {
     const [slow, usual, fast] = [30, 60, 120].map((hz) => fly(thrown(center, vx, vy), MIDDLE, hz).goal);
