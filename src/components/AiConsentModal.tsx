@@ -113,8 +113,8 @@ export function AiConsentModal({
 
             <T style={{ fontSize: 11.5, lineHeight: 17, color: ink(52) }}>
               {tr(
-                'Note: For bottles not in our catalog, product search terms (producer, name, age, vintage, ABV) may be sent to Anthropic for web lookup without any account or personal data. Name search stays available even if you decline.',
-                '참고: 카탈로그에 없는 상품 정보를 찾기 위해 상품명 등 검색어를 계정 정보 없이 Anthropic으로 보내 웹 조회할 수 있으며, 동의를 거부해도 이름 검색은 계속 이용할 수 있어요.',
+                'Note: When you tap “Search the web”, product search terms (producer, name, category, country, ABV) are sent to Anthropic without any account or personal data. Name search stays available even if you decline.',
+                '참고: “웹에서 찾기”를 누르면 상품명 등 검색어를 계정 정보 없이 Anthropic으로 보내 웹에서 찾아요. 동의를 거부해도 이름 검색은 계속 이용할 수 있어요.',
               )}
             </T>
 

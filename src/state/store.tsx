@@ -8,7 +8,7 @@ import type { Taste } from '../data/tastes';
 import { bus, CountryInfo } from '../lib/events';
 import { db, accountId } from '../data/db';
 import type { WelcomeAt } from '../data/db';
-import { recognizeImage, recognizeText, recognizeExtract, Candidate, RecognitionResult } from '../scan/recognizer';
+import { recognizeImage, recognizeText, searchWeb, Candidate, RecognitionResult } from '../scan/recognizer';
 import { countryToIso } from '../scan/match';
 import { clusterFor } from '../data/adapter';
 import { wineFamily } from '../data/wineFamily';
@@ -132,6 +132,8 @@ const CAT_KEY: Record<string, Cat> = { 위스키: 'whisky', 증류주: 'whisky',
 
 // 서버 보관함 동기화 대상 계정 — 세션이 있고 고스트·익명이 아님
 const syncsFor = (acctId: string): boolean => collection.canSync() && acctId !== 'ghost' && acctId !== 'anon';
+// 지금 로그인한 회원인지. 게스트와, 새 폰으로 옮겨 세션이 사라진 계정은 아니다
+export const isMember = (p: Profile | null): boolean => syncsFor(accountId(p));
 
 type Setter = (patch: Partial<BUState> | ((s: BUState) => Partial<BUState>)) => void;
 
@@ -143,8 +145,8 @@ interface StoreValue {
   closeScanResult: () => void;
   discardScanPhoto: () => void; // 고른 사진·캡처와 임시 파일을 비운다(카메라로 돌아가기, 등록 완료)
   cancelScan: () => void; // 진행 중인 스캔 취소
-  scanManualSearch: (text: string) => void; // 결과 팝업 내 이름 재검색
-  scanWebSearch: () => void; // 읽은 라벨로 웹 검색 재조회(폴백)
+  scanManualSearch: (text: string) => void; // 결과 팝업 내 이름 재검색(도감에서만)
+  scanWebSearch: (name: string) => Promise<RecognitionResult | null>; // "웹에서 찾기" — 적은 이름, 없으면 읽은 라벨로
   registerTasting: (rec: TastedRecord, opts?: { guide?: boolean }) => void;
   registerManual: () => void; // 데이터셋/웹에 없을 때 읽은 라벨로 직접 등록
   goBottle: (id: string) => void; // 우주 탭 이동 + 포커스 + 파동
@@ -605,7 +607,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     set({ scanResultOn: false });
   }, [set]);
 
-  // 결과 팝업 내 이름 재검색 (국가 무관 — 백엔드 /lookup 전역 조회)
+  // 결과 팝업 내 이름 재검색 (국가 무관 — 백엔드 /lookup 으로 도감 전체 조회)
   const scanManualSearch = useCallback((text: string) => {
     const reqSeq = ++lookupSeqRef.current;
     const iso = stRef.current.scanResult?.iso ?? null;
@@ -613,23 +615,23 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     const startAuthEpoch = auth.getSessionEpoch();
     recognizeText(text, iso).then((r) => {
       if (lookupSeqRef.current !== reqSeq || accountGenRef.current !== startGen || auth.getSessionEpoch() !== startAuthEpoch) return;
-      set((s) => ({ scanResult: s.scanResult ? { ...s.scanResult, candidates: r.candidates, source: 'manual', error: r.error, webSkipped: r.webSkipped } : r }));
+      set((s) => ({ scanResult: s.scanResult ? { ...s.scanResult, candidates: r.candidates, source: 'manual', error: r.error, webLeft: r.webLeft ?? s.scanResult.webLeft, asked: text } : r }));
     });
   }, [set]);
 
-  // "웹에서 찾기" — 읽은 라벨 전체를 재조회. 로컬 미스면 백엔드가 웹 폴백을 자동 실행해
-  // 데이터셋에 없는 술도 찾아 후보로 채운다(enricher 켜져 있을 때).
-  const scanWebSearch = useCallback(() => {
+  // "웹에서 찾기" — 찾으면 후보를 바꾸고, 못 찾으면 보던 후보를 그대로 둔다. 답은 버튼 옆에서 알리도록 돌려준다.
+  // 기다리는 사이에 결과창을 닫았거나 계정이 바뀌었으면 null
+  const scanWebSearch = useCallback(async (name: string) => {
     const reqSeq = ++lookupSeqRef.current;
-    const ex = stRef.current.scanResult?.extract;
     const startGen = accountGenRef.current;
     const startAuthEpoch = auth.getSessionEpoch();
-    recognizeExtract(ex).then((res) => {
-      if (lookupSeqRef.current !== reqSeq || accountGenRef.current !== startGen || auth.getSessionEpoch() !== startAuthEpoch) return;
-      set((s) => ({ scanResult: s.scanResult
-        ? { ...s.scanResult, candidates: res.candidates, iso: res.iso ?? s.scanResult.iso, source: 'manual', error: res.error, webSkipped: res.webSkipped }
-        : res }));
-    });
+    const res = await searchWeb(name, stRef.current.scanResult?.extract);
+    if (lookupSeqRef.current !== reqSeq || accountGenRef.current !== startGen || auth.getSessionEpoch() !== startAuthEpoch) return null;
+    set((s) => (s.scanResult ? { scanResult: {
+      ...s.scanResult, webLeft: res.webLeft ?? s.scanResult.webLeft,
+      ...(res.candidates.length ? { candidates: res.candidates, iso: res.iso ?? s.scanResult.iso, source: 'manual', error: undefined } : null),
+    } } : {}));
+    return res;
   }, [set]);
 
   // "직접 추가" — 데이터셋/웹에 없을 때 읽은 라벨 그대로 등록. 향미 좌표는 없으니 계열 중심 폴백.

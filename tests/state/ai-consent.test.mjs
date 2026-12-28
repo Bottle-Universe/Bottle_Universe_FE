@@ -20,7 +20,7 @@ const {
   subscribeAiConsent,
   __resetAiConsentForTest,
 } = await import('../../src/legal/aiConsent.ts');
-const { recognizeImage, recognizeText, recognizeExtract } = await import('../../src/scan/recognizer.ts');
+const { recognizeImage, recognizeText, searchWeb } = await import('../../src/scan/recognizer.ts');
 const session = await import('../../src/auth/session.ts');
 
 const origFetch = globalThis.fetch;
@@ -119,14 +119,14 @@ test('setAiConsent / clearAiConsent: 기기 저장·동의 철회·구독 알림
   assert.deepEqual(seen, ['granted', 'denied', 'unset']);
 });
 
-test('recognizeImage / recognizeExtract: 미동의 또는 거부 상태에서는 네트워크 요청을 전혀 보내지 않는다', async () => {
+test('recognizeImage / searchWeb: 미동의 또는 거부 상태에서는 네트워크 요청을 전혀 보내지 않는다', async () => {
   const calls = mockFetch(() => reply(200, {}));
 
   const unsetRes = await recognizeImage('ZmFrZS1pbWFnZS1iYXNlNjQ=');
   assert.equal(unsetRes.error, 'AI_CONSENT_REQUIRED');
   assert.equal(calls.length, 0);
 
-  const extUnset = await recognizeExtract({ brand: 'Glenfiddich', name: '12', category: '위스키', country: 'Scotland', abv: 40, confidence: 0.9, box: null });
+  const extUnset = await searchWeb('', { brand: 'Glenfiddich', name: '12', category: '위스키', country: 'Scotland', abv: 40, confidence: 0.9, box: null });
   assert.equal(extUnset.error, 'AI_CONSENT_REQUIRED');
   assert.equal(calls.length, 0);
 

@@ -68,7 +68,7 @@ const {
 const {
   recognizeImage,
   recognizeText,
-  recognizeExtract,
+  searchWeb,
   setScanHttpTimeoutForTest,
   setLookupHttpTimeoutForTest,
   resetScanHttpTimeoutForTest,
@@ -473,7 +473,7 @@ test('/scan_base64(30초)와 /lookup(55초) 타임아웃 분리 및 [경미 2] r
   const textRes = await recognizeText('Ki One', null);
   assert.equal(textRes.error, undefined);
   assert.equal(textRes.candidates[0]?.n, 'Ki One Batch 1');
-  const extRes = await recognizeExtract({ brand: 'Ki One', name: 'Batch 1', category: '위스키', country: 'South Korea', abv: 46, confidence: 0.9, box: null });
+  const extRes = await searchWeb('', { brand: 'Ki One', name: 'Batch 1', category: '위스키', country: 'South Korea', abv: 46, confidence: 0.9, box: null });
   assert.equal(extRes.error, undefined);
 
   setLookupHttpTimeoutForTest(30);
@@ -481,7 +481,7 @@ test('/scan_base64(30초)와 /lookup(55초) 타임아웃 분리 및 [경미 2] r
     init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true });
   });
   assert.equal((await recognizeText('Slow Bottle', null)).error, 'LOOKUP_TIMEOUT');
-  assert.equal((await recognizeExtract({ brand: 'Slow', name: 'Bottle', category: '위스키', country: null, abv: null, confidence: 0.7, box: null })).error, 'LOOKUP_TIMEOUT');
+  assert.equal((await searchWeb('', { brand: 'Slow', name: 'Bottle', category: '위스키', country: null, abv: null, confidence: 0.7, box: null })).error, 'LOOKUP_TIMEOUT');
 
   let ctx = null;
   function Probe() {
@@ -514,7 +514,7 @@ test('/scan_base64(30초)와 /lookup(55초) 타임아웃 분리 및 [경미 2] r
       });
     });
     await act(async () => {
-      ctx.scanWebSearch();
+      ctx.scanManualSearch('Slow Bottle');
       await new Promise((r) => setTimeout(r, 70));
     });
     assert.equal(ctx.st.scanResult?.error, 'LOOKUP_TIMEOUT');
@@ -588,7 +588,7 @@ test('[중요 1] BUProvider: 늦게 끝난 이전 검색이 최신 결과를 덮
     // 1) 수동 검색(느림) 시작 → 곧바로 웹 검색(빠름) 시작
     await act(async () => {
       ctx.scanManualSearch('Old');
-      ctx.scanWebSearch();
+      ctx.scanWebSearch('');
       fastGate.open();
       await new Promise((r) => setTimeout(r, 25));
     });
