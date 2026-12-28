@@ -1,12 +1,12 @@
 // ScanResult — 스캔 후 인식 결과 팝업. AI가 읽은 라벨 + 후보 목록에서 사용자가 확정.
 // 못 찾으면 인식된 국가 안에서 이름으로 재검색(폴백). "아무거나 자동 등록"을 대체한다.
 import React, { useEffect, useRef, useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Image, Keyboard, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
 import { abvText } from '../data/abv';
 import { BU } from '../data/bottles';
-import { BUState, useBU, isDrunk } from '../state/store';
+import { BUState, useBU, isDrunk, isMember } from '../state/store';
 import { openAuthPatch } from '../state/authNav';
-import { canAutoRecognize, Candidate, categoryLabel } from '../scan/recognizer';
+import { canAutoRecognize, Candidate, categoryLabel, RecognitionResult } from '../scan/recognizer';
 import { countryName, regionName } from '../data/dogam';
 import { C, font, ink, shadow } from '../theme/tokens';
 import { BottleName } from '../components/BottleName';
@@ -117,10 +117,33 @@ function CandRow({ c, onPick }: { c: Candidate; onPick: () => void }) {
   );
 }
 
+// "웹에서 찾기"를 누른 뒤 — 찾는 중이거나 찾아본 답
+type Web = 'busy' | RecognitionResult;
+// 버튼 아래 한마디 — 찾아봤더니 어땠는지, 이어서 무엇을 하면 되는지, 이번 달에 몇 번 남았는지
+function webNote(web: Web | null, left: number | undefined): string {
+  if (web === 'busy') return tr('Searching the web. Just a moment.', '웹에서 찾고 있어요. 잠시만 기다려 주세요.');
+  let said = tr('Finds bottles that aren’t in the atlas.', '도감에 없는 바틀을 웹에서 찾아요.'), next = '';
+  if (web?.error === 'AI_CONSENT_REQUIRED') {
+    said = tr('To search the web, allow third-party AI data sharing in Settings.', '웹에서 찾으려면 설정에서 외부 AI 데이터 전송에 동의해 주세요.');
+  } else if (web?.error) {
+    said = tr('Web search isn’t available right now.', '지금은 웹에서 찾을 수 없어요.');
+    next = tr('Please try again in a moment.', '잠시 뒤 다시 찾아 주세요.');
+  } else if (web) {
+    said = web.candidates.length ? tr('Found on the web.', '웹에서 찾은 바틀이에요.') : tr('Not found on the web either.', '웹에서도 찾지 못했어요.');
+    next = tr('Edit the name to search again.', '이름을 고쳐 적으면 다시 찾을 수 있어요.');
+  }
+  if (left === 0) {
+    if (!web || web.error === 'MONTHLY_LIMIT') said = '';
+    next = tr('You’ve used all your web searches for this month. You can search again from the 1st.', '이번 달 웹 검색을 모두 썼어요. 다음 달 1일부터 다시 쓸 수 있어요.');
+  }
+  return [said, next, !!left && tr(`${left} left this month.`, `이번 달에 ${left}번 남았어요.`)].filter(Boolean).join(' ');
+}
+
 export default function ScanResult() {
   const { st, pickCandidate, closeScanResult, discardScanPhoto, scanManualSearch, scanWebSearch, registerManual, set } = useBU();
   const r = st.scanResult;
   const [q, setQ] = useState('');
+  const [web, setWeb] = useState<Web | null>(null);
   const searchRef = useRef(scanManualSearch);
   searchRef.current = scanManualSearch;
   // 디바운스 — 대국가(수만 개) 스코어링을 매 키입력마다 돌리지 않음
@@ -145,6 +168,17 @@ export default function ScanResult() {
   const single = r.candidates.length === 1 ? r.candidates[0] : null;
   const isoKo = r.iso ? countryName(r.iso) : null;
 
+  // 웹 검색은 한 달에 쓸 수 있는 횟수가 있어 버튼을 눌렀을 때만 한다. 적은 이름, 없으면 읽은 라벨로 찾는다
+  const typed = q.trim(), member = isMember(st.profile);
+  const canWeb = member && !!(typed || readLabel);
+  // 적은 이름을 도감에서 다 찾아본 뒤에 연다 — 도감에 있는 술에 횟수를 쓰지 않게. 이미 웹에서 찾아본 이름도 막는다
+  const webOff = web === 'busy' || (web && !web.error) || r.webLeft === 0 || (!!typed && r.asked !== q);
+  const findOnWeb = async () => {
+    Keyboard.dismiss();
+    setWeb('busy');
+    setWeb(await scanWebSearch(q));
+  };
+
   // 안내 문구 (후보 없음)
   let hint = '';
   if (!has) {
@@ -166,21 +200,23 @@ export default function ScanResult() {
         : !canAutoRecognize()
           ? tr('Auto recognition isn’t set up yet. Search by name to register.', '자동 인식이 아직 설정되지 않았어요. 이름으로 검색해 등록하세요.')
           : tr('There was a problem with the recognition server. Search by name or try scanning again.', '인식 서버에 문제가 있어요. 이름으로 검색하거나 다시 스캔해 보세요.');
-    } else if (r.error && r.source === 'vlm' && r.error !== 'SESSION_CHANGED') {
+    } else if (r.error && r.error !== 'SESSION_CHANGED') {
       hint = tr('Couldn’t reach the recognition server. Check your connection and try again.', '인식 서버에 연결하지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.');
-    } else if (exRead && (readLabel || exCat)) {
-      hint = tr(
-        `Read as "${readLabel || exCat}"${isoKo ? ` · ${isoKo}` : ''}, but no direct match in the dataset. Try narrowing by name.`,
-        `"${readLabel || exCat}"${isoKo ? ` · ${isoKo}` : ''}(으)로 읽었지만 데이터셋에 딱 맞는 바틀이 없어요. 이름으로 좁혀 보세요.`,
-      );
+    } else if ((typed && r.asked) || (exRead && (readLabel || exCat))) {
+      hint = typed && r.asked
+        ? tr('No bottle by that name in the atlas.', '도감에 이 이름의 바틀이 없어요.')
+        : tr(`Read as "${readLabel || exCat}"${isoKo ? ` · ${isoKo}` : ''}, but no direct match in the atlas.`, `"${readLabel || exCat}"${isoKo ? ` · ${isoKo}` : ''}(으)로 읽었지만 도감에 딱 맞는 바틀이 없어요.`);
+      // "웹에서 찾기"를 누른 뒤에는 버튼 아래에서 이어서 안내한다
+      if (!web) {
+        hint += ' ' + (!member ? tr('Log in to search the web too.', '로그인하면 웹에서도 찾아볼 수 있어요.')
+          : canWeb && r.webLeft !== 0 ? tr('Try another name, or search the web.', '이름을 고쳐 보거나 웹에서 찾아보세요.')
+          : tr('Try another name.', '다른 이름으로 찾아보세요.'));
+      }
     } else {
       hint = tr('Couldn’t read the label. Search by name or scan again.', '라벨을 읽지 못했어요. 이름으로 검색하거나 다시 스캔해 보세요.');
     }
-    // 웹에서는 찾아보지 못했다 — 세상에 없는 술로 오해하지 않게 이유를 덧붙인다
-    if (r.webSkipped === 'login_required') hint += ' ' + tr('Log in to search the web too.', '로그인하면 웹에서도 찾아볼 수 있어요.');
-    if (r.webSkipped === 'daily_limit') hint += ' ' + tr('You’ve used all your web searches for today, so try that again tomorrow.', '오늘 쓸 수 있는 웹 검색은 모두 썼으니 내일 다시 찾아보세요.');
   }
-  const askLogin = !has && (r.error === 'LOGIN_REQUIRED' || r.webSkipped === 'login_required');
+  const askLogin = !has && !member && (!r.error || r.error === 'LOGIN_REQUIRED');
 
   return (
     <View style={{ flex: 1, backgroundColor: 'rgba(4,6,12,0.78)', alignItems: 'center', justifyContent: 'flex-end' }}>
@@ -238,8 +274,9 @@ export default function ScanResult() {
             </T>
             <TextInput
               value={q}
-              onChangeText={setQ}
-              placeholder={tr('Enter product name (e.g. Macallan 12)', '제품명을 입력하세요 (예: 맥캘란 12)')}
+              onChangeText={(name) => { setQ(name); setWeb(null); }}
+              editable={web !== 'busy'}
+              accessibilityLabel={tr('Search by name', '이름으로 찾기')} placeholder={tr('Enter product name (e.g. Macallan 12)', '제품명을 입력하세요 (예: 맥캘란 12)')}
               placeholderTextColor={C.neutral400}
               autoCorrect={false}
               underlineColorAndroid="transparent"
@@ -251,23 +288,33 @@ export default function ScanResult() {
             />
           </View>
 
-          {/* 목록에 없을 때 폴백 — 웹 검색 / 직접 등록. 이름을 하나도 못 읽었으면 빈 바틀이 생기므로 숨긴다 */}
-          {readLabel ? (
+          {/* 목록에 없을 때 폴백 — 웹 검색(적은 이름, 없으면 읽은 라벨로) / 직접 등록. 이름을 하나도 못 읽었으면 빈 바틀이 생기므로 직접 등록은 숨긴다 */}
+          {canWeb || readLabel ? (
             <View style={{ marginTop: 14 }}>
               <T style={{ fontSize: 12, letterSpacing: 1.1, textTransform: 'uppercase', color: ink(55), marginBottom: 8 }}>
                 {tr('Not in the list?', '목록에 없나요?')}
               </T>
               <View style={{ flexDirection: 'row', gap: 8 }}>
-                <View style={{ flex: 1 }}>
-                  <Btn kind="ghost" label={tr('Search the web', '웹에서 찾기')} onPress={scanWebSearch} textStyle={{ fontSize: 12.5 }} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Btn kind="secondary" label={tr('Add manually', '직접 등록')} onPress={registerManual} textStyle={{ fontSize: 12.5 }} />
-                </View>
+                {canWeb && (
+                  <View style={{ flex: 1 }}>
+                    <Btn kind="secondary" disabled={webOff} label={web === 'busy' ? tr('Searching…', '찾는 중…') : tr('Search the web', '웹에서 찾기')} onPress={findOnWeb} textStyle={{ fontSize: 12.5 }} />
+                  </View>
+                )}
+                {!!readLabel && (
+                  <View style={{ flex: 1 }}>
+                    <Btn kind="secondary" label={tr('Add manually', '직접 등록')} onPress={registerManual} textStyle={{ fontSize: 12.5 }} />
+                  </View>
+                )}
               </View>
-              <T style={{ fontSize: 9.5, color: ink(45), marginTop: 6, lineHeight: 14 }}>
-                {tr('Search the web: find bottles not in the dataset · Add manually: register the read label as-is', '웹에서 찾기: 데이터셋에 없는 바틀 찾기 · 직접 등록: 읽은 라벨 그대로 등록')}
-              </T>
+              {canWeb && (
+                <View accessibilityLiveRegion="polite" style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 }}>
+                  {web === 'busy' && <ActivityIndicator size="small" color={C.accent} />}
+                  <T style={{ flex: 1, fontSize: 12, lineHeight: 17, color: C.muted }}>{webNote(web, r.webLeft)}</T>
+                </View>
+              )}
+              {!!readLabel && (
+                <T style={{ fontSize: 12, lineHeight: 17, color: C.muted, marginTop: 4 }}>{tr('Adding manually registers the read label as is.', '직접 등록하면 읽은 라벨 그대로 등록해요.')}</T>
+              )}
             </View>
           ) : null}
 

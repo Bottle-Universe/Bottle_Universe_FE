@@ -1,4 +1,4 @@
-// 라벨 스캔은 로그인해야 쓸 수 있고, 스캔과 웹 검색은 계정마다 하루 횟수가 있다 — 요청의 로그인 정보, 거절 안내, 로그인하고 돌아오는 길.
+// 라벨 스캔과 웹 검색은 로그인해야 쓸 수 있고, 계정마다 스캔은 하루, 웹 검색은 한 달 횟수가 있다 — 요청에 싣는 것, 거절 안내, 로그인하고 돌아오는 길.
 // 실행: npm run test:state
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,13 +14,13 @@ process.env.EXPO_PUBLIC_AUTH_API_URL = 'http://api.test';
 process.env.EXPO_PUBLIC_AUTH_LINK_HOST = 'auth.example.com';
 process.env.EXPO_PUBLIC_KAKAO_CLIENT_ID = 'kakao-rest-key';
 
-const { button, findProps, mount, press, settle, text, unmount } = await import('./mount.mjs');
+const { button, findProps, mount, press, settle, text, type, unmount } = await import('./mount.mjs');
 const { default: ScannerScreen } = await import('../../src/screens/ScannerScreen.tsx');
 const { default: ScanResult } = await import('../../src/screens/ScanResult.tsx');
 const { default: AuthScreen } = await import('../../src/screens/AuthScreen.tsx');
 const { useBU } = await import('../../src/state/store.tsx');
 const { openAuthPatch } = await import('../../src/state/authNav.ts');
-const { recognizeExtract, recognizeImage, recognizeText } = await import('../../src/scan/recognizer.ts');
+const { recognizeImage, recognizeText, searchWeb } = await import('../../src/scan/recognizer.ts');
 const { __resetAiConsentForTest, setAiConsent, setAiConsentScope } = await import('../../src/legal/aiConsent.ts');
 const { clearSession, setSession } = await import('../../src/auth/session.ts');
 const { BU } = await import('../../src/data/bottles.ts');
@@ -80,9 +80,8 @@ test('로그인했으면 이름 검색과 웹에서 찾기도 토큰을 붙여 �
   await member();
   let calls = serve({ '/lookup': () => reply(200, MISS) });
   await recognizeText('라가불린 16', null);
-  await recognizeExtract(LABEL);
+  await searchWeb('', LABEL);
   assert.deepEqual(tokens(calls, '/lookup'), ['ACCESS-1', 'ACCESS-1']);
-  assert.deepEqual(calls[1].body, { producer: '없는 양조장', expression: '첫 배치', category: '위스키' });
 
   const lookup = (req) => (req.headers.Authorization === 'Bearer ACCESS-1' ? expired.clone() : reply(200, MISS));
   calls = serve({ '/lookup': lookup, '/v1/auth/refresh': () => reply(503, {}) });
@@ -120,22 +119,33 @@ test('스캔을 거절한 이유를 구분한다 — 로그인 필요, 하루 �
   assert.deepEqual(tokens(calls, '/scan_base64'), ['ACCESS-1', null]);
 });
 
-test('서버가 웹 검색을 건너뛴 이유를 결과에 싣는다 — 로그인한 사람에게 로그인하라는 이유는 빼고', async () => {
-  await setAiConsent('granted');
-  let skipped = 'login_required';
-  const over = {
-    '/lookup': () => reply(200, { ...MISS, web_skipped: skipped }),
-    '/scan_base64': () => reply(200, { extraction: {}, result: { ...MISS, web_skipped: skipped } }),
-  };
-  serve(over);
-  const reasons = async () => [await recognizeImage('B64'), await recognizeText('없는 술', null), await recognizeExtract(LABEL)].map((r) => r.webSkipped);
-  assert.deepEqual(await reasons(), ['login_required', 'login_required', 'login_required']);
+test('이름 검색은 도감에서만, 웹에서 찾기는 적은 이름(없으면 읽은 라벨)으로 웹에서만 찾는다', async () => {
   await member();
-  assert.deepEqual(await reasons(), [undefined, undefined, undefined]);
-  skipped = 'daily_limit';
-  assert.deepEqual(await reasons(), ['daily_limit', 'daily_limit', 'daily_limit']);
-  skipped = undefined;
-  assert.deepEqual(await reasons(), [undefined, undefined, undefined]);
+  const calls = serve({ '/lookup': () => reply(200, MISS) });
+  await recognizeText(' 라가불린 16 ', null);
+  await searchWeb(' 라가불린 16 ', LABEL);
+  await searchWeb(' ', LABEL);
+  assert.deepEqual(calls.map((c) => c.body), [
+    { producer: '라가불린 16', web_search: false },
+    { producer: '라가불린 16', web_search: true },
+    { producer: '없는 양조장', expression: '첫 배치', category: '위스키', web_search: true },
+  ]);
+});
+
+test('이번 달에 남은 웹 검색 횟수를 결과에 싣고, 웹에 없는 것과 찾아보지 못한 것을 구분한다', async () => {
+  await member();
+  let answer = { ...MISS, web_searches_left: 9 };
+  serve({ '/lookup': () => reply(200, answer), '/scan_base64': () => reply(200, { extraction: {}, result: MISS, web_searches_left: 10 }) });
+  const web = async () => { const { candidates, error, webLeft } = await searchWeb('', LABEL); return [candidates.length, error, webLeft]; };
+  assert.equal((await recognizeImage('B64')).webLeft, 10);
+  assert.equal((await recognizeText('없는 술', null)).webLeft, 9);
+  assert.deepEqual(await web(), [0, undefined, 9]);
+  answer = { ...MISS, web_skipped: 'monthly_limit', web_searches_left: 0 };
+  assert.deepEqual(await web(), [0, 'MONTHLY_LIMIT', 0]);
+  for (const web_skipped of ['unavailable', 'login_required']) {
+    answer = { ...MISS, web_skipped, web_searches_left: 9 };
+    assert.deepEqual(await web(), [0, 'WEB_UNAVAILABLE', 9], web_skipped);
+  }
 });
 
 // ── 결과 창 ──
@@ -161,29 +171,112 @@ test('결과 창: 로그인이 필요하면 로그인으로 이어 주고, 하�
   assert.equal(get().st.page, 'auth');
 });
 
-test('결과 창: 웹에서 찾아보지 못했으면 이유를 덧붙이고, 다음 검색에서 찾으면 사라진다', async () => {
-  await member();
-  let answer = { ...MISS, web_skipped: 'daily_limit' };
-  serve({ '/lookup': () => reply(200, answer) });
+const WEB = '웹에서 찾기';
+const NAME = '이름으로 찾기';
+const FOUND = { status: 'ENRICHED', product: { id: 'user:web_1', name: '없는 술 첫 배치', category: '위스키', country: null, abv: 46 } };
+// 도감에는 없는 술만 찾는 서버. 웹에서 찾을 때마다 남은 횟수가 준다
+function serveWeb(left, onWeb) {
+  const calls = serve({ '/lookup': ({ body }) => reply(200, { ...(body.web_search ? (left -= 1, onWeb) : MISS), web_searches_left: left }) });
+  return () => calls.filter((c) => c.path === '/lookup').map((c) => c.body);
+}
+async function openResult(scanResult) {
   const get = await mount(ScanResult);
-  const NOTE = '오늘 쓸 수 있는 웹 검색은 모두 썼으니';
-  await act(async () => { get().set({ scanResultOn: true, scanResult: { candidates: [], source: 'vlm', extract: LABEL } }); });
-  assert.ok(!text().includes(NOTE));
+  await act(async () => { get().set({ tab: 'scan', scanResultOn: true, scanResult: { candidates: [], source: 'vlm', extract: LABEL, ...scanResult } }); });
+  return get;
+}
+const typeName = async (name) => { await type(NAME, name); await settle(260); }; // 입력이 멎으면 도감에서 찾는다
 
-  await press('웹에서 찾기');
-  assert.ok(text().includes('없는 양조장 첫 배치') && text().includes(NOTE));
-  answer = MISS;
-  await act(async () => { get().scanManualSearch('없는 술'); });
+test('결과 창: 이름을 적는 동안에는 도감에서만 찾고, 버튼을 눌러야 적은 이름을 웹에서 찾는다', async () => {
+  await member();
+  const lookups = serveWeb(10, FOUND);
+  await openResult({ webLeft: 10 });
+  assert.ok(text().includes('이번 달에 10번 남았어요'));
+  await typeName('없는 술');
+  await typeName('없는 술 첫');
+  assert.deepEqual(lookups(), [{ producer: '없는 술', web_search: false }, { producer: '없는 술 첫', web_search: false }]);
+  assert.ok(text().includes('도감에 이 이름의 바틀이 없어요. 이름을 고쳐 보거나 웹에서 찾아보세요.'));
+
+  await press(WEB);
+  assert.deepEqual(lookups().slice(2), [{ producer: '없는 술 첫', web_search: true }]);
+  assert.ok(text().includes('없는 술 첫 배치') && text().includes('웹에서 찾은 바틀이에요'));
+  assert.ok(text().includes('이번 달에 9번 남았어요'));
+  assert.equal(button(WEB), null, '같은 이름으로 또 찾지 않는다');
+  await typeName('다른 술');
+  assert.ok(button(WEB));
+  assert.ok(!text().includes('웹에서 찾은 바틀이에요'));
+});
+
+test('결과 창: 적은 이름이 없으면 읽은 라벨로 웹에서 찾고, 못 찾으면 보던 후보를 그대로 둔다', async () => {
+  await member();
+  const lookups = serveWeb(3, MISS);
+  const get = await openResult({ candidates: [{ ...REC, score: 0.5 }], webLeft: 3 });
+  await press(WEB);
+  assert.deepEqual(lookups(), [{ producer: '없는 양조장', expression: '첫 배치', category: '위스키', web_search: true }]);
+  assert.ok(text().includes('웹에서도 찾지 못했어요') && text().includes('이번 달에 2번 남았어요'));
+  assert.deepEqual(get().st.scanResult.candidates.map((c) => c.id), [REC.id]);
+});
+
+test('결과 창: 웹 검색이 실패하면 다시 누를 수 있고, 이번 달 횟수를 다 쓰면 누를 수 없다', async () => {
+  await member();
+  serveWeb(2, { ...MISS, web_skipped: 'unavailable' });
+  await openResult({ webLeft: 2 });
+  await press(WEB);
+  assert.ok(text().includes('지금은 웹에서 찾을 수 없어요. 잠시 뒤 다시 찾아 주세요. 이번 달에 1번 남았어요.'));
+  await press(WEB);
+  assert.ok(text().includes('지금은 웹에서 찾을 수 없어요. 이번 달 웹 검색을 모두 썼어요. 다음 달 1일부터 다시 쓸 수 있어요.'));
+  assert.equal(button(WEB), null);
+  await typeName('다른 술');
+  assert.equal(button(WEB), null);
+  assert.ok(text().includes('다른 이름으로 찾아보세요') && !text().includes('지금은 웹에서 찾을 수 없어요'));
+});
+
+test('결과 창: 다른 기기에서 횟수를 다 썼으면 누른 뒤에 알리고, AI 전송에 동의하지 않았으면 보내지 않는다', async () => {
+  await member();
+  serve({ '/lookup': () => reply(200, { ...MISS, web_skipped: 'monthly_limit', web_searches_left: 0 }) });
+  const get = await openResult({ webLeft: 5 });
+  await press(WEB);
+  assert.ok(text().includes('이번 달 웹 검색을 모두 썼어요') && !text().includes('지금은 웹에서 찾을 수 없어요'));
+  assert.equal(button(WEB), null);
+
+  await setAiConsent('denied');
+  const lookups = serveWeb(5, FOUND);
+  await act(async () => { get().set((s) => ({ scanResult: { ...s.scanResult, webLeft: 5 } })); });
+  await typeName('');
+  await press(WEB);
+  assert.deepEqual(lookups(), []);
+  assert.ok(text().includes('설정에서 외부 AI 데이터 전송에 동의해 주세요'));
+});
+
+test('결과 창: 도감에서 찾는 중이거나 웹에서 찾는 중에는 누를 수 없고, 창을 닫으면 늦게 온 답을 버린다', async () => {
+  await member();
+  let wait = gate();
+  serve({ '/lookup': async ({ body }) => { await wait.promise; return reply(200, body.web_search ? FOUND : MISS); } });
+  const get = await openResult({ webLeft: 5 });
+  await typeName('없는 술');
+  assert.equal(button(WEB), null, '도감에 있는지 알기 전에 횟수를 쓰지 않는다');
+  await act(async () => { wait.open(); });
   await settle();
-  assert.ok(!text().includes(NOTE), '웹까지 찾아봤는데 없으면 이유를 지운다');
-  answer = { ...MISS, web_skipped: 'daily_limit' };
-  await act(async () => { get().scanManualSearch('없는 술 2'); });
+
+  wait = gate();
+  await press(WEB);
+  assert.ok(text().includes('웹에서 찾고 있어요'));
+  assert.equal(button('찾는 중…'), null);
+  assert.equal(findProps((p) => p.accessibilityLabel === NAME).editable, false);
+  await act(async () => { get().closeScanResult(); wait.open(); });
   await settle();
-  assert.ok(text().includes(NOTE));
-  answer = { status: 'HIT', score: 0.9, product: { id: 'whisky_1260', name: 'Glenfiddich 12', category: '위스키', country: 'Scotland', abv: 40 } };
-  await act(async () => { get().scanManualSearch('글렌피딕 12'); });
-  await settle();
-  assert.ok(text().includes('Glenfiddich 12') && !text().includes(NOTE));
+  assert.deepEqual(get().st.scanResult.candidates, []);
+});
+
+test('결과 창: 로그인하지 않았으면 웹에서 찾기 대신 로그인을 안내한다', async () => {
+  serve({ '/lookup': () => reply(200, { ...MISS, web_searches_left: 10 }) });
+  const get = await openResult({ webLeft: 10 });
+  assert.equal(button(WEB), null);
+  await typeName('없는 술');
+  assert.equal(button(WEB), null);
+  assert.ok(text().includes('도감에 이 이름의 바틀이 없어요. 로그인하면 웹에서도 찾아볼 수 있어요.'));
+  assert.ok(!text().includes('번 남았어요'));
+  await press('로그인하기');
+  assert.deepEqual([get().st.scanResultOn, get().st.page], [false, 'auth']);
 });
 
 // ── 스캔 화면 ──

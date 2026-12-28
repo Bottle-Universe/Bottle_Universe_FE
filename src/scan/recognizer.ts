@@ -3,11 +3,12 @@
 // 촬영(스캐너)·후보 확인 UI는 이 결과 타입에만 의존하므로 백엔드 교체 시 UI 불변.
 //
 // 백엔드 계약:
-//   POST {API_BASE}/scan_base64  { image_base64 }        → { extraction, result }
+//   POST {API_BASE}/scan_base64  { image_base64 } → { extraction, result, web_searches_left }
 //     비회원을 받지 않으면 401 missing_access_token, 오늘 쓸 수 있는 횟수를 넘으면 429 rate_limit_exceeded
-//   POST {API_BASE}/lookup       { producer,expression } → result
+//   POST {API_BASE}/lookup       { producer,expression,…, web_search } → { ...result, web_searches_left }
+//     web_search 가 false 면 도감에서만, true 면 웹에서만 찾는다. 웹 검색은 비용이 커서 한 사람이 한 달에 쓸 수 있는 횟수가 있다
 //   result.status ∈ HIT | AMBIGUOUS | LOW_CONFIDENCE | ENRICHED | MISS
-//   result.web_skipped ∈ daily_limit | login_required — MISS 인데 웹 검색은 하지 않았을 때만 온다
+//   result.web_skipped ∈ monthly_limit | login_required | unavailable — 웹에서 찾아보지 못했을 때만 온다
 //   result.product / result.candidates[].product = {id,name,name_ko,name_en,category(한글),variety,country,region,abv,attributes,description}
 import { countryToIso } from './match';
 import type { Candidate } from './match';
@@ -105,10 +106,10 @@ export interface RecognitionResult {
   extract?: VlmExtract; // 백엔드가 읽은 라벨 원문 (표시·디버그용)
   iso?: string | null; // 추정 원산지 (도감 폴백·수동검색 국가 표시)
   source: 'vlm' | 'manual';
-  error?: string; // NO_KEY | LOGIN_REQUIRED | DAILY_LIMIT | HTTP_xxx | NO_IMAGE | NET_FAIL | ...
-  webSkipped?: WebSkipped; // 서버가 웹 검색까지 해 보지 못한 이유(후보가 없을 때만)
+  error?: string; // NO_KEY | LOGIN_REQUIRED | DAILY_LIMIT | MONTHLY_LIMIT | WEB_UNAVAILABLE | HTTP_xxx | NO_IMAGE | NET_FAIL | ...
+  webLeft?: number; // 이번 달에 남은 웹 검색 횟수
+  asked?: string; // 후보가 사용자가 적은 이름으로 찾은 것이면 그 이름
 }
-export type WebSkipped = 'daily_limit' | 'login_required';
 
 // ── 백엔드 접속 설정 ────────────────────────────────────────────────────
 // EXPO_PUBLIC_* 는 클라이언트 번들에 인라인됨. 실기기(Expo Go)는 localhost로
@@ -133,7 +134,8 @@ interface BackExtraction {
 interface BackResult {
   status?: string; score?: number; product?: BackProduct;
   candidates?: { score: number; product: BackProduct }[];
-  web_skipped?: WebSkipped;
+  web_skipped?: string;
+  web_searches_left?: number;
 }
 
 // clusterFor 의 계열은 소개 글의 낱말로 짐작한 값이라 어긋날 때가 있다 — 이름표도 틀리고 별도 엉뚱한 자리에 뜬다. 분명한 것으로 바로잡는다.
@@ -207,19 +209,17 @@ function toRecognition(extraction: BackExtraction, result: BackResult, source: '
     candidates = result.candidates.map((c) => productToCandidate(c.product, c.score, countryToIso(c.product.country) ?? iso ?? ''));
   }
   // MISS → 후보 없음. iso는 추출 국가가 있으면 유지되어 수동검색이 열린다.
-  // 로그인했는데 login_required 면 토큰을 갱신하지 못해 비로그인으로 보낸 것이다 — 로그인하라고 안내하지 않는다.
-  const webSkipped = result.web_skipped === 'login_required' && getSession() ? undefined : result.web_skipped;
 
-  return { candidates, extract, iso: iso ?? null, source, webSkipped };
+  return { candidates, extract, iso: iso ?? null, source, webLeft: result.web_searches_left };
 }
 
-// 서버가 스캔을 거절한 이유. 로그인했는데 401 인 것도 위와 같은 경우라 서버 문제로 알린다.
+// 서버가 스캔을 거절한 이유. 로그인했는데 401 이면 토큰을 갱신하지 못해 비로그인으로 보낸 것이다 — 로그인하라고 하지 않고 서버 문제로 알린다.
 function scanRefusal(status: number): string {
   if (status === 429) return 'DAILY_LIMIT';
   return status === 401 && !getSession() ? 'LOGIN_REQUIRED' : 'HTTP_' + status;
 }
 
-// 로그인 상태면 토큰을 붙여 보낸다 — 스캔이 계정의 기록(GET /v1/users/me/scans)에 남고, 스캔과 웹 검색의 하루 횟수도 계정으로 센다.
+// 로그인 상태면 토큰을 붙여 보낸다 — 스캔이 계정의 기록(GET /v1/users/me/scans)에 남고, 스캔과 웹 검색의 횟수도 계정으로 센다.
 // 토큰 문제로 실패하면 비로그인으로 다시 보낸다. guard 는 다시 보낼 때를 포함해 보내기 직전마다 부르고, 던지면 보내지 않는다.
 async function postJson(path: string, body: unknown, signal: AbortSignal, guard: () => void): Promise<Response> {
   const url = API_BASE + path;
@@ -268,8 +268,8 @@ export async function recognizeImage(imageBase64: string | null, cancel?: AbortS
   try {
     const res = await postJson('/scan_base64', { image_base64: imageBase64 }, ctrl.signal, guard);
     if (!res.ok) return { candidates: [], source: 'vlm', error: scanRefusal(res.status) };
-    const payload = await readJsonWithAbort<{ extraction?: BackExtraction; result?: BackResult }>(res, ctrl.signal);
-    return toRecognition(payload.extraction ?? {}, payload.result ?? {}, 'vlm');
+    const payload = await readJsonWithAbort<{ extraction?: BackExtraction; result?: BackResult; web_searches_left?: number }>(res, ctrl.signal);
+    return { ...toRecognition(payload.extraction ?? {}, payload.result ?? {}, 'vlm'), webLeft: payload.web_searches_left };
   } catch (e) {
     if (e instanceof AiConsentRequiredError) return { candidates: [], source: 'vlm', error: 'AI_CONSENT_REQUIRED' };
     if (e instanceof ScanTimeoutError || ctrl.signal.aborted) return { candidates: [], source: 'vlm', error: cancel?.aborted ? 'CANCELLED' : 'TIMEOUT' };
@@ -281,7 +281,7 @@ export async function recognizeImage(imageBase64: string | null, cancel?: AbortS
   }
 }
 
-// 수동 검색 — 사용자가 이름을 입력. 백엔드 /lookup으로 조회(국가 무관, 전역 매칭).
+// 수동 검색 — 사용자가 이름을 입력. 백엔드 /lookup으로 도감에서만 조회(국가 무관, 전역 매칭).
 export async function recognizeText(text: string, iso: string | null): Promise<RecognitionResult> {
   if (!text.trim()) return { candidates: [], iso, source: 'manual' };
   if (!hasApiBase()) return { candidates: [], iso, source: 'manual', error: 'NO_KEY' };
@@ -289,7 +289,7 @@ export async function recognizeText(text: string, iso: string | null): Promise<R
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), lookupTimeoutMs);
   try {
-    const res = await postJson('/lookup', { producer: text.trim() }, ctrl.signal, checkSession);
+    const res = await postJson('/lookup', { producer: text.trim(), web_search: false }, ctrl.signal, checkSession);
     if (!res.ok) return { candidates: [], iso, source: 'manual', error: 'HTTP_' + res.status };
     const result = await readJsonWithAbort<BackResult>(res, ctrl.signal);
     const mapped = toRecognition({}, result, 'manual');
@@ -303,9 +303,9 @@ export async function recognizeText(text: string, iso: string | null): Promise<R
   }
 }
 
-// "웹에서 찾기" — 읽은 라벨 전체를 /lookup에 보내 재조회. 로컬 미스면 백엔드가 웹 검색 폴백을
-// 자동 실행(enricher 켜져 있을 때)해 데이터셋에 없는 술도 찾아 ENRICHED로 돌려준다.
-export async function recognizeExtract(extract: VlmExtract | undefined | null): Promise<RecognitionResult> {
+// "웹에서 찾기" — 적은 이름이 있으면 그 이름으로, 없으면 읽은 라벨로 웹에서 찾는다. 이 함수를 부를 때만 웹 검색이 나간다.
+// 후보도 error 도 없으면 찾아봤지만 웹에도 없는 술이다.
+export async function searchWeb(name: string, label: VlmExtract | undefined | null): Promise<RecognitionResult> {
   const scope = getAiConsentScope();
   const checkSession = sameSession();
   const initialUid = getSession()?.user.id ?? null;
@@ -313,21 +313,22 @@ export async function recognizeExtract(extract: VlmExtract | undefined | null): 
     return { candidates: [], source: 'manual', error: 'AI_CONSENT_REQUIRED' };
   }
   if (!hasApiBase()) return { candidates: [], source: 'manual', error: 'NO_KEY' };
-  const e = extract || ({} as VlmExtract);
-  const body = {
-    producer: e.brand ?? undefined,
-    expression: e.name ?? undefined,
-    category: e.category ?? undefined,
-    country: e.country ?? undefined,
-    abv: typeof e.abv === 'number' ? e.abv : undefined,
+  const query = name.trim() ? { producer: name.trim() } : {
+    producer: label?.brand ?? undefined,
+    expression: label?.name ?? undefined,
+    category: label?.category ?? undefined,
+    country: label?.country ?? undefined,
+    abv: label?.abv ?? undefined,
   };
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), lookupTimeoutMs);
   try {
-    const res = await postJson('/lookup', body, ctrl.signal, () => { assertAiConsent(scope); checkSession(); });
+    const res = await postJson('/lookup', { ...query, web_search: true }, ctrl.signal, () => { assertAiConsent(scope); checkSession(); });
     if (!res.ok) return { candidates: [], source: 'manual', error: 'HTTP_' + res.status };
     const result = await readJsonWithAbort<BackResult>(res, ctrl.signal);
-    return toRecognition(e as BackExtraction, result, 'manual');
+    const found = toRecognition({}, result, 'manual');
+    // login_required 도 잠시 안 되는 것으로 본다 — 버튼은 로그인한 사람에게만 보이므로, 토큰을 갱신하지 못해 비로그인으로 보낸 경우다
+    return result.web_skipped ? { ...found, error: result.web_skipped === 'monthly_limit' ? 'MONTHLY_LIMIT' : 'WEB_UNAVAILABLE' } : found;
   } catch (err) {
     if (err instanceof AiConsentRequiredError) return { candidates: [], source: 'manual', error: 'AI_CONSENT_REQUIRED' };
     if (err instanceof ScanTimeoutError || ctrl.signal.aborted) return { candidates: [], source: 'manual', error: 'LOOKUP_TIMEOUT' };
