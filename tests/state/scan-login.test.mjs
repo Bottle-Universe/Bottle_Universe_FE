@@ -24,7 +24,7 @@ const { recognizeImage, recognizeText, searchWeb } = await import('../../src/sca
 const { __resetAiConsentForTest, setAiConsent, setAiConsentScope } = await import('../../src/legal/aiConsent.ts');
 const { clearSession, setSession } = await import('../../src/auth/session.ts');
 const { BU } = await import('../../src/data/bottles.ts');
-const { db } = await import('../../src/data/db.ts');
+const { accountId, db } = await import('../../src/data/db.ts');
 const { setLang } = await import('../../src/i18n/index.ts');
 
 const LABEL = { brand: '없는 양조장', name: '첫 배치', category: '위스키', country: null, abv: null, confidence: 0.9, box: null };
@@ -53,14 +53,12 @@ async function logIn(get) {
   await act(async () => { await get().emailLogin(); });
   await settle();
 }
-// 로그인하지 않고 둘러보며 바틀을 하나 기록한 사람. 첫 화면으로 들어온 게스트는 이름이 없고, 예전에 로그인 화면에서 만든 게스트는 기기에 이름이 저장돼 있다
+// 로그인하지 않은 사람 — 예전 버전에서 남긴 기록이 하나 있다. 첫 화면으로 들어온 게스트는 이름이 없고, 로그인 화면에서 만든 게스트는 기기에 이름이 저장돼 있다
 const GUESTS = { '첫 화면으로 들어온 게스트': null, '이름이 저장된 게스트': { name: 'Explorer 1234', joined: 1 } };
 async function guest(profile, ...Screens) {
   if (profile) await db.setProfile(profile);
-  const get = await mount(...Screens);
-  await act(async () => { get().markTasted(REC); });
-  await settle();
-  return get;
+  await db.setTasted(accountId(profile ?? { ghost: true }), [REC]);
+  return mount(...Screens);
 }
 // 앱(App.tsx)처럼 page 가 'auth' 일 때만 로그인 화면을 띄운다
 const AuthPage = () => (useBU().st.page === 'auth' ? createElement(AuthScreen) : null);
@@ -267,16 +265,19 @@ test('결과 창: 도감에서 찾는 중이거나 웹에서 찾는 중에는 �
   assert.deepEqual(get().st.scanResult.candidates, []);
 });
 
-test('결과 창: 로그인하지 않았으면 웹에서 찾기 대신 로그인을 안내한다', async () => {
+test('결과 창: 로그인하지 않았으면 웹에서 찾기와 직접 등록 대신 로그인을 안내한다', async () => {
   serve({ '/lookup': () => reply(200, { ...MISS, web_searches_left: 10 }) });
   const get = await openResult({ webLeft: 10 });
-  assert.equal(button(WEB), null);
+  assert.ok(text().includes('없는 양조장 첫 배치'));
+  assert.deepEqual([button(WEB), button('직접 등록')], [null, null]);
   await typeName('없는 술');
   assert.equal(button(WEB), null);
   assert.ok(text().includes('도감에 이 이름의 바틀이 없어요. 로그인하면 웹에서도 찾아볼 수 있어요.'));
   assert.ok(!text().includes('번 남았어요'));
   await press('로그인하기');
   assert.deepEqual([get().st.scanResultOn, get().st.page], [false, 'auth']);
+  await act(async () => { get().set({ page: null, scanResultOn: true, scanResult: { candidates: [], source: 'manual', extract: LABEL, error: 'LOOKUP_TIMEOUT' } }); });
+  assert.ok(text().includes('잠시 후 다시 검색해 보세요') && !text().includes('직접 등록'));
 });
 
 // ── 스캔 화면 ──
@@ -323,11 +324,12 @@ test('스캔 화면: 여기서 로그인한 새 계정이 온보딩으로 넘어
 
 test('스캔 화면: 로그인하기 전에 남긴 기록이 있으면 계정으로 옮겨지지 않는다고 미리 알린다', async () => {
   const NOTE = '로그인하기 전에 남긴 시음 기록은 계정으로 옮겨지지 않아요';
-  const get = await mount(ScannerScreen);
+  await toScan(await mount(ScannerScreen));
+  assert.ok(text().includes('라벨 스캔은 로그인하면 쓸 수 있어요') && !text().includes(NOTE));
+  await unmount();
+
+  const get = await guest(null, ScannerScreen);
   await toScan(get);
-  assert.ok(!text().includes(NOTE));
-  await act(async () => { get().markTasted(REC); });
-  await settle();
   assert.ok(text().includes(NOTE));
   await logIn(get);
   assert.equal(BU.drunk.size, 0, '실제로 옮겨지지 않는다');

@@ -4,13 +4,14 @@ import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { act } from 'react';
-import { mockFetch, reply } from '../auth/helpers.mjs';
+import { loginBody, mockFetch, reply } from '../auth/helpers.mjs';
 import * as asyncStore from '../auth/stubs/async-storage.mjs';
 
 process.env.EXPO_PUBLIC_API_URL = 'http://api.test';
 process.env.EXPO_PUBLIC_AUTH_API_URL = 'http://api.test';
 const { mount, press, settle, unmount } = await import('./mount.mjs');
 const { default: DetailScreen } = await import('../../src/screens/DetailScreen.tsx?flags=pub0,desc0');
+const { setSession } = await import('../../src/auth/session.ts');
 const { setLang } = await import('../../src/i18n/index.ts');
 const { wineByNote, wineCluster, wineKind } = await import('../../src/data/wine.ts');
 const { wineFamily } = await import('../../src/data/wineFamily.ts');
@@ -170,6 +171,7 @@ test('소개 글에 종류가 적혀 있으면 맛보다 먼저 — 탄산이 �
 });
 
 test('직접 등록한 와인 — 저장한 계열과 화면의 계열이 같다', async () => {
+  await setSession(loginBody());
   const store = await mount(() => null);
   try {
     for (const [brand, name] of [['Left Coast Cellars', '2016 Rosé Pinot Noir'], ['Marchesi di Barolo', '2008 Riserva (Barolo)'], ['Opus One', '2018']]) {
@@ -183,6 +185,7 @@ test('직접 등록한 와인 — 저장한 계열과 화면의 계열이 같다
 
 test('상세에서 등록한 와인 — 지역도 저장해 다시 불러와도 계열이 같다', async () => {
   const bottle = { id: 'web_pop', n: '뽀므리 팝 로제', cat: 'wine', cl: 'spark', abv: 12, rg: 'Champagne', iso: '250' }; // 이름만으로는 로제
+  await setSession(loginBody());
   const store = await mount(DetailScreen);
   try {
     await act(async () => { store().set({ page: 'detail', detailId: bottle.id, detailBottle: bottle, detailNamed: bottle.id }); });

@@ -29,8 +29,8 @@ import { atlasIndex } from '../data/atlas';
 import { isFavorite } from '../collection/favorites';
 import { isSyncableId } from '../collection/api';
 import { bus } from '../lib/events';
-import { isDrunk, useBU } from '../state/store';
-import { openAuthPatch } from '../state/authNav';
+import { isDrunk, isMember, useBU } from '../state/store';
+import { openAuthPatch, recordLabel } from '../state/authNav';
 import { useGuides } from '../state/useGuides';
 import WelcomeSky from '../components/welcome/WelcomeSky';
 import { SkyBuddy } from '../components/buddy/SkyBuddy';
@@ -520,7 +520,7 @@ export default function UniverseScreen() {
   const hintText = !dark && catsCsv === 'none'
     ? tr('Select a category above to show pins', '위에서 주종을 선택하면 핀이 표시돼요')
     : dark
-    ? tastedCount === 1 ? tr('Next time, just scan the label', '다음 잔은 라벨만 찍으면 돼요')
+    ? tastedCount === 1 && isMember(st.profile) ? tr('Next time, just scan the label', '다음 잔은 라벨만 찍으면 돼요')
     : tr('Drag to rotate · Tap a star for details', '드래그해 회전하고 별을 눌러 살펴보세요')
     : tr('Tap a country to explore its bottles', '나라를 눌러 그곳의 바틀을 살펴보세요');
 
@@ -777,7 +777,7 @@ export default function UniverseScreen() {
                   onPress={() => set({ detailId: sb.id, page: 'detail', backTo: null })}
                 />
                 {!isDrunk(sb.id) ? (
-                  <Btn label={tr('Log tasting', '시음 기록하기')} onPress={() => {
+                  <Btn label={recordLabel(isMember(st.profile), tr('Log tasting', '시음 기록하기'))} onPress={() => {
                     registerTasting({ id: sb.id, ...sb.names, iso: sb.country, cl: sb.cl, cat: sb.cat, abv: sb.abv, fpos: sb.fpos });
                   }} />
                 ) : selSyncable ? (

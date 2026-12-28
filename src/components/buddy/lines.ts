@@ -11,8 +11,8 @@ export type Held = 'held' | 'moved'; // 손에 잡혔을 때, 새 자리에 놓�
 // act 는 말하면서 하는 몸짓 — 폴짝(hop)은 입도 함께 오물거리고, 딸꾹(hic)과 놀라 외침(yelp)은 그 몸짓만 한다
 export interface Line { text: string | null; ms: number; act?: 'hic' | 'yelp' | 'hop' }
 export interface Script { first: Line[]; next: (() => Line) | null } // first 를 차례로 한 뒤 next 가 주는 말을 이어 간다. next 가 없으면 말풍선을 거둔다
-// 별이 없는 하늘인지, 고른 맛, 온보딩에서 막 골라 아직 추천을 보지 않았는지, 전에 만난 적이 있는지, 몇 시인지
-export interface About { empty: boolean; picks: Taste[]; fresh: boolean; met: boolean; hour: number }
+// 별이 없는 하늘인지, 고른 맛, 온보딩에서 막 골라 아직 추천을 보지 않았는지, 전에 만난 적이 있는지, 몇 시인지, 로그인하지 않았는지(기록과 스캔을 할 수 없다)
+export interface About { empty: boolean; picks: Taste[]; fresh: boolean; met: boolean; hour: number; guest: boolean }
 
 // 지금 할 수 없는 말은 null
 type Say = (a: About) => string | null;
@@ -32,8 +32,10 @@ const SAYS = {
       ? tr(long(names(a)) ? 'I picked some bottles\nfor your taste.' : `I picked bottles with\n${names(a)}.`, `${names(a)}에\n어울리는 바틀을 골라 뒀어요`)
       : tr('Tell me what you like,\nI’ll pick your bottles.', '좋아하는 맛을 알려 주면\n바틀을 골라 드릴게요')),
     () => tr('No rush at all.\nHave a look around.', '급하지 않아요,\n천천히 둘러봐요'),
-    () => tr('Had a bottle before?\nI’ll hang it as a star.', '마셔 본 바틀이 있으면\n별로 띄워 드릴게요'),
-    () => tr('Show me a label,\nI’ll tell you what it is.', '라벨을 찍어 보여 주면\n무슨 술인지 알려 드려요'),
+    ({ guest }) => (guest
+      ? tr('Log in, and I’ll hang\nyour bottles as stars.', '로그인하면 마셔 본 바틀을\n별로 띄워 드려요')
+      : tr('Had a bottle before?\nI’ll hang it as a star.', '마셔 본 바틀이 있으면\n별로 띄워 드릴게요')),
+    ({ guest }) => (guest ? null : tr('Show me a label,\nI’ll tell you what it is.', '라벨을 찍어 보여 주면\n무슨 술인지 알려 드려요')),
     () => tr('New to all this?\nTap me for easy picks.', '술이 처음이라면\n입문 바틀을 구경해 봐요'),
     () => tr('Press and hold me,\nthen drag me anywhere.', '저를 꾹 눌러서\n옮겨도 돼요'),
     () => tr('Here to see the stars?\nI’m one too!', '별 보러 왔어요?\n저도 별인데!'),

@@ -209,7 +209,7 @@ export default function AccountScreen() {
             <View>
               <T sb style={{ fontSize: 18, letterSpacing: -0.3 }}>{tr('You’re not logged in', '로그인하지 않았어요')}</T>
               <T style={{ fontSize: 13.5, lineHeight: 20, color: C.muted, marginTop: 6 }}>
-                {tr('Log in to keep your tastings, badges, and taste profile in your account.', '로그인하면 시음 기록·배지·취향 프로필을 내 계정에 저장하고 여러 기기에서 이어 볼 수 있어요.')}
+                {tr('Log in to record tastings and keep them, with your badges and taste profile, in your account.', '로그인하면 시음 기록을 남기고, 배지·취향 프로필까지 여러 기기에서 이어 볼 수 있어요.')}
               </T>
               <Btn block label={tr('Log in', '로그인하기')} onPress={() => set(openAuthPatch)} style={{ marginTop: 16 }} />
             </View>

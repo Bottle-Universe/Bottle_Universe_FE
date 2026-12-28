@@ -266,7 +266,7 @@ test('다시 켜면 옮긴 자리에 있다. 저장된 값이 이상하면 처�
 
 test('처음 만난 사람에게는 자기소개를 하고, 다시 켜면 인사만 한다', async () => {
   const heard = (all) => all.some((t) => text().includes(t)), hello = () => heard(['저는 바틀 길잡이예요', '추천 바틀은 저를 누르면']);
-  const now = { empty: true, picks: [], met: true, hour: new Date().getHours() };
+  const now = { empty: true, picks: [], met: true, hour: new Date().getHours(), guest: true };
   await start();
   assert.ok(hello() && hasMet(), text());
   await unmount(); await loadPlace(); await start();

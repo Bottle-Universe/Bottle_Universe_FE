@@ -98,7 +98,7 @@ test('길잡이가 있는 곳 — 리스트가 닫힐 때만 하늘로 날아온
 
 // ── 하는 말 ──
 const TRIPLES = [[], ...TASTES.flatMap((a, i) => TASTES.slice(i + 1).flatMap((b, j) => TASTES.slice(i + j + 2).map((c) => [a, b, c])))];
-const about = (over) => () => ({ empty: true, picks: [], fresh: false, met: true, hour: 20, ...over });
+const about = (over) => () => ({ empty: true, picks: [], fresh: false, met: true, hour: 20, guest: false, ...over });
 const listen = ({ first, next }, n = 60) => [...first, ...(next ? Array.from({ length: n }, () => next()) : [])];
 const seeded = (seed) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const TOPICS = ['greet', 'chat', 'offer', 'hic', 'oops', 'home', 'first', 'stars', 'grab', 'ride'];
@@ -107,8 +107,8 @@ const PARTS = ['meet', 'born', 'home', 'first', 'back', 'held', 'moved'];
 test('모든 말은 두 줄 안에 들어간다. 때마다 여러 마디가 있다', () => {
   for (const lang of ['ko', 'en']) {
     setLang(lang);
-    for (const topic of TOPICS) for (const picks of TRIPLES) for (const hour of [2, 9, 14, 20]) {
-      const all = says(topic, about({ picks, hour })());
+    for (const topic of TOPICS) for (const picks of TRIPLES) for (const hour of [2, 9, 14, 20]) for (const guest of [false, true]) {
+      const all = says(topic, about({ picks, hour, guest })());
       assert.equal(new Set(all).size, all.length, `${lang} ${topic} 같은 말이 두 번 들어 있지 않다`);
       assert.ok(all.length >= (topic === 'hic' ? 2 : 4), `${lang} ${topic} ${all.length}마디`);
       for (const text of all) {
@@ -185,6 +185,12 @@ test('나타난 때에 맞는 말부터 한다 — 처음 만나면 자기소개
   assert.deepEqual([3, 9, 14, 20].map((hour) => says('greet', about({ hour })()).at(-1)), ['아직 안 잤어요?\n저도요', '좋은 아침이에요!', '좋은 오후예요!', '좋은 저녁이에요!']);
   assert.ok(says('chat', about({ picks: ['honey', 'nuts', 'caramel'] })()).includes('꿀, 견과, 캐러멜에\n어울리는 바틀을 골라 뒀어요'));
   assert.ok(says('chat', about()()).includes('좋아하는 맛을 알려 주면\n바틀을 골라 드릴게요'));
+});
+
+test('로그인하지 않은 사람에게는 할 수 없는 것을 권하지 않는다 — 기록은 로그인부터, 라벨 스캔은 말하지 않는다', () => {
+  const chat = (guest) => says('chat', about({ guest })()), mine = chat(false).filter((t) => !chat(true).includes(t));
+  assert.deepEqual(mine, ['마셔 본 바틀이 있으면\n별로 띄워 드릴게요', '라벨을 찍어 보여 주면\n무슨 술인지 알려 드려요']);
+  assert.deepEqual(chat(true).filter((t) => !chat(false).includes(t)), ['로그인하면 마셔 본 바틀을\n별로 띄워 드려요']);
 });
 
 test('섞어서 꺼내되, 다 할 때까지 같은 말을 되풀이하지 않는다. 자리를 떴다 와도 이어진다', () => {

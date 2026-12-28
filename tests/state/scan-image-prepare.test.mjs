@@ -477,9 +477,9 @@ test('/scan_base64(30초)와 /lookup(55초) 타임아웃 분리 및 [경미 2] r
   assert.equal(extRes.error, undefined);
 
   setLookupHttpTimeoutForTest(30);
-  globalThis.fetch = (_url, init) => new Promise((_resolve, reject) => {
+  globalThis.fetch = async (url, init) => (!String(url).endsWith('/lookup') ? reply(200, {}) : new Promise((_resolve, reject) => {
     init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true });
-  });
+  }));
   assert.equal((await recognizeText('Slow Bottle', null)).error, 'LOOKUP_TIMEOUT');
   assert.equal((await searchWeb('', { brand: 'Slow', name: 'Bottle', category: '위스키', country: null, abv: null, confidence: 0.7, box: null })).error, 'LOOKUP_TIMEOUT');
 
@@ -502,7 +502,8 @@ test('/scan_base64(30초)와 /lookup(55초) 타임아웃 분리 및 [경미 2] r
     });
     assert.ok(collectText(container).join(' ').includes('라벨 인식 시간이 초과되었어요'));
 
-    // (2) readLabel 있음(직접 등록 버튼 존재) + /lookup 타임아웃 → 직접 등록 포함 문구
+    // (2) 로그인 + readLabel 있음(직접 등록 버튼 존재) + /lookup 타임아웃 → 직접 등록 포함 문구
+    await signIn(() => ctx);
     await act(async () => {
       ctx.set({
         scanResult: {

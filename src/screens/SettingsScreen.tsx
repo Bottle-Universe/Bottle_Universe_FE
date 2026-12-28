@@ -7,7 +7,7 @@ import { Card, CLOSE_BAR_H, CloseBar, Divider, Overline, SectionHeader, T, useBa
 import { ListRow, RowIcon } from '../components/ListRow';
 import { buildDemoRecords } from '../data/demo';
 import { seedSampleEvents } from '../analytics/events';
-import { useBU } from '../state/store';
+import { isMember, useBU } from '../state/store';
 import { isSignedIn, openAuthPatch } from '../state/authNav';
 import { openPrivacyPolicy, openSupportPage } from '../legal/privacy';
 import { setAiConsent, useAiConsent } from '../legal/aiConsent';
@@ -240,10 +240,15 @@ export default function SettingsScreen() {
             <Card>
               <ListRow icon={<RowIcon ic="gauge" />} title={tr('Insights console', '인사이트 콘솔')}
                 sub={tr('Aggregate data · no personal identification', '집계 데이터 기반 · 개인 식별 없음 (k-익명성)')} onPress={() => set({ page: 'insights' })} />
-              <Divider inset={61} />
-              <ListRow icon={<RowIcon ic="plates" />} title={demoLabel}
-                sub={tr('Registers 10 real bottles per category for the demo (PPT)', '시연용으로 주종별 실제 바틀 10개씩 등록해요 (PPT)')}
-                onPress={loadDemo} disabled={demoState === 'loading' || typeof demoState === 'number'} />
+              {/* 시음 기록은 로그인한 회원만 남길 수 있다 */}
+              {isMember(prof) && (
+                <>
+                  <Divider inset={61} />
+                  <ListRow icon={<RowIcon ic="plates" />} title={demoLabel}
+                    sub={tr('Registers 10 real bottles per category for the demo (PPT)', '시연용으로 주종별 실제 바틀 10개씩 등록해요 (PPT)')}
+                    onPress={loadDemo} disabled={demoState === 'loading' || typeof demoState === 'number'} />
+                </>
+              )}
             </Card>
           </>
         )}
