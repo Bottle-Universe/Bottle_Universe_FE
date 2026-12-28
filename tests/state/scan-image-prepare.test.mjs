@@ -76,6 +76,7 @@ const {
   DEFAULT_LOOKUP_TIMEOUT_MS,
 } = await import('../../src/scan/recognizer.ts');
 const {
+  getAiConsent,
   setAiConsent,
   setAiConsentScope,
   __resetAiConsentForTest,
@@ -96,6 +97,7 @@ const { BUProvider, useBU } = await import('../../src/state/store.tsx');
 const { default: ScannerScreen } = await import('../../src/screens/ScannerScreen.tsx');
 const { default: ScanResult } = await import('../../src/screens/ScanResult.tsx');
 const { setLang, getLang } = await import('../../src/i18n/index.ts');
+const { accountId } = await import('../../src/data/db.ts');
 
 const origFetch = globalThis.fetch;
 
@@ -615,7 +617,21 @@ test('[중요 1] BUProvider: 늦게 끝난 이전 검색이 최신 결과를 덮
 
 // ── 5. ScannerScreen + BUProvider 통합 (중요 2 · 중요 3 포함) ────────────────
 
-async function mountScanner() {
+// 라벨 스캔은 로그인해야 쓸 수 있다. 세션이 없으면 로그인시키고, 테스트가 정해 둔 AI 동의를 그 계정으로 옮긴다.
+async function signIn(getBU) {
+  if (session.getSession()) return;
+  const consent = getAiConsent();
+  await act(async () => {
+    await session.setSession(loginBody({ user: { id: 'user-scan', email: 'scan@b.com', nickname: 'Scan' } }));
+    getBU().set({ profile: { name: 'Scan', sub: 'user-scan', joined: 1 } });
+  });
+  await act(async () => {
+    await setAiConsentScope('user-scan');
+    if (consent !== 'unset') await setAiConsent(consent);
+  });
+}
+
+async function mountScanner({ signedIn = true } = {}) {
   let ctx = null;
   function Probe() {
     ctx = useBU();
@@ -633,6 +649,7 @@ async function mountScanner() {
       ),
     );
   });
+  if (signedIn) await signIn(() => ctx);
   await act(async () => {
     ctx.set({ tab: 'scan' });
   });
@@ -736,7 +753,7 @@ test('[중요 3] ScannerScreen 촬영·앨범 경로: 성공 시 불필요 원�
 
     // 더 쓰지 않는 원본 카메라 캐시 파일은 즉시 정리되고, 활성 리사이즈 출력만 추적됨
     assert.equal(fsStub.files.has('file:///cache/camera/raw-capture.jpg'), false, '불필요한 원본 카메라 캐시 즉시 삭제');
-    const acct = getBU().st.profile?.ghost ? 'ghost' : 'anon';
+    const acct = accountId(getBU().st.profile);
     const trackedAfterCam = await getTrackedTempFiles(acct);
     assert.deepEqual(trackedAfterCam, ['file:///cache/ImageManipulator/cam-1.jpg']);
 
@@ -1143,7 +1160,7 @@ test('[재리뷰 2] 임시 파일 목록 직렬 큐: removeItem 지연 뒤 재�
       shutter.onPress();
       await new Promise((r) => setTimeout(r, 30));
     });
-    const activeAcct = getBU().st.profile?.ghost ? 'ghost' : 'anon';
+    const activeAcct = accountId(getBU().st.profile);
     assert.ok((await getTrackedTempFiles(activeAcct)).includes(orphanUri), '활성 계정에서 비정상 출력 삭제 실패 시 추적 목록에 등록');
   } finally {
     await unmount();
@@ -1280,7 +1297,7 @@ test('[최종 1건] A→로그아웃→B 및 셔터 소유자 가드: A 가 고�
   }
 });
 
-test('[최종 1건] 게스트→로그인: 게스트로 고른 사진은 로그인 후 넘어가지 않고 게스트 기준으로 정리된다', async () => {
+test('[최종 1건] 로그아웃하지 않고 다른 계정으로 로그인: 앞 계정이 고른 사진은 넘어가지 않고 앞 계정 기준으로 정리된다', async () => {
   const prevLang = getLang();
   setLang('ko');
   await setAiConsent('granted');
@@ -1297,22 +1314,20 @@ test('[최종 1건] 게스트→로그인: 게스트로 고른 사진은 로그�
     return reply(200, {});
   });
 
-  manipStub.__setHandler(makeFixedSizeHandler(4032, 3024, { outUriPrefix: 'file:///cache/ImageManipulator/guest-pick' }));
+  manipStub.__setHandler(makeFixedSizeHandler(4032, 3024, { outUriPrefix: 'file:///cache/ImageManipulator/first-pick' }));
   const { container, getBU, unmount } = await mountScanner();
   try {
-    // 게스트 상태에서 앨범 사진 선택
     const photosBtn = findButtonByLabel(container, (s) => s.includes('사진첩'));
     await act(async () => {
       photosBtn.onPress();
       await new Promise((r) => setTimeout(r, 30));
     });
-    const guestUri = 'file:///cache/ImageManipulator/guest-pick-1.jpg';
-    const guestAcct = getBU().st.profile?.ghost ? 'ghost' : 'anon';
-    assert.equal(getBU().st.photo, guestUri);
-    assert.equal(getBU().st.photoOwner?.accountId, guestAcct);
-    assert.equal(fsStub.files.has(guestUri), true);
+    const uri = 'file:///cache/ImageManipulator/first-pick-1.jpg';
+    const acct = accountId(getBU().st.profile);
+    assert.equal(getBU().st.photo, uri);
+    assert.equal(getBU().st.photoOwner?.accountId, acct);
+    assert.equal(fsStub.files.has(uri), true);
 
-    // 로그인 실행 (게스트 → user-C)
     await act(async () => {
       getBU().set({ authEmail: 'c@b.com', authPassword: 'Password123!' });
     });
@@ -1322,12 +1337,12 @@ test('[최종 1건] 게스트→로그인: 게스트로 고른 사진은 로그�
     });
 
     assert.equal(getBU().st.profile?.sub, 'user-C');
-    assert.equal(getBU().st.photo, null, '게스트로 고른 사진은 로그인 후 비워짐');
+    assert.equal(getBU().st.photo, null, '앞 계정이 고른 사진은 로그인 후 비워짐');
     assert.equal(getBU().st.photoOwner, null);
     assert.equal(getBU().st.capture, null);
     assert.equal(getBU().st.scanResult, null);
-    assert.equal(fsStub.files.has(guestUri), false, '게스트 임시 사진 삭제');
-    assert.deepEqual(await getTrackedTempFiles(guestAcct), [], '게스트 임시 파일 추적 해제');
+    assert.equal(fsStub.files.has(uri), false, '앞 계정의 임시 사진 삭제');
+    assert.deepEqual(await getTrackedTempFiles(acct), [], '앞 계정의 임시 파일 추적 해제');
     assert.equal(scanCalls.length, 0);
   } finally {
     await unmount();
@@ -1426,7 +1441,7 @@ test('startScan: 서버 응답이 타임아웃되면 무한 로딩 없이 scanni
     init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true });
   });
 
-  const { getBU, unmount } = await mountScanner();
+  const { getBU, unmount } = await mountScanner({ signedIn: false });
   try {
     await act(async () => {
       getBU().startScan('RESIZED_B64', 'file:///cache/ImageManipulator/t.jpg');
@@ -1477,6 +1492,7 @@ async function mountScanFlow({ Toast } = {}) {
     root.render(React.createElement(BUProvider, null, React.createElement(Probe), React.createElement(Host)));
   });
   await settle();
+  await signIn(() => ctx);
   await act(async () => { ctx.set({ tab: 'scan' }); });
   await settle();
   return { container, getBU: () => ctx, unmount: () => act(async () => { root.unmount(); }) };

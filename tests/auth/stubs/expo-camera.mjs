@@ -2,6 +2,7 @@
 import React from 'react';
 
 export const takePictureCalls = [];
+export const permissionCalls = []; // 권한을 물은 횟수
 let permissionResult = { granted: true };
 let takePictureImpl = async () => ({
   uri: 'file:///cache/camera/raw-capture.jpg',
@@ -20,6 +21,7 @@ export function __setTakePicture(fn) {
 
 export function __reset() {
   takePictureCalls.length = 0;
+  permissionCalls.length = 0;
   permissionResult = { granted: true };
   takePictureImpl = async () => ({
     uri: 'file:///cache/camera/raw-capture.jpg',
@@ -30,7 +32,7 @@ export function __reset() {
 }
 
 export function useCameraPermissions() {
-  return [permissionResult, async () => permissionResult];
+  return [permissionResult, async () => { permissionCalls.push(permissionResult); return permissionResult; }];
 }
 
 export const CameraView = React.forwardRef(function CameraView(props, ref) {

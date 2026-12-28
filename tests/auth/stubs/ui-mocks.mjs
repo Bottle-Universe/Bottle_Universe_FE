@@ -22,6 +22,7 @@ export const TSpan = ({ children }) => React.createElement('span', null, childre
 export const BlurView = box;
 export const LinearGradient = box;
 export const Cosmos = () => null;
+export const LoginBackground = () => null;
 export const SeaScene = () => null;
 export const ART = { left: 1, right: 2, eye: 3 };
 export const useSafeAreaInsets = () => ({ top: 0, right: 0, bottom: 0, left: 0 });

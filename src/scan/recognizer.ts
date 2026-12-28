@@ -4,8 +4,10 @@
 //
 // 백엔드 계약:
 //   POST {API_BASE}/scan_base64  { image_base64 }        → { extraction, result }
+//     비회원을 받지 않으면 401 missing_access_token, 오늘 쓸 수 있는 횟수를 넘으면 429 rate_limit_exceeded
 //   POST {API_BASE}/lookup       { producer,expression } → result
 //   result.status ∈ HIT | AMBIGUOUS | LOW_CONFIDENCE | ENRICHED | MISS
+//   result.web_skipped ∈ daily_limit | login_required — MISS 인데 웹 검색은 하지 않았을 때만 온다
 //   result.product / result.candidates[].product = {id,name,name_ko,name_en,category(한글),variety,country,region,abv,attributes,description}
 import { countryToIso } from './match';
 import type { Candidate } from './match';
@@ -103,8 +105,10 @@ export interface RecognitionResult {
   extract?: VlmExtract; // 백엔드가 읽은 라벨 원문 (표시·디버그용)
   iso?: string | null; // 추정 원산지 (도감 폴백·수동검색 국가 표시)
   source: 'vlm' | 'manual';
-  error?: string; // NO_KEY | HTTP_xxx | NO_IMAGE | NET_FAIL | ...
+  error?: string; // NO_KEY | LOGIN_REQUIRED | DAILY_LIMIT | HTTP_xxx | NO_IMAGE | NET_FAIL | ...
+  webSkipped?: WebSkipped; // 서버가 웹 검색까지 해 보지 못한 이유(후보가 없을 때만)
 }
+export type WebSkipped = 'daily_limit' | 'login_required';
 
 // ── 백엔드 접속 설정 ────────────────────────────────────────────────────
 // EXPO_PUBLIC_* 는 클라이언트 번들에 인라인됨. 실기기(Expo Go)는 localhost로
@@ -129,6 +133,7 @@ interface BackExtraction {
 interface BackResult {
   status?: string; score?: number; product?: BackProduct;
   candidates?: { score: number; product: BackProduct }[];
+  web_skipped?: WebSkipped;
 }
 
 // clusterFor 의 계열은 소개 글의 낱말로 짐작한 값이라 어긋날 때가 있다 — 이름표도 틀리고 별도 엉뚱한 자리에 뜬다. 분명한 것으로 바로잡는다.
@@ -202,9 +207,40 @@ function toRecognition(extraction: BackExtraction, result: BackResult, source: '
     candidates = result.candidates.map((c) => productToCandidate(c.product, c.score, countryToIso(c.product.country) ?? iso ?? ''));
   }
   // MISS → 후보 없음. iso는 추출 국가가 있으면 유지되어 수동검색이 열린다.
+  // 로그인했는데 login_required 면 토큰을 갱신하지 못해 비로그인으로 보낸 것이다 — 로그인하라고 안내하지 않는다.
+  const webSkipped = result.web_skipped === 'login_required' && getSession() ? undefined : result.web_skipped;
 
-  return { candidates, extract, iso: iso ?? null, source };
+  return { candidates, extract, iso: iso ?? null, source, webSkipped };
 }
+
+// 서버가 스캔을 거절한 이유. 로그인했는데 401 인 것도 위와 같은 경우라 서버 문제로 알린다.
+function scanRefusal(status: number): string {
+  if (status === 429) return 'DAILY_LIMIT';
+  return status === 401 && !getSession() ? 'LOGIN_REQUIRED' : 'HTTP_' + status;
+}
+
+// 로그인 상태면 토큰을 붙여 보낸다 — 스캔이 계정의 기록(GET /v1/users/me/scans)에 남고, 스캔과 웹 검색의 하루 횟수도 계정으로 센다.
+// 토큰 문제로 실패하면 비로그인으로 다시 보낸다. guard 는 다시 보낼 때를 포함해 보내기 직전마다 부르고, 던지면 보내지 않는다.
+async function postJson(path: string, body: unknown, signal: AbortSignal, guard: () => void): Promise<Response> {
+  const url = API_BASE + path;
+  const init: RequestInit = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal };
+  if (getSession()) {
+    try {
+      return await raceWithAbort(authorizedFetch(url, init, { beforeSend: guard }), signal);
+    } catch (e) {
+      if (signal.aborted || !(e instanceof AuthError) || e.code === 'network_error' || e.code === 'session_changed') throw e;
+    }
+  }
+  guard();
+  return raceWithAbort(fetch(url, init), signal);
+}
+
+// 지금 세션을 기억해 두고, 부를 때마다 그대로인지 확인하는 함수를 돌려준다. epoch 는 로그아웃·재로그인 때 바뀌고 토큰 갱신에는 그대로다.
+function sameSession(): () => void {
+  const start = getSessionEpoch();
+  return () => { if (getSessionEpoch() !== start) throw new ScanSessionChangedError(); };
+}
+const isSessionChange = (e: unknown): boolean => e instanceof ScanSessionChangedError || (e instanceof AuthError && e.code === 'session_changed');
 
 // 이미지(base64) → 인식 결과. 실패해도 throw 하지 않고 error 필드로 반환.
 // 초기 전송 전, 토큰 갱신 후 재전송 전, 익명 폴백 직전마다 현재 사용자 스코프의 AI 동의와
@@ -212,7 +248,7 @@ function toRecognition(extraction: BackExtraction, result: BackResult, source: '
 // cancel 이 중단되면(사용자가 스캔 취소) 요청을 끊고, 토큰 갱신 뒤 재전송도 하지 않는다.
 export async function recognizeImage(imageBase64: string | null, cancel?: AbortSignal): Promise<RecognitionResult> {
   const scope = getAiConsentScope();
-  const startEpoch = getSessionEpoch();
+  const checkSession = sameSession();
   const initialUid = getSession()?.user.id ?? null;
   if (!hasAiConsent(scope) || !hasAiConsentForSession(initialUid)) {
     return { candidates: [], source: 'vlm', error: 'AI_CONSENT_REQUIRED' };
@@ -222,9 +258,7 @@ export async function recognizeImage(imageBase64: string | null, cancel?: AbortS
   const guard = () => {
     if (cancel?.aborted) throw new ScanTimeoutError();
     assertAiConsent(scope);
-    if (getSessionEpoch() !== startEpoch) {
-      throw new ScanSessionChangedError();
-    }
+    checkSession();
   };
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), scanTimeoutMs);
@@ -232,37 +266,14 @@ export async function recognizeImage(imageBase64: string | null, cancel?: AbortS
   if (cancel?.aborted) ctrl.abort();
   else cancel?.addEventListener('abort', onCancel, { once: true });
   try {
-    const init: RequestInit = {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ image_base64: imageBase64 }),
-      signal: ctrl.signal,
-    };
-    // 로그인 상태면 토큰을 붙여 서버 스캔 기록(GET /v1/users/me/scans)에 남긴다. 토큰 문제로 실패하면 비로그인 스캔으로 다시 보낸다.
-    let res: Response;
-    if (getSession()) {
-      try {
-        res = await raceWithAbort(authorizedFetch(`${API_BASE}/scan_base64`, init, { beforeSend: guard }), ctrl.signal);
-      } catch (e) {
-        if (e instanceof AiConsentRequiredError) return { candidates: [], source: 'vlm', error: 'AI_CONSENT_REQUIRED' };
-        if (e instanceof ScanSessionChangedError) return { candidates: [], source: 'vlm', error: 'SESSION_CHANGED' };
-        if (e instanceof ScanTimeoutError || ctrl.signal.aborted) return { candidates: [], source: 'vlm', error: cancel?.aborted ? 'CANCELLED' : 'TIMEOUT' };
-        if (e instanceof AuthError && e.code === 'session_changed') return { candidates: [], source: 'vlm', error: 'SESSION_CHANGED' };
-        if (!(e instanceof AuthError) || e.code === 'network_error') throw e;
-        guard();
-        res = await raceWithAbort(fetch(`${API_BASE}/scan_base64`, init), ctrl.signal);
-      }
-    } else {
-      guard();
-      res = await raceWithAbort(fetch(`${API_BASE}/scan_base64`, init), ctrl.signal);
-    }
-    if (!res.ok) return { candidates: [], source: 'vlm', error: 'HTTP_' + res.status };
+    const res = await postJson('/scan_base64', { image_base64: imageBase64 }, ctrl.signal, guard);
+    if (!res.ok) return { candidates: [], source: 'vlm', error: scanRefusal(res.status) };
     const payload = await readJsonWithAbort<{ extraction?: BackExtraction; result?: BackResult }>(res, ctrl.signal);
     return toRecognition(payload.extraction ?? {}, payload.result ?? {}, 'vlm');
   } catch (e) {
     if (e instanceof AiConsentRequiredError) return { candidates: [], source: 'vlm', error: 'AI_CONSENT_REQUIRED' };
-    if (e instanceof ScanSessionChangedError) return { candidates: [], source: 'vlm', error: 'SESSION_CHANGED' };
     if (e instanceof ScanTimeoutError || ctrl.signal.aborted) return { candidates: [], source: 'vlm', error: cancel?.aborted ? 'CANCELLED' : 'TIMEOUT' };
+    if (isSessionChange(e)) return { candidates: [], source: 'vlm', error: 'SESSION_CHANGED' };
     return { candidates: [], source: 'vlm', error: (e as Error).message || 'NET_FAIL' };
   } finally {
     clearTimeout(timer);
@@ -274,24 +285,18 @@ export async function recognizeImage(imageBase64: string | null, cancel?: AbortS
 export async function recognizeText(text: string, iso: string | null): Promise<RecognitionResult> {
   if (!text.trim()) return { candidates: [], iso, source: 'manual' };
   if (!hasApiBase()) return { candidates: [], iso, source: 'manual', error: 'NO_KEY' };
+  const checkSession = sameSession();
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), lookupTimeoutMs);
   try {
-    const res = await raceWithAbort(
-      fetch(`${API_BASE}/lookup`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ producer: text.trim() }),
-        signal: ctrl.signal,
-      }),
-      ctrl.signal,
-    );
+    const res = await postJson('/lookup', { producer: text.trim() }, ctrl.signal, checkSession);
     if (!res.ok) return { candidates: [], iso, source: 'manual', error: 'HTTP_' + res.status };
     const result = await readJsonWithAbort<BackResult>(res, ctrl.signal);
     const mapped = toRecognition({}, result, 'manual');
     return { ...mapped, iso: mapped.iso ?? iso }; // 백엔드가 국가를 못 주면 기존 iso 유지
   } catch (e) {
     if (e instanceof ScanTimeoutError || ctrl.signal.aborted) return { candidates: [], iso, source: 'manual', error: 'LOOKUP_TIMEOUT' };
+    if (isSessionChange(e)) return { candidates: [], iso, source: 'manual', error: 'SESSION_CHANGED' };
     return { candidates: [], iso, source: 'manual', error: (e as Error).message || 'NET_FAIL' };
   } finally {
     clearTimeout(timer);
@@ -302,6 +307,7 @@ export async function recognizeText(text: string, iso: string | null): Promise<R
 // 자동 실행(enricher 켜져 있을 때)해 데이터셋에 없는 술도 찾아 ENRICHED로 돌려준다.
 export async function recognizeExtract(extract: VlmExtract | undefined | null): Promise<RecognitionResult> {
   const scope = getAiConsentScope();
+  const checkSession = sameSession();
   const initialUid = getSession()?.user.id ?? null;
   if (!hasAiConsent(scope) || !hasAiConsentForSession(initialUid)) {
     return { candidates: [], source: 'manual', error: 'AI_CONSENT_REQUIRED' };
@@ -318,22 +324,14 @@ export async function recognizeExtract(extract: VlmExtract | undefined | null): 
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), lookupTimeoutMs);
   try {
-    assertAiConsent(scope);
-    const res = await raceWithAbort(
-      fetch(`${API_BASE}/lookup`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-        signal: ctrl.signal,
-      }),
-      ctrl.signal,
-    );
+    const res = await postJson('/lookup', body, ctrl.signal, () => { assertAiConsent(scope); checkSession(); });
     if (!res.ok) return { candidates: [], source: 'manual', error: 'HTTP_' + res.status };
     const result = await readJsonWithAbort<BackResult>(res, ctrl.signal);
     return toRecognition(e as BackExtraction, result, 'manual');
   } catch (err) {
     if (err instanceof AiConsentRequiredError) return { candidates: [], source: 'manual', error: 'AI_CONSENT_REQUIRED' };
     if (err instanceof ScanTimeoutError || ctrl.signal.aborted) return { candidates: [], source: 'manual', error: 'LOOKUP_TIMEOUT' };
+    if (isSessionChange(err)) return { candidates: [], source: 'manual', error: 'SESSION_CHANGED' };
     return { candidates: [], source: 'manual', error: (err as Error).message || 'NET_FAIL' };
   } finally {
     clearTimeout(timer);
