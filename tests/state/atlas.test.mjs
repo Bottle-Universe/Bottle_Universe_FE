@@ -14,6 +14,7 @@ const { button, findProps, mount, press, settle, text, type, unmount } = await i
 const { default: AtlasScreen } = await import('../../src/screens/AtlasScreen.tsx');
 const { BU } = await import('../../src/data/bottles.ts');
 const { accountId, db } = await import('../../src/data/db.ts');
+const { Leaving } = await import('../../src/components/Motion.tsx');
 const { useCollectionState } = await import('../../src/collection/useCollectionState.ts');
 const { useBU } = await import('../../src/state/store.tsx');
 const { backStep } = await import('../../src/state/useHardwareBack.ts');
@@ -203,6 +204,19 @@ test('관심 상태를 받는 사이에 로그아웃하거나 마신 술로 기�
     assert.deepEqual([col.state, col.available, col.loading, col.error], [null, false, false, null]);
     await unmount();
   }
+});
+
+test('다른 탭으로 물러나는 도감은 Android 뒤로가기를 받지 않는다', async (t) => {
+  const on = new Set(), real = BackHandler.addEventListener;
+  BackHandler.addEventListener = (_name, fn) => { on.add(fn); return { remove: () => on.delete(fn) }; };
+  t.after(() => { BackHandler.addEventListener = real; });
+  let turn;
+  const get = await mount(() => { const [leaving, set] = React.useState(false); turn = set; return React.createElement(Leaving.Provider, { value: leaving }, React.createElement(AtlasScreen)); });
+  await act(async () => { BU.resetTasted(TASTED); get().set((s) => ({ dataVersion: s.dataVersion + 1 })); });
+  await press('도감 검색');
+  assert.equal(on.size, 1);
+  await act(async () => { turn(true); });
+  assert.equal(on.size, 0);
 });
 
 test('아직 마신 술이 없어도 담아 둔 관심은 볼 수 있다', async () => {

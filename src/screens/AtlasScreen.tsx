@@ -2,7 +2,7 @@
 // 사진의 하트를 누르면 좋아요. 탐색 탭에서 '좋아요 고르기'로 열면(liking) 사진 전체가 하트 버튼이 되고, 위에 뒤로가 놓인다. 고른 술은 추천에 쓴다.
 // 로그인하면 마셔 보고 싶어 ☆ 로 저장한 관심 바틀과 내가 쓴 리뷰도 여기서 본다. 둘 다 서버에 있어 로그인한 계정만 볼 수 있다.
 // 관심 바틀은 마시면 관심에서 빠지고 마신 술로 들어온다. 마실 술을 고르는 곳은 탐색 탭이다.
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, BackHandler, FlatList, Keyboard, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { usePhoto } from '../catalog/photos';
 import { collectionErrorMessage, listProducts } from '../collection/api';
@@ -12,7 +12,7 @@ import { serverToDogam } from '../collection/records';
 import { BottleThumb } from '../components/BottleDisplay';
 import { ChevronIcon, SearchIcon, SortIcon } from '../components/Icons';
 import { HeartMark } from '../components/Like';
-import { FadePresence, Hideable, Press, PressScale, Reveal, RowIn, Swap, ease, motionReduced, play } from '../components/Motion';
+import { FadePresence, Hideable, Leaving, Press, PressScale, Reveal, RowIn, Swap, ease, motionReduced, play } from '../components/Motion';
 import { Btn, CLOSE_BAR_H, Chip, CloseBar, FormNotice, Overline, RoundBtn, T, useBarScroll } from '../components/ui';
 import { abvText } from '../data/abv';
 import { BU } from '../data/bottles';
@@ -94,12 +94,13 @@ export default function AtlasScreen() {
   const choose = (k: typeof pick) => { turned.current = Date.now(); setPick(k); };
   const sort = () => { turned.current = Date.now(); setByName((v) => !v); };
   const stopSearch = () => { Keyboard.dismiss(); setQuery(''); setSearching(false); };
-  // Android 뒤로가기 — 검색 칸이 열려 있으면 그것부터 닫는다(위에 다른 화면이 있으면 그 화면이 먼저다)
+  // Android 뒤로가기 — 검색 칸이 열려 있으면 그것부터 닫는다(위에 다른 화면이 있으면 그 화면이 먼저다. 다른 탭으로 물러나는 중이면 받지 않는다)
+  const leaving = useContext(Leaving);
   useEffect(() => {
-    if (!searching || covered) return;
+    if (!searching || covered || leaving) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => { stopSearch(); return true; });
     return () => sub.remove();
-  }, [searching, covered]);
+  }, [searching, covered, leaving]);
   const openReview = (r: Review) => openProduct({
     id: r.productId, name: r.product?.name || r.productId, names: r.product?.names ?? { n: r.productId }, brand: '', category: r.product?.category || '',
     country: '', region: '', abv: null, image_url: null, is_active: r.product?.isActive !== false,

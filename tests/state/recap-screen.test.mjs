@@ -8,7 +8,7 @@ import * as recapMake from '../auth/stubs/recap-make.mjs';
 import * as secure from '../auth/stubs/expo-secure-store.mjs';
 import * as asyncStore from '../auth/stubs/async-storage.mjs';
 import { player } from '../auth/stubs/expo-video.mjs';
-import { Alert, shared } from '../auth/stubs/react-native.mjs';
+import { Alert, Animated, shared } from '../auth/stubs/react-native.mjs';
 
 process.env.EXPO_PUBLIC_AUTH_API_URL = 'http://api.test';
 
@@ -33,6 +33,7 @@ const { db } = await import('../../src/data/db.ts');
 const { authorizedFetch, clearSession, setSession } = await import('../../src/auth/session.ts');
 const { setLang } = await import('../../src/i18n/index.ts');
 const { default: RecapScreen } = await import('../../src/screens/RecapScreen.tsx');
+const { Leaving } = await import('../../src/components/Motion.tsx');
 
 const FILMS = { video: 'file:///v.mp4', image: 'file:///i.png' }, SILENT = 'file:///silent/v.mp4';
 let root = null, box = null, api = null;
@@ -185,4 +186,27 @@ test('서버가 로그인을 끊으면 영상 화면을 닫는다. 다른 화면
     assert.equal(api.st.page, page === 'recap' ? null : page);
     if (page === 'recap') { assert.equal(recapMake.jobs[0].cancelled, true); await act(async () => { root.unmount(); }); }
   }
+});
+
+test('미리보기는 다 떠오른 뒤에 재생하고, 닫거나 바꾸기를 누른 순간 멈춘다 — 화면이 물러나는 동안 소리가 남지 않게', async (t) => {
+  let playing = null, turn;
+  const real = { play: player.play, pause: player.pause }, timing = Animated.timing;
+  t.after(() => { Object.assign(player, real); Animated.timing = timing; });
+  Object.assign(player, { play: () => { playing = true; }, pause: () => { playing = false; } });
+  const Host = () => { const [leaving, set] = React.useState(false); turn = set; api = useBU(); return React.createElement(Leaving.Provider, { value: leaving }, React.createElement(RecapScreen)); };
+  box = el('div'); root = createRoot(box);
+  await act(async () => { root.render(React.createElement(BUProvider, null, React.createElement(Host))); });
+  await settle();
+  await press('영상 만들기'); await act(async () => { recapMake.jobs.at(-1).finish(FILMS); });
+  assert.equal(playing, false);
+  await act(async () => { await sleep(480); });
+  await press('재생'); // 테스트에서는 동작 줄이기가 켜져 있어 멈춘 채로 시작한다
+  assert.equal(playing, true);
+  await act(async () => { turn(true); });
+  assert.equal(playing, false, '화면을 닫았다');
+  await act(async () => { turn(false); });
+  assert.equal(playing, true);
+  Animated.timing = () => ({ start() {}, stop() {} }); // 물러나는 움직임을 붙들어 둔다
+  await press('바꾸기');
+  assert.equal(playing, false, '바꾸기를 눌렀다');
 });

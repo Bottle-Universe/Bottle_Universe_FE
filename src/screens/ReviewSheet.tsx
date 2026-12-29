@@ -2,12 +2,12 @@
 // 대표 리뷰 1개 정책: 수정 시 방식 변경 가능, 저장하면 서버가 기존 점수를 새 점수로 교체한다.
 // 방식 선택 화면은 두지 않는다 — 위쪽 탭이 같은 선택을 하므로, 열면 바로 점수 탭(기존 리뷰면 그 방식)으로 시작한다.
 // 어두운 막이 짙어지고 옅어지는 것은 부르는 쪽의 Swap 이, 시트가 오르내리는 것은 Panel 이 맡는다.
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useContext, useEffect, useRef, useState } from 'react';
 import { Animated, BackHandler, Easing, Keyboard, KeyboardAvoidingView, LayoutAnimation, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { C, font, ink, paper, radius, shadow } from '../theme/tokens';
 import type { Cat } from '../data/bottles';
 import { Btn, FormNotice, Segmented, T } from '../components/ui';
-import { Panel, Press, Veil, motionReduced, useSquish } from '../components/Motion';
+import { Leaving, Panel, Press, Veil, motionReduced, useSquish } from '../components/Motion';
 import { IntensitySlider } from '../components/IntensitySlider';
 import { AXIS_INFO, FlavorAxis, FlavorScores, SCORE_MAX, SCORE_MIN, emptyScores, ratedCount } from '../reviews/axes';
 import { SHORT_MIN_RATED, intensityWord, orderedAxes } from '../reviews/focus';
@@ -98,16 +98,17 @@ export default function ReviewSheet({
   };
 
   // Android 뒤로가기 — 작성 창만 닫는다(저장 중엔 무시). 앱 전체 처리(useHardwareBack)보다 나중에 등록돼 먼저 받는다.
-  const backRef = useRef({ consentOpen, requestClose });
+  const backRef = useRef({ consentOpen, requestClose }), leaving = useContext(Leaving);
   backRef.current = { consentOpen, requestClose };
   useEffect(() => {
+    if (leaving) return; // 물러나는 동안에 한 번 더 누른 것은 뒤의 화면 몫이다
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (backRef.current.consentOpen) { setConsentOpen(false); return true; }
       backRef.current.requestClose();
       return true;
     });
     return () => sub.remove();
-  }, []);
+  }, [leaving]);
 
   return (
     <View style={{ flex: 1 }}>
@@ -278,7 +279,7 @@ function FlavorBubble({
   disabled?: boolean;
   onSlidingChange: (sliding: boolean) => void;
 }) {
-  const { scale, down, up } = useSquish(0.94);
+  const { scale, fade, down, up } = useSquish(0.94);
   const enter = useRef(new Animated.Value(open ? 1 : 0)).current;
   useEffect(() => {
     if (!open) { enter.setValue(0); return; }
@@ -294,7 +295,7 @@ function FlavorBubble({
   return (
     <Animated.View
       style={[
-        { borderRadius: 20, borderWidth: 1.5, transform: [{ scale }] },
+        { borderRadius: 20, borderWidth: 1.5, opacity: motionReduced() ? fade : 1, transform: [{ scale }] },
         open
           ? { width: '100%', borderColor: C.accent, backgroundColor: C.card, paddingHorizontal: 15, paddingBottom: 12 }
           : { borderColor: on ? 'transparent' : C.neutral300, backgroundColor: on ? C.accent100 : 'transparent', paddingHorizontal: 15 },

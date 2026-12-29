@@ -191,3 +191,29 @@ test("'동작 줄이기'에서는 이름과 별이 바로 바뀐다", () => {
   eng.setCats('sake'); run(34);
   assert.deepEqual([star('whisky_t0'), star('sake_t3')], [0, 1]);
 });
+
+test('별이 화면 밖으로 나가면 이름도 서서히 사라지고, 돌아오면 다시 나타난다', () => {
+  const two = (x) => [{ id: 1, x: x - 40, y: 400 }, { id: 2, x: x + 40, y: 400 }];
+  const push = (from, to) => { // 두 손가락으로 하늘을 민다
+    eng.touchStart(two(from));
+    for (let k = 1; k <= 14; k++) { eng.touchMove(two(from + ((to - from) * k) / 14)); run(16); }
+    eng.touchEnd([], two(to)); run(500);
+  };
+  const at = (id) => (eng.nameAt.fromArray(eng._byId[id].fpos).project(eng.cam).x + 1) * W / 2;
+  for (const [n, id] of [[1, 'whisky_t0'], [20, 'sake_t3']]) { // 하나뿐인 별, 고른 별
+    start(drinks(n)); run(700);
+    if (n > 1) { eng.setFocus(id); run(2000); }
+    assert.deepEqual(shown.map((l) => l.id), [id]);
+    const view = { ...eng._goal }, middle = [...eng._tgtGoal];
+    for (let k = 0; k < 3; k++) push(60, 340);
+    run(1000);
+    assert.ok(at(id) > W, `별은 화면 밖 ${Math.round(at(id))}`);
+    assert.deepEqual(shown, []);
+    assert.ok(!tap(W - 45, 400), '보이지 않는 이름은 눌리지 않는다');
+    Object.assign(eng._goal, view); eng._tgtGoal = middle; // 보던 자리로
+    const o = []; run(3000, () => o.push(shown[0]?.o ?? 0));
+    assert.ok(o.some((v) => v > 0.1 && v < 0.9), '서서히');
+    assert.deepEqual(shown.map((l) => [l.id, l.o]), [[id, 1]], `돌아온 자리 ${Math.round(at(id))}`);
+    eng.dispose(); queue = [];
+  }
+});

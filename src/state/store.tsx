@@ -623,6 +623,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
 
   // 결과 팝업 내 이름 재검색 (국가 무관 — 백엔드 /lookup 으로 도감 전체 조회)
   const scanManualSearch = useCallback((text: string) => {
+    if (!stRef.current.scanResultOn) return; // 결과창은 닫혀 물러나는 동안에도 남아 있어, 방금 친 글자로 뒤늦게 찾으려 할 수 있다
     const reqSeq = ++lookupSeqRef.current;
     const iso = stRef.current.scanResult?.iso ?? null;
     const startGen = accountGenRef.current;
