@@ -57,7 +57,7 @@ export default function GuideCard({ guide: g, front, close }: { guide: Guide; fr
     track('reco', { kind: 'guide_detail', id: g.id });
     openProduct(info
       ? { id: info.id, name: info.name, names: g.names, brand: info.brand, category: info.category, country: info.country, region: info.region, abv: info.abv, image_url: info.imageUrl, is_active: true }
-      : g.product, { named: true });
+      : g.product);
   };
 
   const name = displayName(g.names), orig = originalName(g.names);

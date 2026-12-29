@@ -194,6 +194,29 @@ test('서버 향미를 받지 못하면 앱의 육각 그래프를 바로 보여
   assert.deepEqual(paths.filter((p) => p.includes(id)), []);
 });
 
+test('비슷한 바틀은 아직 마시지 않았어도 이름과 정보를 모두 보여 준다. 거기서 또 비슷한 바틀로 넘어가도 그렇다', async () => {
+  const [a, b] = ['whisky_similar_2', 'whisky_similar_4'], known = [a, b].flatMap((id) => [
+    [`/v1/products/${id}`, () => reply(200, { ...PRODUCT, id, name: `Similar ${id.at(-1)}`, category: '위스키', variety: '버번', style: 'Bourbon', abv: 46, origin: { ...PRODUCT.origin, region: 'Islay' } })],
+    [`/v1/products/${id}/flavor`, () => reply(200, FLAVOR)],
+    [`/v1/products/${id}/recommendations`, () => reply(200, RECS)],
+  ]);
+  serve(Object.fromEntries(known));
+  const ctx = await mount({});
+  taste();
+  await act(async () => { ctx.set({ detailId: ID }); });
+  const wait = () => act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+  await wait();
+  const card = (i) => findProps((p) => p?.onPress && p.accessibilityLabel?.startsWith(`Similar ${i},`)).accessibilityLabel;
+  for (const [i, id] of [[2, a], [4, b]]) {
+    await pressLabel(card(i)); await wait();
+    const t = text();
+    assert.ok(/위스키\s+·\s+United Kingdom\s+·\s+46% vol/.test(t) && t.includes('버번'), `나라와 도수, 스타일은 상품 정보에서: ${t}`);
+    for (const shown of [`Similar ${i}`, 'Islay', '기록하기', AXIS_INFO[FLAVOR_AXES[0]].label, '비슷한 바틀']) assert.ok(t.includes(shown), `${shown}: ${t}`);
+    assert.ok(!t.includes('???') && !t.includes('미시음') && !t.includes('스캐너로 등록하기'), t);
+    assert.ok(paths.includes(`/v1/products/${id}/flavor`));
+  }
+});
+
 test('이름: 앱 언어 이름 다음에 라벨의 원래 이름, 언어를 바꾸면 따라 바뀌고, 시음 전에는 세 이름을 모두 가린다', async () => {
   const names = { n: '獺祭', nk: '닷사이', ne: 'Dassai' };
   const id = 'sake_names_test';

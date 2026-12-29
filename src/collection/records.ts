@@ -13,7 +13,7 @@ import { CatalogError, getProduct } from '../catalog/api';
 import type { ProductDetail } from '../catalog/api';
 import type { ServerProduct, ServerTasted } from './api';
 
-// 서버 상품 → 상세 화면이 받는 도감 바틀 형태(st.detailBottle). 시음 전이면 상세가 이름을 가리는 규칙은 그대로.
+// 서버 상품 → 상세 화면이 받는 도감 바틀 형태(st.detailBottle). 비슷한 바틀처럼 이름과 주종만 온 상품은 상세가 상품 정보를 받아 채운다.
 export function serverToDogam(p: ServerProduct): DogamBottle & { iso: string } {
   const iso = countryToIso(p.country) ?? '';
   const c = productToCandidate({ id: p.id, name: p.name, category: p.category, country: p.country, region: p.region, abv: p.abv, attributes: { brand: p.brand } }, 1, iso);

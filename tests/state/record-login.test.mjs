@@ -3,7 +3,7 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, createElement } from 'react';
-import { loginBody, mockFetch, reply } from '../auth/helpers.mjs';
+import { gate, loginBody, mockFetch, reply } from '../auth/helpers.mjs';
 import * as secure from '../auth/stubs/expo-secure-store.mjs';
 import * as asyncStore from '../auth/stubs/async-storage.mjs';
 import { server } from '../auth/stubs/collection-records.mjs';
@@ -100,6 +100,27 @@ for (const [who, profile] of Object.entries(OUTSIDERS)) {
     assert.ok(!calls.some((c) => c.path.startsWith('/v1/users/me/')));
   });
 }
+
+test('비슷한 바틀에서 기록하면 나라와 도수까지 적는다 — 상품 정보를 받는 중에 눌렀으면 받은 다음에, 받지 못했으면 아는 만큼만', async () => {
+  const PRODUCT = { id: 'w_new', name: 'New Make', category: '위스키', variety: '버번', style: 'Bourbon', abv: 46, origin: { country: '영국', iso: '826', region: 'Islay' }, is_active: true };
+  for (const [when, ok] of [['받은 뒤', true], ['받는 중', true], ['받는 중', false]]) {
+    const late = gate();
+    serve({ '/v1/products/w_new': async () => { await late.promise; return ok ? reply(200, PRODUCT) : reply(500, {}); } });
+    await setSession(loginBody({ user }));
+    await db.setProfile({ name: user.nickname, sub: user.id, joined: 1 });
+    const get = await mount(DetailPage);
+    await act(async () => { get().openProduct({ id: 'w_new', name: 'New Make', names: { n: 'New Make', nk: null, ne: null }, category: '위스키', country: '', region: '', abv: null }); });
+    if (when === '받은 뒤') { late.open(); await settle(); }
+    await press('내 우주에 기록하기');
+    if (when === '받는 중') {
+      assert.deepEqual([get().st.page, BU.drunk.size], ['detail', 0], '받기를 기다린다');
+      late.open(); await settle();
+    }
+    const { iso, abv, rg, cat, n } = BU.getTasted('w_new');
+    assert.deepEqual([get().st.tab, get().st.birth?.id, iso, abv, rg ?? null, cat, n], ['universe', 'w_new', ok ? '826' : '', ok ? 46 : 0, ok ? 'Islay' : null, 'whisky', 'New Make'], `${when} ${ok}`);
+    await unmount(); BU.resetTasted([]); asyncStore.__reset();
+  }
+});
 
 test('스캔 결과: 후보가 하나든 여럿이든 로그인하고 기록한다고 적는다', async () => {
   const get = await mount(Result), OTHER = { ...REC, id: 'whisky_x', n: 'Glenfarclas 15' };

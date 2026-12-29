@@ -28,6 +28,7 @@ import { useMyReview } from '../reviews/useMyReview';
 import { Review, ReviewError, reviewApi, reviewErrorMessage } from '../reviews/api';
 import { ratedCount } from '../reviews/axes';
 import { useCollectionState } from '../collection/useCollectionState';
+import { detailToRecord } from '../collection/records';
 import { collectionErrorMessage, isSyncableId } from '../collection/api';
 import { AiConsentModal } from '../components/AiConsentModal';
 import { PRODUCT_DESCRIPTION_ENABLED, PUBLIC_REVIEWS_ENABLED } from '../auth/features';
@@ -36,12 +37,23 @@ import { setAiConsent, useAiConsent } from '../legal/aiConsent';
 export default function DetailScreen() {
   const { st, set, registerTasting, unmarkTasted, openProduct } = useBU();
   // seed → 시음한 데이터셋 레코드 → (미시음이면) 도감 시트에서 넘어온 바틀 순으로 해석
-  const d = BU.resolve(st.detailId)
+  const found = BU.resolve(st.detailId)
     || (st.detailBottle && st.detailBottle.id === st.detailId
       ? BU.dogamToBottle(st.detailBottle, st.detailBottle.iso)
       : undefined);
-  // 미시음 도감 바틀 → 이름·소개 마스킹(나라별 도감의 ??? 잠금 규칙과 일관). 이름을 보고 고른 술은 가리지 않는다
-  const masked = !!d && d.src === 'dataset' && !isDrunk(st.detailId) && st.detailNamed !== st.detailId;
+  // 나라별 도감에서 ??? 로 가려 둔 술을 마시기 전에 열면 상세에서도 가린다. 이름을 보고 고른 술은 가리지 않는다
+  const masked = !!found && found.src === 'dataset' && !isDrunk(st.detailId) && st.detailNamed !== st.detailId;
+
+  // 서버 상품 정보·향미 평균·비슷한 바틀 — 로그인 없이 된다. 미시음(이름 가림)·직접 추가(user:) 바틀은 부르지 않는다.
+  // 늦게 온 내용은 서서히 나타나고, 그 아래는 미끄러져 내려간다(smoothNext)
+  const serverId = found && !masked && isSyncableId(found.id) ? found.id : null;
+  const prod = useRemote(serverId && `p:${serverId}`, () => getProduct(serverId as string), smoothNext);
+  const flavor = useRemote(serverId && `f:${serverId}`, () => getFlavor(serverId as string), smoothNext);
+  const recs = useRemote(serverId && `r:${serverId}`, () => getRecommendations(serverId as string, 5), smoothNext);
+  // 비슷한 바틀은 서버가 이름과 주종만 알려 준다. 상품 정보를 받으면 나라와 도수, 스타일까지 채운다
+  const bare = !!serverId && !!found && !found.country && !isDrunk(serverId);
+  const info = bare && prod.data?.id === serverId ? detailToRecord(prod.data, 0) : null;
+  const d = info && found ? BU.dogamToBottle({ ...info, ...found.names }, info.iso ?? '') : found;
 
   // 나타나고 사라지는 움직임은 화면이 쌓이는 자리(Pages)가 맡는다. 비슷한 바틀을 열면 새 상세가 이 위로 올라오므로, 한 화면은 한 바틀만 보여 준다
   const scrollRef = useRef<ScrollViewInstance>(null);
@@ -70,7 +82,7 @@ export default function DetailScreen() {
   // 관심(☆) — 로그인 계정 + 서버 상품이고 아직 마시지 않았을 때만. 마신 술에는 좋아요가 있다
   const signedIn = !!st.profile && !st.profile.ghost;
   const col = useCollectionState(d && syncable ? d.id : null, !!d && syncable && signedIn && !isDrunk(d.id));
-  // 이름을 보여 주고 권한 술(탐색 탭, 길잡이 별) 가운데 아직 마시지 않은 것 — ⋯ 메뉴에서 추천에서 뺄 수 있다. 계정별로 이 기기에만 저장한다
+  // 이름을 보고 연 술(탐색 탭, 길잡이 별, 비슷한 바틀) 가운데 아직 마시지 않은 것 — ⋯ 메뉴에서 추천에서 뺄 수 있다. 계정별로 이 기기에만 저장한다
   const acct = accountId(st.profile), offered = !!d && !isDrunk(d.id) && st.detailNamed === d.id;
   const [hidden, setHidden] = useState<{ by: string; on: boolean } | null>(null); // 그 계정이 추천에서 뺐는지. 읽기 전에는 null
   useEffect(() => {
@@ -89,12 +101,11 @@ export default function DetailScreen() {
     return () => sub.remove();
   }, [menuOn]);
 
-  // 서버 상품 정보·향미 평균·비슷한 바틀 — 로그인 없이 된다. 미시음(이름 가림)·직접 추가(user:) 바틀은 부르지 않는다.
-  // 늦게 온 내용은 서서히 나타나고, 그 아래는 미끄러져 내려간다(smoothNext)
-  const serverId = d && !masked && isSyncableId(d.id) ? d.id : null;
-  const prod = useRemote(serverId && `p:${serverId}`, () => getProduct(serverId as string), smoothNext);
-  const flavor = useRemote(serverId && `f:${serverId}`, () => getFlavor(serverId as string), smoothNext);
-  const recs = useRemote(serverId && `r:${serverId}`, () => getRecommendations(serverId as string, 5), smoothNext);
+  // 내 우주에 기록 — 나라와 도수를 받는 중에 눌렀으면 받은 다음에 적는다. 나라를 모르는 채로 적으면 지구본에 켜지지 않는다
+  const [asked, setAsked] = useState(false), waiting = bare && prod.loading;
+  const record = () => { if (d) registerTasting({ id: d.id, ...d.names, iso: d.country, cl: d.cl, cat: d.cat, abv: d.abv, rg: d.region }); };
+  useEffect(() => { if (asked && !waiting) { setAsked(false); record(); } }, [asked, waiting]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const openRef = (p: ProductRef) => openProduct({
     id: p.id, name: p.name, names: p.names, brand: p.brand, category: p.category, country: p.country, region: p.region,
     abv: p.abv, image_url: p.imageUrl, is_active: true,
@@ -187,7 +198,7 @@ export default function DetailScreen() {
       >
 
         <BottleDisplay
-          bottle={d}
+          bottle={bare && !info ? { ...d, subKo: '' } : d} // 스타일을 짐작한 채로 적지 않는다
           masked={masked}
           uri={photoUri}
           note={tastedNote}
@@ -195,7 +206,7 @@ export default function DetailScreen() {
         />
         {!masked && !drunk && (
           <Btn block style={{ marginTop: 16 }} label={recordLabel(isMember(st.profile), tr('Add to my universe', '내 우주에 기록하기'))}
-            onPress={() => registerTasting({ id: d.id, ...d.names, iso: d.country, cl: d.cl, cat: d.cat, abv: d.abv, rg: d.region })} />
+            disabled={asked} onPress={waiting ? () => setAsked(true) : record} />
         )}
 
         {!!col.error && (
@@ -234,7 +245,7 @@ export default function DetailScreen() {
           shownAbove={[...d.en.split(' · '), ...d.subKo.split(' · ')]}
         />
 
-        <SimilarBottles remote={recs} neighbors={neighbors} neighborsTitle={neighborsTitle} onOpen={openRef} onOpenLocal={(id) => set({ detailId: id })} />
+        <SimilarBottles remote={recs} neighbors={neighbors} neighborsTitle={neighborsTitle} onOpen={openRef} onOpenLocal={(id) => set({ detailId: id, detailNamed: id })} />
 
         {/* 다른 사용자 리뷰 — PUBLIC_REVIEWS_ENABLED 가 켜진 빌드 + 서버 상품에서만 표시(1.0 에서는 가이드라인 1.2 대응으로 비노출) */}
         {PUBLIC_REVIEWS_ENABLED && !masked && syncable && (
