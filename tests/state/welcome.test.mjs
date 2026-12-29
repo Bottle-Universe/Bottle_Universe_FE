@@ -578,7 +578,7 @@ test('속 빈 별을 누르면 이유와 함께 카드가 뜨고, 상세에서�
   assert.equal(get().st.detailId, 'w_1');
   assert.equal(get().st.detailNamed, 'w_1');
   await act(async () => { get().openProduct({ id: 'w_2', name: 'Gamma', category: '위스키' }); });
-  assert.equal(get().st.detailNamed, null, '추천이 아닌 곳에서 열면 원래 규칙대로');
+  assert.equal(get().st.detailNamed, 'w_2', '스캔 기록이나 비슷한 바틀에서 연 술도');
 });
 
 test('라벨이 한자인 사케(八海山)도 추천 카드와 상세에서 한국어 이름을 크게 쓴다', async () => {

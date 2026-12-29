@@ -72,7 +72,7 @@ export default function AtlasScreen() {
   const saved = usePaged(inWants ? `saved:${accountId(st.profile)}` : null, st.dataVersion, (cursor) => listProducts('favorite', cursor, 30), (x) => x.product.id);
   const wants = useMemo(() => saved.items.filter((x) => !BU.drunk.has(x.product.id)).map((x) => wantOf(x.product)), [saved.items, st.dataVersion, lang]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (inWants && !wants.length && saved.more) saved.loadMore(); }, [inWants, wants, saved]);
-  const showWant = (id: string) => { const p = saved.items.find((x) => x.product.id === id)?.product; if (p) openProduct(p, { named: true }); };
+  const showWant = (id: string) => { const p = saved.items.find((x) => x.product.id === id)?.product; if (p) openProduct(p); };
 
   // 좋아요 — 누를 때마다 저장한다
   const liked = records.filter((r) => st.likes[r.id]).length, bar = useBarScroll();

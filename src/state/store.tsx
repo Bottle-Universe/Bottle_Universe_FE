@@ -54,7 +54,7 @@ export interface BUState {
   focus: string | null; // 카메라 포커스 대상
   detailId: string;
   detailBottle: (DogamBottle & { iso: string }) | null; // 도감 시트에서 탭한 바틀 (미시음 상세 접속용)
-  detailNamed: string | null; // 이름을 이미 보여 준 추천(길잡이 별)에서 연 바틀 — 마시기 전이라도 상세에서 이름을 가리지 않는다
+  detailNamed: string | null; // 이름을 이미 보여 준 곳(추천, 비슷한 바틀, 스캔 기록)에서 연 바틀 — 마시기 전이라도 상세에서 가리지 않는다. 이름을 ??? 로 가리는 나라별 도감에서 열면 null
   backTo: BackPage | null; // 상세를 닫으면 돌아갈 서브 화면(목록에서 열었을 때). null 이면 탭 화면으로
   cats: Record<'sake' | 'wine' | 'beer' | 'whisky', boolean>;
   photo: string | null; // 사진첩에서 고른 사진의 작업용 복사본 uri (자르기 전 원본 크기)
@@ -157,7 +157,7 @@ interface StoreValue {
   endWelcome: () => void; // 온보딩을 마치거나 건너뛰고 내 우주로
   markTasted: (rec: TastedRecord) => void; // 시음 기록만 남긴다(로그인한 회원만)
   unmarkTasted: (id: string) => void; // 시음 취소(로컬 + 로그인 시 서버)
-  openProduct: (p: collection.ServerProduct, opts?: { named?: boolean }) => void; // 서버 상품(보관함·스캔 기록·추천) 상세 열기
+  openProduct: (p: collection.ServerProduct) => void; // 이름을 보여 준 서버 상품(보관함·스캔 기록·추천·비슷한 바틀)의 상세 열기
   login: () => void; // 게스트(로컬 전용, 서버 미전송) 계정 — 오프라인/백엔드 미배포 상황의 데모 경로
   emailLogin: () => Promise<void>;
   emailSignup: () => Promise<void>;
@@ -525,11 +525,11 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   }, [set]);
 
   // 서버 상품(보관함·스캔 기록)을 상세로 — 시드/시음 기록에 있으면 그대로, 없으면 도감 바틀 형태로 넘긴다
-  const openProduct = useCallback((p: collection.ServerProduct, opts: { named?: boolean } = {}) => {
+  const openProduct = useCallback((p: collection.ServerProduct) => {
     // 스캔 기록에서 열면 그 화면으로 돌아가고, 상세에서 다른 바틀로 넘어가면 원래 돌아갈 곳을 유지
     set((s) => {
       const backTo = s.page === 'detail' ? s.backTo : isBackPage(s.page) ? s.page : null;
-      return { detailId: p.id, detailBottle: BU.resolve(p.id) ? null : serverToDogam(p), detailNamed: opts.named ? p.id : null, page: 'detail', backTo };
+      return { detailId: p.id, detailBottle: BU.resolve(p.id) ? null : serverToDogam(p), detailNamed: p.id, page: 'detail', backTo };
     });
   }, [set]);
 
