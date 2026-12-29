@@ -5,7 +5,7 @@
 // 이름으로 찾기는 이 목록 위에 겹쳐 연다(components/find/NameSearch). 무엇을 보여 줄지는 data/bottleGuide.ts 가 정한다.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
+import type { LayoutRectangle, NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
 import { track } from '../analytics/events';
 import { wantedIds } from '../collection/favorites';
 import { BottleGroup } from '../components/find/BottleGroup';
@@ -18,8 +18,8 @@ import { cheer } from '../components/buddy/motion';
 import { roll } from '../components/buddy/seat';
 import { HEAD, seatOf } from '../components/buddy/spots';
 import { SearchIcon } from '../components/Icons';
-import { RowIn, ease, motionReduced } from '../components/Motion';
-import { SectionHeader, T } from '../components/ui';
+import { Press, Reveal, RowIn, Tone, ease, motionReduced, play, smoothNext } from '../components/Motion';
+import { Chip, SectionHeader, T } from '../components/ui';
 import { BU } from '../data/bottles';
 import type { Cat } from '../data/bottles';
 import { BASIC_CATS, SHOW, basicSections, pickSections, weekRows } from '../data/bottleGuide';
@@ -44,14 +44,16 @@ export default function FindScreen() {
   const [view, setView] = useState<Shelf>('pick'), [only, setOnly] = useState<Cat | null>(null), searching = st.finding === 'name';
   const acct = accountId(st.profile);
 
-  // 상세의 ⋯ 메뉴에서 추천에서 뺀 술. 상세에서 돌아올 때마다 다시 읽고, 그대로면 목록을 다시 만들지 않는다
-  const [hidden, setHidden] = useState<ReadonlySet<string> | null>(null), covered = !!st.page;
+  // 상세의 ⋯ 메뉴에서 추천에서 뺀 술. 상세에서 돌아올 때마다 다시 읽고, 그대로면 목록을 다시 만들지 않는다. 뺀 술이 있던 자리는 아래 줄이 미끄러져 메운다
+  const [hidden, setHidden] = useState<ReadonlySet<string> | null>(null), kept = useRef(hidden), covered = !!st.page;
   useEffect(() => {
     if (covered) return;
     let live = true;
     db.getRecoFeedback(acct).then((fb) => {
-      const next = new Set(Object.keys(fb).filter((id) => fb[id] === 'dislike'));
-      if (live) setHidden((had) => (had?.size === next.size && [...next].every((id) => had.has(id)) ? had : next));
+      const next = new Set(Object.keys(fb).filter((id) => fb[id] === 'dislike')), had = kept.current;
+      if (!live || (had?.size === next.size && [...next].every((id) => had.has(id)))) return;
+      if (had) smoothNext();
+      kept.current = next; setHidden(next);
     });
     return () => { live = false; };
   }, [acct, covered]);
@@ -109,21 +111,17 @@ export default function FindScreen() {
   const v = useRef(new Animated.Value(searching ? 1 : 0)).current;
   const [opened, setOpened] = useState(searching), from = useRef<number | null>(null);
   if (searching && !opened) setOpened(true);
-  useEffect(() => {
-    const a = Animated.timing(v, { toValue: searching ? 1 : 0, duration: motionReduced() ? 120 : 280, easing: ease.out, useNativeDriver: true });
-    a.start(({ finished }) => { if (finished && !searching) setOpened(false); });
-    return () => a.stop();
-  }, [searching, v]);
+  useEffect(() => play(Animated.timing(v, { toValue: searching ? 1 : 0, duration: motionReduced() ? 120 : 280, easing: ease.out, useNativeDriver: true }), () => { if (!searching) setOpened(false); }), [searching, v]);
   const search = () => { from.current = insets.headerTop - HEAD.up + fieldY.current - y.current; set({ finding: 'name' }); };
 
   const header = (
     <>
       <ListHead text={text} on={!searching && !covered && !st.welcome} reply={view === 'pick' && !week && !drunk && untold ? { label: tr('Pick three flavors', '맛 세 가지 고르기'), onPress: pickTastes } : undefined} />
       <View onLayout={(e) => { fieldY.current = e.nativeEvent.layout.y; }} style={{ marginTop: FIELD.marginTop }}>
-        <Pressable accessibilityRole="search" accessibilityLabel={fieldHint()} onPress={search}
-          style={({ pressed }) => ({ height: FIELD.height, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 17, borderRadius: FIELD.height / 2, backgroundColor: C.elevated, opacity: pressed ? 0.7 : 1 })}>
+        <Press accessibilityRole="search" accessibilityLabel={fieldHint()} onPress={search} scaleTo={0.98}
+          style={{ height: FIELD.height, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 17, borderRadius: FIELD.height / 2, backgroundColor: C.elevated }}>
           <SearchIcon size={18} color={C.muted} /><T style={{ fontSize: 15.5, color: C.muted }}>{fieldHint()}</T>
-        </Pressable>
+        </Press>
       </View>
       <Tabs value={view} onChange={change} />
       {view === 'basic' && <Cats only={only} onChange={(c) => { turned.current = Date.now(); setOnly(c); }} />}
@@ -150,20 +148,28 @@ export default function FindScreen() {
   );
 }
 
-// 추천 · 입문 — 떠 있는 버튼 대신 글자 탭
+// 추천 · 입문 — 떠 있는 버튼 대신 글자 탭. 밑줄은 고른 글자 아래로 미끄러져 옮겨 가며 그 너비가 된다
 function Tabs({ value, onChange }: { value: Shelf; onChange: (v: Shelf) => void }) {
   const items: [Shelf, string][] = [['pick', tr('For you', '추천')], ['basic', tr('Beginner', '입문')]];
+  const at = items.findIndex(([k]) => k === value), v = useRef(new Animated.Value(at)).current, [spots, setSpots] = useState<Partial<Record<Shelf, LayoutRectangle>>>({});
+  useEffect(() => {
+    if (motionReduced()) { v.setValue(at); return; }
+    const a = Animated.spring(v, { toValue: at, speed: 20, bounciness: 3, useNativeDriver: true });
+    a.start();
+    return () => a.stop();
+  }, [at, v]);
+  const place = items.flatMap(([k]) => spots[k] ?? []), across = (of: (r: LayoutRectangle) => number) => v.interpolate({ inputRange: [0, 1], outputRange: place.map(of) });
   return (
     <View accessibilityRole="tablist" style={{ flexDirection: 'row', gap: 24, borderBottomWidth: 1, borderBottomColor: ink(10), marginTop: 6 }}>
-      {items.map(([k, label]) => {
-        const on = k === value;
-        return (
-          <Pressable key={k} accessibilityRole="tab" accessibilityState={{ selected: on }} hitSlop={{ left: 10, right: 10 }} onPress={() => onChange(k)}
-            style={({ pressed }) => ({ paddingTop: 10, paddingBottom: 12, marginBottom: -1, borderBottomWidth: 2, borderBottomColor: on ? C.accent : 'transparent', opacity: pressed ? 0.7 : 1 })}>
-            <T sb style={{ fontSize: 17, letterSpacing: -0.3, color: on ? C.text : ink(52) }}>{label}</T>
-          </Pressable>
-        );
-      })}
+      {items.map(([k, label]) => (
+        <Pressable key={k} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected: k === value }} hitSlop={{ left: 10, right: 10 }} onPress={() => onChange(k)}
+          onLayout={(e) => { const { layout } = e.nativeEvent; setSpots((had) => ({ ...had, [k]: layout })); }} style={{ paddingTop: 10, paddingBottom: 14 }}>
+          <Tone on={k === value}>{(on) => <T sb style={{ fontSize: 17, letterSpacing: -0.3, color: on ? C.text : ink(52) }}>{label}</T>}</Tone>
+        </Pressable>
+      ))}
+      {place.length === items.length && (
+        <Animated.View pointerEvents="none" style={{ position: 'absolute', left: 0, bottom: -1, width: 1, height: 2, backgroundColor: C.accent, transform: [{ translateX: across((r) => r.x + r.width / 2 - 0.5) }, { scaleX: across((r) => r.width) }] }} />
+      )}
     </View>
   );
 }
@@ -180,17 +186,10 @@ function SectionHead({ title, note }: Head) {
 // 입문 바틀에서 주종만 골라 보기
 function Cats({ only, onChange }: { only: Cat | null; onChange: (c: Cat | null) => void }) {
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -SIDE }} contentContainerStyle={{ gap: 8, paddingTop: 14, paddingHorizontal: SIDE }}>
-      {[null, ...BASIC_CATS].map((c) => {
-        const on = c === only;
-        return (
-          <Pressable key={c ?? 'all'} accessibilityRole="button" accessibilityState={{ selected: on }} hitSlop={{ top: 4, bottom: 4 }} onPress={() => onChange(c)}
-            style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 20, minHeight: 36, paddingHorizontal: 12, backgroundColor: on ? C.accent : C.card, opacity: pressed ? 0.7 : 1 })}>
-            {c && <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: NEON[c] }} />}
-            <T sb style={{ fontSize: 13, color: on ? C.night : C.muted }}>{c ? BU.cats[c].ko : tr('All', '전체')}</T>
-          </Pressable>
-        );
-      })}
-    </ScrollView>
+    <Reveal dy={0}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -SIDE }} contentContainerStyle={{ gap: 8, paddingTop: 14, paddingHorizontal: SIDE }}>
+        {[null, ...BASIC_CATS].map((c) => <Chip key={c ?? 'all'} label={c ? BU.cats[c].ko : tr('All', '전체')} on={c === only} color={c ? NEON[c] : undefined} onPress={() => onChange(c)} />)}
+      </ScrollView>
+    </Reveal>
   );
 }

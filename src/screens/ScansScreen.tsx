@@ -1,11 +1,12 @@
-import { Cosmos } from '../components/Cosmos';
 // 스캔 기록 — 로그인 상태로 찍은 라벨 스캔(서버 GET /v1/users/me/scans). 최신순, 더 보기, 삭제(한 번 더 확인).
 // 매칭된 상품이 있으면 탭해서 상세로. 매칭이 없으면 서버가 읽은 라벨 문구만 보여 준다.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { useBU } from '../state/store';
 import { C, ink } from '../theme/tokens';
 import { BottleName } from '../components/BottleName';
+import { Cosmos } from '../components/Cosmos';
+import { PressScale, Reveal, RowIn, Tone, smoothNext } from '../components/Motion';
 import { Btn, CLOSE_BAR_H, CloseBar, FormNotice, NewsRule, Overline, T, useBarScroll } from '../components/ui';
 import { ScanItem, canSync, collectionErrorMessage, deleteScan, listScans } from '../collection/api';
 import { displayName } from '../data/names';
@@ -28,25 +29,29 @@ function ScanRow({ s, onOpen, onDelete }: { s: ScanItem; onOpen: (() => void) | 
   const meta = [STATUS[s.status]?.() || s.status, when(s.createdAt)].filter(Boolean).join(' · ');
   return (
     <View style={{ paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: ink(8) }}>
-      <Pressable disabled={!onOpen} onPress={onOpen || undefined} style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 10 }, pressed && { opacity: 0.6 }]}>
+      <PressScale disabled={!onOpen} onPress={onOpen || undefined} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         <View style={{ flex: 1, minWidth: 0 }}>
           <BottleName of={names} style={{ fontSize: 13, color: s.product ? C.text : ink(70) }} numberOfLines={1} />
           <T style={{ fontSize: 10.5, color: ink(55) }} numberOfLines={1}>{meta}</T>
         </View>
         {onOpen && <T style={{ fontSize: 11, color: C.accent700 }}>{tr('View →', '보기 →')}</T>}
-      </Pressable>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2, marginLeft: -5 }}>
-        {confirm ? (
-          <>
-            <Btn kind="ghost" label={busy ? tr('Deleting…', '지우는 중…') : tr('Delete', '삭제')} disabled={busy}
-              onPress={() => { setBusy(true); onDelete().finally(() => { setBusy(false); setConfirm(false); }); }}
-              textStyle={{ fontSize: 11.5, color: C.accent2_700 }} />
-            <Btn kind="ghost" label={tr('Cancel', '취소')} disabled={busy} onPress={() => setConfirm(false)} textStyle={{ fontSize: 11.5, color: ink(60) }} />
-          </>
-        ) : (
-          <Btn kind="ghost" label={tr('Delete', '삭제')} onPress={() => setConfirm(true)} textStyle={{ fontSize: 11.5, color: ink(50) }} />
+      </PressScale>
+      <Tone on={confirm} style={{ marginTop: 2, marginLeft: -5 }}>
+        {(asking) => (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+            {asking ? (
+              <>
+                <Btn kind="ghost" label={busy ? tr('Deleting…', '지우는 중…') : tr('Delete', '삭제')} disabled={busy}
+                  onPress={() => { setBusy(true); onDelete().finally(() => { setBusy(false); setConfirm(false); }); }}
+                  textStyle={{ fontSize: 11.5, color: C.accent2_700 }} />
+                <Btn kind="ghost" label={tr('Cancel', '취소')} disabled={busy} onPress={() => setConfirm(false)} textStyle={{ fontSize: 11.5, color: ink(60) }} />
+              </>
+            ) : (
+              <Btn kind="ghost" label={tr('Delete', '삭제')} onPress={() => setConfirm(true)} textStyle={{ fontSize: 11.5, color: ink(50) }} />
+            )}
+          </View>
         )}
-      </View>
+      </Tone>
     </View>
   );
 }
@@ -61,7 +66,7 @@ export default function ScansScreen() {
   const [loading, setLoading] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const seq = useRef(0);
+  const seq = useRef(0), came = useRef(0); // came 은 목록이 도착한 때 — 그때 놓이는 줄만 차례로 떠오른다
 
   const load = useCallback((from: string | null) => {
     const mySeq = ++seq.current;
@@ -69,6 +74,7 @@ export default function ScansScreen() {
     listScans(from)
       .then((p) => {
         if (mySeq !== seq.current) return;
+        came.current = Date.now();
         setItems((cur) => (from ? cur.concat(p.items.filter((x) => !cur.some((c) => c.id === x.id))) : p.items));
         setCursor(p.nextCursor); setLoaded(true);
       })
@@ -78,7 +84,7 @@ export default function ScansScreen() {
   useEffect(() => { if (signedIn) load(null); }, [signedIn, load]);
 
   const remove = async (id: string) => {
-    try { await deleteScan(id); setItems((cur) => cur.filter((x) => x.id !== id)); } catch (e) { setError(e); }
+    try { await deleteScan(id); smoothNext(); setItems((cur) => cur.filter((x) => x.id !== id)); } catch (e) { setError(e); }
   };
 
   return (
@@ -97,11 +103,11 @@ export default function ScansScreen() {
           <T style={{ fontSize: 11.5, color: ink(55), marginTop: 10 }}>{tr('Sign in to keep a history of your scans.', '로그인하면 스캔 기록이 남아요.')}</T>
         ) : (
           <>
-            {items.map((s) => (
-              <ScanRow key={s.id} s={s} onOpen={s.product ? () => openProduct(s.product!) : null} onDelete={() => remove(s.id)} />
+            {items.map((s, i) => (
+              <RowIn key={s.id} index={i} since={came}><ScanRow s={s} onOpen={s.product ? () => openProduct(s.product!) : null} onDelete={() => remove(s.id)} /></RowIn>
             ))}
             {loaded && !items.length && !error && (
-              <T style={{ fontSize: 11.5, color: ink(55), marginTop: 10 }}>{tr('No scans yet — scan a label while signed in and it will show up here.', '아직 스캔 기록이 없어요 — 로그인한 상태로 라벨을 스캔하면 여기에 보여요.')}</T>
+              <Reveal dy={6}><T style={{ fontSize: 11.5, color: ink(55), marginTop: 10 }}>{tr('No scans yet — scan a label while signed in and it will show up here.', '아직 스캔 기록이 없어요 — 로그인한 상태로 라벨을 스캔하면 여기에 보여요.')}</T></Reveal>
             )}
             {loading && <T style={{ fontSize: 11.5, color: ink(55), marginTop: 10 }}>{tr('Loading…', '불러오는 중…')}</T>}
             {!!error && (

@@ -1,12 +1,13 @@
 // ReviewSheet — 바틀 상세의 "리뷰 작성" 팝업. 짧은 리뷰(향미 점수) | 긴 리뷰(본문 → LLM 분석) 중 택1.
 // 대표 리뷰 1개 정책: 수정 시 방식 변경 가능, 저장하면 서버가 기존 점수를 새 점수로 교체한다.
 // 방식 선택 화면은 두지 않는다 — 위쪽 탭이 같은 선택을 하므로, 열면 바로 점수 탭(기존 리뷰면 그 방식)으로 시작한다.
+// 어두운 막이 짙어지고 옅어지는 것은 부르는 쪽의 Swap 이, 시트가 오르내리는 것은 Panel 이 맡는다.
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, BackHandler, Easing, KeyboardAvoidingView, LayoutAnimation, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Animated, BackHandler, Easing, Keyboard, KeyboardAvoidingView, LayoutAnimation, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { C, font, ink, paper, radius, shadow } from '../theme/tokens';
 import type { Cat } from '../data/bottles';
-import { Btn, FormNotice, T } from '../components/ui';
-import { motionReduced } from '../components/Motion';
+import { Btn, FormNotice, Segmented, T } from '../components/ui';
+import { Panel, Press, Veil, motionReduced, useSquish } from '../components/Motion';
 import { IntensitySlider } from '../components/IntensitySlider';
 import { AXIS_INFO, FlavorAxis, FlavorScores, SCORE_MAX, SCORE_MIN, emptyScores, ratedCount } from '../reviews/axes';
 import { SHORT_MIN_RATED, intensityWord, orderedAxes } from '../reviews/focus';
@@ -36,12 +37,6 @@ export default function ReviewSheet({
   const [consentOpen, setConsentOpen] = useState(false);
   // 슬라이더를 끄는 동안 시트 스크롤을 잠근다 — 손가락이 살짝 위아래로 흔들려도 점수 대신 화면이 움직이지 않게
   const [sliding, setSliding] = useState(false);
-
-  // 등장 — 배경 페이드 + 시트 슬라이드업
-  const anim = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    Animated.timing(anim, { toValue: 1, duration: 240, easing: Easing.bezier(0.2, 0.7, 0.2, 1), useNativeDriver: true }).start();
-  }, [anim]);
 
   // 탭 전환 — 시트 높이는 LayoutAnimation 으로 이어 바꾸고, 내용은 TabSwap 이 고른 탭 쪽에서 밀려 들어오게 한다
   const switched = useRef(false); // 처음 열 때는 시트 등장 애니메이션만, 탭을 바꿨을 때만 밀려 들어온다
@@ -98,6 +93,7 @@ export default function ReviewSheet({
   // 닫기 요청 — 바깥 탭·닫기 버튼·Android 뒤로가기 공통. 묻지 않고 바로 닫는다(저장 중에만 막는다).
   const requestClose = () => {
     if (busy) return;
+    Keyboard.dismiss();
     onClose();
   };
 
@@ -114,18 +110,16 @@ export default function ReviewSheet({
   }, []);
 
   return (
-    <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 10 }}>
+    <View style={{ flex: 1 }}>
       {/* 배경 — 탭하면 닫기(저장 중엔 잠금) */}
-      <Animated.View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: paper(72), opacity: anim }}>
-        <Pressable style={{ flex: 1 }} onPress={requestClose} accessibilityLabel={tr('Close review', '리뷰 닫기')} />
-      </Animated.View>
+      <Veil color={paper(72)} onPress={requestClose} label={tr('Close review', '리뷰 닫기')} />
 
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={{ flex: 1, justifyContent: 'flex-end' }}
         pointerEvents="box-none"
       >
-        <Animated.View
+        <Panel
           style={{
             maxHeight: '88%',
             backgroundColor: C.sheet,
@@ -135,8 +129,6 @@ export default function ReviewSheet({
             borderBottomWidth: 0,
             borderColor: C.neutral200,
             ...shadow.lg,
-            transform: [{ translateY: anim.interpolate({ inputRange: [0, 1], outputRange: [40, 0] }) }],
-            opacity: anim,
           }}
         >
           {/* 헤더 */}
@@ -147,7 +139,7 @@ export default function ReviewSheet({
 
           {/* 방식 전환 탭 */}
           <View style={{ paddingHorizontal: 20 }}>
-            <Segmented value={step} onChange={switchTo} disabled={busy} />
+            <Segmented value={step} options={[{ key: 'short', label: tr('Rate notes', '점수로 평가') }, { key: 'long', label: tr('Write', '글로 쓰기') }]} onChange={switchTo} disabled={busy} />
             {switching && (
               <T style={{ fontSize: 12, lineHeight: 17, color: ink(60), marginTop: 6 }}>
                 {tr('Saving replaces your previous review.', '저장하면 이전 리뷰를 대신해요.')}
@@ -185,7 +177,7 @@ export default function ReviewSheet({
               <Btn kind="primary" label={busy ? tr('Saving…', '저장 중…') : existing ? tr('Save changes', '변경 저장') : tr('Submit', '등록')} disabled={!canSubmit} onPress={submit} />
             </View>
           </View>
-        </Animated.View>
+        </Panel>
       </KeyboardAvoidingView>
       <AiConsentModal
         visible={consentOpen}
@@ -213,47 +205,6 @@ function TabSwap({ from, animate, children }: { from: 1 | -1; animate: boolean; 
     <Animated.View style={{ opacity: v, transform: [{ translateX: v.interpolate({ inputRange: [0, 1], outputRange: [24 * from, 0] }) }] }}>
       {children}
     </Animated.View>
-  );
-}
-
-function Segmented({ value, onChange, disabled }: { value: ReviewType; onChange: (v: ReviewType) => void; disabled?: boolean }) {
-  // 선택 표시가 두 탭 사이를 미끄러져 옮겨 간다
-  const [w, setW] = useState(0);
-  const pos = useRef(new Animated.Value(value === 'long' ? 1 : 0)).current;
-  useEffect(() => {
-    const to = value === 'long' ? 1 : 0;
-    if (motionReduced()) { pos.setValue(to); return; }
-    Animated.spring(pos, { toValue: to, speed: 22, bounciness: 4, useNativeDriver: true }).start();
-  }, [value, pos]);
-  const half = Math.max(0, (w - 6) / 2);
-  const opt = (v: ReviewType, label: string) => {
-    const on = value === v;
-    return (
-      <Pressable
-        key={v}
-        onPress={disabled || on ? undefined : () => onChange(v)}
-        style={{ flex: 1, paddingVertical: 9, alignItems: 'center' }}
-        accessibilityRole="tab"
-        accessibilityState={{ selected: on }}
-      >
-        <T sb style={{ fontSize: 14, color: on ? C.accent800 : ink(60) }}>{label}</T>
-      </Pressable>
-    );
-  };
-  return (
-    <View onLayout={(e) => setW(e.nativeEvent.layout.width)} style={{ flexDirection: 'row', padding: 3, borderRadius: radius, backgroundColor: C.card }}>
-      {w > 0 && (
-        <Animated.View
-          pointerEvents="none"
-          style={{
-            position: 'absolute', top: 3, bottom: 3, left: 3, width: half, borderRadius: radius - 3, backgroundColor: C.accent100,
-            transform: [{ translateX: pos.interpolate({ inputRange: [0, 1], outputRange: [0, half] }) }],
-          }}
-        />
-      )}
-      {opt('short', tr('Rate notes', '점수로 평가'))}
-      {opt('long', tr('Write', '글로 쓰기'))}
-    </View>
   );
 }
 
@@ -312,13 +263,6 @@ function ShortStep({
   );
 }
 
-// 눌렀을 때 살짝 들어갔다 돌아오는 스프링
-function usePressScale() {
-  const scale = useRef(new Animated.Value(1)).current;
-  const to = (v: number) => Animated.spring(scale, { toValue: v, speed: 40, bounciness: 7, useNativeDriver: true }).start();
-  return { scale, pressIn: () => to(0.94), pressOut: () => to(1) };
-}
-
 // 향미 버블 ↔ 슬라이더 카드. 바깥 뷰 하나가 닫힘/열림 모양을 오가야 LayoutAnimation 이 크기를 이어서 늘린다
 // (뷰를 갈아 끼우면 사라졌다 나타나는 전환이 된다). 이름 줄은 두 상태에서 같은 자리·크기라 그대로 남고, 슬라이더만 뒤따라 떠오른다.
 function FlavorBubble({
@@ -334,7 +278,7 @@ function FlavorBubble({
   disabled?: boolean;
   onSlidingChange: (sliding: boolean) => void;
 }) {
-  const { scale, pressIn, pressOut } = usePressScale();
+  const { scale, down, up } = useSquish(0.94);
   const enter = useRef(new Animated.Value(open ? 1 : 0)).current;
   useEffect(() => {
     if (!open) { enter.setValue(0); return; }
@@ -359,9 +303,9 @@ function FlavorBubble({
       {/* 이름 줄 — 닫혀 있으면 버블 전체, 열려 있으면 카드 머리. 누르면 열고 닫는다 */}
       <Pressable
         onPress={onToggle}
-        onPressIn={open ? undefined : pressIn}
+        onPressIn={open ? undefined : down}
         // 누르는 동안 카드로 바뀌어도 크기가 줄어든 채 남지 않도록 놓을 때는 항상 되돌린다
-        onPressOut={pressOut}
+        onPressOut={up}
         style={{ minHeight: 37, flexDirection: 'row', alignItems: 'center', gap: 8 }}
         accessibilityRole="button"
         accessibilityLabel={`${info.label}, ${on ? valueText : tr('not rated', '평가 안 함')}`}
@@ -408,17 +352,14 @@ function FlavorBubble({
               </Pressable>
             ) : <View />}
             {/* 확인 — 카드를 접는다. 점수는 끄는 순간 이미 들어가 있어 여기서 따로 저장하지 않는다 */}
-            <Pressable
+            <Press
               onPress={onDone}
               disabled={disabled}
-              style={({ pressed }) => ({
-                minHeight: 34, paddingHorizontal: 14, borderRadius: 10, justifyContent: 'center',
-                backgroundColor: C.accent, opacity: pressed ? 0.75 : 1,
-              })}
+              style={{ minHeight: 34, paddingHorizontal: 14, borderRadius: 10, justifyContent: 'center', backgroundColor: C.accent }}
               accessibilityRole="button"
             >
               <T sb style={{ fontSize: 13, color: C.bg }}>{tr('Done', '확인')}</T>
-            </Pressable>
+            </Press>
           </View>
         </Animated.View>
       )}

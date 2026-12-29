@@ -3,7 +3,7 @@
 // 로그인하면 마셔 보고 싶어 ☆ 로 저장한 관심 바틀과 내가 쓴 리뷰도 여기서 본다. 둘 다 서버에 있어 로그인한 계정만 볼 수 있다.
 // 관심 바틀은 마시면 관심에서 빠지고 마신 술로 들어온다. 마실 술을 고르는 곳은 탐색 탭이다.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, BackHandler, FlatList, Keyboard, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Animated, BackHandler, FlatList, Keyboard, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { usePhoto } from '../catalog/photos';
 import { collectionErrorMessage, listProducts } from '../collection/api';
 import type { ServerProduct } from '../collection/api';
@@ -12,8 +12,8 @@ import { serverToDogam } from '../collection/records';
 import { BottleThumb } from '../components/BottleDisplay';
 import { ChevronIcon, SearchIcon, SortIcon } from '../components/Icons';
 import { HeartMark } from '../components/Like';
-import { PressScale, RowIn, ease, motionReduced } from '../components/Motion';
-import { Btn, CLOSE_BAR_H, CloseBar, FormNotice, Overline, RoundBtn, T, useBarScroll } from '../components/ui';
+import { FadePresence, Hideable, Press, PressScale, Reveal, RowIn, Swap, ease, motionReduced, play } from '../components/Motion';
+import { Btn, CLOSE_BAR_H, Chip, CloseBar, FormNotice, Overline, RoundBtn, T, useBarScroll } from '../components/ui';
 import { abvText } from '../data/abv';
 import { BU } from '../data/bottles';
 import type { Cat, TastedRecord } from '../data/bottles';
@@ -89,6 +89,8 @@ export default function AtlasScreen() {
   }, [records, reviews.items, wants, cat, inReviews, inWants, q, byName]);
 
   const turned = useRef(0); // 목록을 바꾼 때 — 그 직후에 놓이는 줄만 차례로 떠오른다
+  const here = inReviews ? reviews.loaded : !inWants || saved.loaded, had = useRef(here); // 서버에서 받는 목록은 도착한 때부터 센다
+  if (had.current !== here) { had.current = here; if (here) turned.current = Date.now(); }
   const choose = (k: typeof pick) => { turned.current = Date.now(); setPick(k); };
   const sort = () => { turned.current = Date.now(); setByName((v) => !v); };
   const stopSearch = () => { Keyboard.dismiss(); setQuery(''); setSearching(false); };
@@ -113,36 +115,32 @@ export default function AtlasScreen() {
   ];
   const header = (
     <>
+      {/* 검색 칸은 제목 자리에 겹쳐 들어온다. 제목은 자리를 지킨 채 흐려져 아래의 목록이 움직이지 않는다 */}
       <View style={{ minHeight: HEAD_H }}>
-        {searching ? <SearchBar value={query} onChange={setQuery} onCancel={stopSearch} /> : (
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' }}>
-            <View style={{ flexShrink: 1 }}>
-              <Overline>Bottle Universe</Overline>
-              <T sb accessibilityRole="header" style={typography.title}>{liking ? tr('Pick favorites', '좋아요 고르기') : tr('Atlas', '도감')}</T>
-              <T accessibilityLiveRegion="polite" style={{ ...typography.sub, color: C.muted }}>{liking ? tr('Tap every bottle you liked', '마음에 든 술을 모두 눌러 주세요') + (liked ? tr(` · ${liked}`, ` · ${liked}개`) : '') : sub}</T>
-            </View>
-            {(any || inWants) && !liking && (
-              <View style={{ flexDirection: 'row', gap: 8, marginBottom: 20, marginRight: insets.headerRight }}>
-                {records.length > 1 && !inReviews && !inWants && (
-                  <RoundBtn label={byName ? tr('Sort by newest', '최신순으로 보기') : tr('Sort by name', '이름순으로 보기')} on={byName} onPress={sort}><SortIcon size={19} color={byName ? C.night : C.text} /></RoundBtn>
-                )}
-                <RoundBtn label={tr('Search atlas', '도감 검색')} onPress={() => setSearching(true)}><SearchIcon size={18} color={C.text} /></RoundBtn>
-              </View>
-            )}
+        <Hideable hidden={searching} out={140} back={260} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' }}>
+          <View style={{ flexShrink: 1 }}>
+            <Overline>Bottle Universe</Overline>
+            <T sb accessibilityRole="header" style={typography.title}>{liking ? tr('Pick favorites', '좋아요 고르기') : tr('Atlas', '도감')}</T>
+            <T accessibilityLiveRegion="polite" style={{ ...typography.sub, color: C.muted }}>{liking ? tr('Tap every bottle you liked', '마음에 든 술을 모두 눌러 주세요') + (liked ? tr(` · ${liked}`, ` · ${liked}개`) : '') : sub}</T>
           </View>
-        )}
+          {(any || inWants) && !liking && (
+            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 20, marginRight: insets.headerRight }}>
+              <FadePresence show={records.length > 1 && !inReviews && !inWants} duration={180}>
+                <RoundBtn label={byName ? tr('Sort by newest', '최신순으로 보기') : tr('Sort by name', '이름순으로 보기')} on={byName} onPress={sort}>{(on) => <SortIcon size={19} color={on ? C.night : C.text} />}</RoundBtn>
+              </FadePresence>
+              <RoundBtn label={tr('Search atlas', '도감 검색')} onPress={() => setSearching(true)}>{() => <SearchIcon size={18} color={C.text} />}</RoundBtn>
+            </View>
+          )}
+        </Hideable>
+        <Swap id={searching ? 'search' : null} enter={false} sink={0} out={160} style={[StyleSheet.absoluteFill, { justifyContent: 'center' }]}>
+          <SearchBar value={query} onChange={setQuery} onCancel={stopSearch} />
+        </Swap>
       </View>
       {(any || reviews.items.length > 0 || wanted > 0 || inWants) && chips.length > 1 && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ marginHorizontal: -SIDE }} contentContainerStyle={{ gap: 8, paddingTop: 16, paddingHorizontal: SIDE }}>
           {chips.map(({ key, label, color }) => {
             const on = key === (inReviews ? 'reviews' : inWants ? 'wants' : cat);
-            return (
-              <Pressable key={key ?? 'all'} accessibilityRole="button" accessibilityState={{ selected: on }} hitSlop={{ top: 4, bottom: 4 }} onPress={() => choose(on ? null : key)}
-                style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 20, minHeight: 36, paddingHorizontal: 12, backgroundColor: on ? C.accent : C.card, opacity: pressed ? 0.7 : 1 })}>
-                {!!color && <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }} />}
-                <T sb style={{ fontSize: 13, color: on ? C.night : C.muted }}>{label}</T>
-              </Pressable>
-            );
+            return <Chip key={key ?? 'all'} label={label} on={on} color={color} onPress={() => choose(on ? null : key)} />;
           })}
         </ScrollView>
       )}
@@ -185,7 +183,7 @@ const namesOf = (r: Review) => [BU.resolve(r.productId)?.names, r.product?.names
 // 제목 자리에 들어오는 검색 칸
 function SearchBar({ value, onChange, onCancel }: { value: string; onChange: (q: string) => void; onCancel: () => void }) {
   const v = useRef(new Animated.Value(0)).current;
-  useEffect(() => { Animated.timing(v, { toValue: 1, duration: motionReduced() ? 120 : 240, easing: ease.out, useNativeDriver: true }).start(); }, [v]);
+  useEffect(() => play(Animated.timing(v, { toValue: 1, duration: motionReduced() ? 120 : 240, easing: ease.out, useNativeDriver: true })), [v]);
   return (
     <Animated.View style={{ height: HEAD_H, flexDirection: 'row', alignItems: 'center', marginRight: -8, opacity: v, transform: [{ translateX: motionReduced() ? 0 : v.interpolate({ inputRange: [0, 1], outputRange: [22, 0] }) }] }}>
       <View style={{ flex: 1, height: 46, flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 16, borderRadius: 23, backgroundColor: C.elevated }}>
@@ -214,7 +212,7 @@ const Shot = React.memo(function Shot({ r, w, liking, now, onOpen, onHeart }: Sh
         </View>
       </PressScale>
       {liking ? <View pointerEvents="none" style={{ position: 'absolute', top: 11, right: 11 }}><HeartMark on={like} /></View> : onHeart && (
-        <Pressable accessibilityRole="button" accessibilityLabel={tr(`Like ${name}`, `${name} 좋아요`)} accessibilityState={{ selected: like }} onPress={() => onHeart(r.id)} style={{ position: 'absolute', top: 3, right: 3, padding: 8 }}><HeartMark on={like} /></Pressable>
+        <Press accessibilityRole="button" accessibilityLabel={tr(`Like ${name}`, `${name} 좋아요`)} accessibilityState={{ selected: like }} onPress={() => onHeart(r.id)} scaleTo={0.86} style={{ position: 'absolute', top: 3, right: 3, padding: 8 }}><HeartMark on={like} /></Press>
       )}
     </View>
   );
@@ -247,7 +245,8 @@ function More({ list, say }: { list: Listed; say: (e: unknown) => string }) {
   if (list.error) return <View style={{ marginTop: 18 }}><FormNotice tone="error">{say(list.error)}</FormNotice><Btn kind="secondary" label={tr('Try again', '다시 시도')} onPress={list.retry} style={small} /></View>;
   return list.more ? <Btn kind="secondary" label={tr('Load more', '더 보기')} onPress={list.loadMore} style={small} /> : null;
 }
-const Loading = () => <T style={{ fontSize: 13, color: C.muted, marginTop: 24 }}>{tr('Loading…', '불러오는 중…')}</T>;
+// 금방 오면 스치지 않게 조금 있다가 나타난다
+const Loading = () => <Reveal dy={0} delay={180}><T style={{ fontSize: 13, color: C.muted, marginTop: 24 }}>{tr('Loading…', '불러오는 중…')}</T></Reveal>;
 function NoReviews({ list }: { list: Listed }) {
   if (list.error) return <More list={list} say={reviewErrorMessage} />;
   if (!list.loaded) return <Loading />;
@@ -261,12 +260,12 @@ function NoWants({ list, onFind }: { list: Listed; onFind: () => void }) {
 
 function Empty({ title, text, action, onAction, other, onOther }: { title: string; text?: string; action?: string; onAction?: () => void; other?: string; onOther?: () => void }) {
   return (
-    <View style={{ paddingTop: 54, alignItems: 'center', gap: 16 }}>
+    <Reveal dy={8} style={{ paddingTop: 54, alignItems: 'center', gap: 16 }}>
       <T style={{ fontSize: 36, color: C.gold }}>✦</T>
       <T sb style={typography.body}>{title}</T>
       {!!text && <T lineBreakStrategyIOS="hangul-word" style={{ ...typography.caption, color: C.muted, textAlign: 'center', marginTop: -8 }}>{text}</T>}
       {!!action && <Btn kind="secondary" label={action} onPress={onAction} />}
       {!!other && <Btn kind="ghost" label={other} onPress={onOther} style={{ marginTop: -8 }} />}
-    </View>
+    </Reveal>
   );
 }

@@ -1,9 +1,9 @@
 // 설정 — 나 탭 머리의 톱니 버튼으로 여는 풀스크린 화면.
 // 계정(로그인·로그아웃), 앱(언어), 데모·관리 도구(인사이트 콘솔·데모 시음 기록)를 한곳에 모은다.
 import React, { useState } from 'react';
-import { Alert, Platform, Pressable, ScrollView, View } from 'react-native';
+import { Alert, Platform, ScrollView, View } from 'react-native';
 import { Cosmos } from '../components/Cosmos';
-import { Card, CLOSE_BAR_H, CloseBar, Divider, Overline, SectionHeader, T, useBarScroll } from '../components/ui';
+import { Card, CLOSE_BAR_H, CloseBar, Divider, Overline, SectionHeader, Segmented, T, useBarScroll } from '../components/ui';
 import { ListRow, RowIcon } from '../components/ListRow';
 import { buildDemoRecords } from '../data/demo';
 import { seedSampleEvents } from '../analytics/events';
@@ -33,23 +33,12 @@ function serverLanguageNotice(): string {
 // 언어 — 세그먼트 컨트롤. 바틀 이름은 서버가 준 언어별 이름으로 바뀌고, 설명·리뷰 원문은 바뀌지 않는다.
 function LanguageRow() {
   const lang = useLang();
-  const opts: { k: Lang; label: string }[] = [{ k: 'en', label: 'English' }, { k: 'ko', label: '한국어' }];
   return (
     <View style={{ paddingVertical: 12, paddingHorizontal: 16, gap: 10 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 13 }}>
         <RowIcon ic="globe" />
         <T sb style={{ flex: 1, fontSize: 15 }}>{tr('Language', '언어')}</T>
-        <View style={{ flexDirection: 'row', padding: 3, borderRadius: 14, backgroundColor: ink(8) }}>
-          {opts.map((o) => {
-            const on = lang === o.k;
-            return (
-              <Pressable key={o.k} onPress={() => setLang(o.k)} accessibilityRole="button" accessibilityState={{ selected: on }}
-                style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 11, backgroundColor: on ? C.accent : 'transparent' }}>
-                <T sb style={{ fontSize: 12.5, color: on ? C.night : ink(75) }}>{o.label}</T>
-              </Pressable>
-            );
-          })}
-        </View>
+        <Segmented<Lang> solid role="button" value={lang} options={[{ key: 'en', label: 'English' }, { key: 'ko', label: '한국어' }]} onChange={setLang} each={68} round={14} fontSize={12.5} padY={6} style={{ backgroundColor: ink(8) }} />
       </View>
       <T style={{ fontSize: 11, color: ink(45), lineHeight: 15, marginLeft: 45 }}>
         {serverLanguageNotice()}

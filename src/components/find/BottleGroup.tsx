@@ -1,24 +1,15 @@
 // 탐색 탭 추천의 한 묶음 — 제목과 바틀을 한 장에 담아 다른 추천과 갈라 놓는다. 나머지(more)는 '더 보기'를 누르면 그 자리에서 펼쳐진다
 import React from 'react';
-import { LayoutAnimation, Pressable, View } from 'react-native';
+import { View } from 'react-native';
 import type { GuideRow } from '../../data/bottleGuide';
 import type { Starter } from '../../data/starter';
 import { tr } from '../../i18n';
 import { C, radius } from '../../theme/tokens';
-import { motionReduced } from '../Motion';
+import { PressScale, smoothNext } from '../Motion';
 import { Divider, SectionHeader, T } from '../ui';
 import { BottleRow, THUMB } from './BottleRow';
 
 export interface Group { title: string; note?: string | null; right?: string; onRight?: () => void; rows: GuideRow[]; more?: number; onMore?: () => void }
-
-// 카드가 길어지고 아래 묶음이 밀려나는 움직임을 한 번에 잇는다
-function unfold() {
-  if (!motionReduced()) LayoutAnimation.configureNext({
-    duration: 300,
-    update: { type: LayoutAnimation.Types.easeInEaseOut },
-    create: { type: LayoutAnimation.Types.easeInEaseOut, property: LayoutAnimation.Properties.opacity },
-  });
-}
 
 export function BottleGroup({ title, note, right, onRight, rows, more = 0, onMore, onOpen }: Group & { onOpen: (d: Starter) => void }) {
   return (
@@ -34,9 +25,10 @@ export function BottleGroup({ title, note, right, onRight, rows, more = 0, onMor
       {more > 0 && (
         <>
           <Divider inset={0} />
-          <Pressable accessibilityRole="button" accessibilityLabel={tr(`${more} more, ${title}`, `${title} ${more}개 더 보기`)} onPress={() => { unfold(); onMore?.(); }} style={({ pressed }) => ({ height: 46, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.6 : 1 })}>
+          {/* 카드가 길어지고 아래 묶음이 밀려나는 움직임을 한 번에 잇는다 */}
+          <PressScale accessibilityRole="button" accessibilityLabel={tr(`${more} more, ${title}`, `${title} ${more}개 더 보기`)} onPress={() => { smoothNext(); onMore?.(); }} style={{ height: 46, alignItems: 'center', justifyContent: 'center' }}>
             <T sb style={{ fontSize: 14, color: C.muted }}>{tr(`${more} more`, `${more}개 더 보기`)}</T>
-          </Pressable>
+          </PressScale>
         </>
       )}
     </View>

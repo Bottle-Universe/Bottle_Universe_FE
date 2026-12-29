@@ -4,7 +4,7 @@ import { Animated, NativeScrollEvent, NativeSyntheticEvent, Platform, Pressable,
 import { BlurView } from 'expo-blur';
 import { C, font, ink, radius, type as typography } from '../theme/tokens';
 import { tr } from '../i18n';
-import { ease, motionReduced } from './Motion';
+import { Press, Tone, ease, motionReduced } from './Motion';
 
 
 export function T({ sb, it, style, ...rest }: TextProps & { sb?: boolean; it?: boolean }) {
@@ -106,30 +106,77 @@ export function Btn({
         : { backgroundColor: 'transparent', borderRadius: radius, paddingVertical: 7, paddingHorizontal: 8 };
   const fg = kind === 'primary' ? C.bg : C.text;
   return (
-    <Pressable
-      accessibilityRole="button" disabled={disabled}
+    <Press
+      accessibilityRole="button" disabled={disabled} dim={disabled}
       onPress={disabled ? undefined : onPress}
-      style={({ pressed }) => [
+      style={[
         base,
         { minHeight: block && kind !== 'ghost' ? 52 : 44, alignItems: 'center', justifyContent: 'center' },
         block && { alignSelf: 'stretch' },
-        disabled && { opacity: 0.45 },
-        pressed && !disabled && { transform: [{ scale: 0.97 }] },
         style,
       ]}
     >
       <T sb style={[{ fontSize: block ? 16 : 14, textAlign: 'center', color: fg }, textStyle]}>{label}</T>
-    </Pressable>
+    </Press>
   );
 }
 
-// 제목 옆의 둥근 아이콘 버튼 — 도감의 정렬·검색, 스캔 기록, 설정. on 은 켜 둔 상태
-export function RoundBtn({ label, on, onPress, style, children }: { label: string; on?: boolean; onPress: () => void; style?: StyleProp<ViewStyle>; children: React.ReactNode }) {
+// 제목 옆의 둥근 아이콘 버튼 — 도감의 정렬·검색, 스캔 기록, 설정. on 은 켜 둔 상태로, 아이콘은 그 값을 받아 그린다
+export function RoundBtn({ label, on = false, onPress, style, children }: { label: string; on?: boolean; onPress: () => void; style?: StyleProp<ViewStyle>; children: (on: boolean) => React.ReactNode }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: on }} hitSlop={4} onPress={onPress}
-      style={({ pressed }) => [{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? C.accent : C.elevated, transform: [{ scale: pressed ? 0.92 : 1 }] }, style]}>
-      {children}
-    </Pressable>
+    <Press accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: on }} hitSlop={4} onPress={onPress} scaleTo={0.9} style={style}>
+      <Tone on={on}>
+        {(on) => <View style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? C.accent : C.elevated }}>{children(on)}</View>}
+      </Tone>
+    </Press>
+  );
+}
+
+// 골라 보는 칩 — 도감의 관심·리뷰·주종, 입문의 주종. color 는 앞에 붙는 주종 색 점
+export function Chip({ label, on, color, onPress }: { label: string; on: boolean; color?: string; onPress: () => void }) {
+  return (
+    <Press accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: on }} hitSlop={{ top: 4, bottom: 4 }} onPress={onPress}>
+      <Tone on={on}>
+        {(on) => (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 20, minHeight: 36, paddingHorizontal: 12, backgroundColor: on ? C.accent : C.card }}>
+            {!!color && <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }} />}
+            <T sb style={{ fontSize: 13, color: on ? C.night : C.muted }}>{label}</T>
+          </View>
+        )}
+      </Tone>
+    </Press>
+  );
+}
+
+// 둘 가운데 하나를 고르는 칸 — 고른 표시가 미끄러져 옮겨 간다. solid 는 표시를 흰색으로 채운다. each 는 한 칸의 너비(없으면 고르게 나눈다)
+const SEG_PAD = 3;
+export function Segmented<K extends string>({ value, options, onChange, disabled, solid, each, round = radius, fontSize = 14, padY = 9, role = 'tab', style }: {
+  value: K; options: { key: K; label: string }[]; onChange: (key: K) => void; disabled?: boolean; solid?: boolean; each?: number; round?: number; fontSize?: number; padY?: number; role?: 'tab' | 'button'; style?: StyleProp<ViewStyle>;
+}) {
+  const at = Math.max(0, options.findIndex((o) => o.key === value)), [w, setW] = React.useState(0);
+  const seg = each ?? Math.max(0, (w - SEG_PAD * 2) / options.length), pos = React.useRef(new Animated.Value(at)).current;
+  React.useEffect(() => {
+    if (motionReduced()) { pos.setValue(at); return; }
+    const a = Animated.spring(pos, { toValue: at, speed: 22, bounciness: 4, useNativeDriver: true });
+    a.start();
+    return () => a.stop();
+  }, [at, pos]);
+  return (
+    <View accessibilityRole={role === 'tab' ? 'tablist' : undefined} onLayout={each ? undefined : (e) => setW(e.nativeEvent.layout.width)} style={[{ flexDirection: 'row', padding: SEG_PAD, borderRadius: round, backgroundColor: C.card }, style]}>
+      {seg > 0 && (
+        <Animated.View pointerEvents="none" style={{
+          position: 'absolute', top: SEG_PAD, bottom: SEG_PAD, left: SEG_PAD, width: seg, borderRadius: round - SEG_PAD, backgroundColor: solid ? C.accent : C.accent100, transform: [{ translateX: Animated.multiply(pos, seg) }],
+        }} />
+      )}
+      {options.map((o) => (
+        <Pressable key={o.key} onPress={disabled ? undefined : () => { if (o.key !== value) onChange(o.key); }} accessibilityRole={role} accessibilityLabel={o.label} accessibilityState={{ selected: o.key === value }}
+          style={[{ paddingVertical: padY, alignItems: 'center', justifyContent: 'center' }, each ? { width: each } : { flex: 1 }]}>
+          <Tone on={o.key === value}>
+            {(on) => <T sb style={{ fontSize, textAlign: 'center', color: on ? (solid ? C.night : C.accent800) : ink(solid ? 75 : 60) }}>{o.label}</T>}
+          </Tone>
+        </Pressable>
+      ))}
+    </View>
   );
 }
 
@@ -176,19 +223,22 @@ export function useBarScroll() {
   return { scrolled, onScroll, scrollEventThrottle: 16 };
 }
 
-// 진행바 — 4~5px, 기본 시안
-export function ProgressBar({ pct, color = C.accent, height = 4, style }: { pct: number; color?: string; height?: number; style?: StyleProp<ViewStyle> }) {
-  const target = Math.max(0, Math.min(100, pct)) / 100;
-  const v = React.useRef(new Animated.Value(0)).current;
+// 막대 — 처음 보일 때와 값이 바뀔 때 왼쪽에서부터 차오른다. 바탕색은 style 로, 단색이 아니면 children 으로 채운다.
+// 길이를 늘이지 않고 다 찬 막대를 밀어 넣는다 — 둥근 끝이 찌그러지지 않는다
+export function ProgressBar({ pct, color = C.accent, height = 4, round = height / 2, delay = 140, style, children }: { pct: number; color?: string; height?: number; round?: number; delay?: number; style?: StyleProp<ViewStyle>; children?: React.ReactNode }) {
+  const target = Math.max(0, Math.min(100, pct)) / 100, [w, setW] = React.useState(0);
+  const v = React.useRef(new Animated.Value(0)).current, wide = w > 0;
   React.useEffect(() => {
-    // 처음 보일 때와 값이 바뀔 때 왼쪽에서부터 차오른다.
-    const a = Animated.timing(v, { toValue: target, duration: motionReduced() ? 0 : 850, delay: 140, easing: ease.out, useNativeDriver: true });
+    if (!wide) return;
+    const a = Animated.timing(v, { toValue: target, duration: motionReduced() ? 0 : 850, delay: motionReduced() ? 0 : delay, easing: ease.out, useNativeDriver: true });
     a.start();
     return () => a.stop();
-  }, [v, target]);
+  }, [v, target, wide]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <View style={[{ height, backgroundColor: C.neutral200, borderRadius: height / 2, overflow: 'hidden' }, style]}>
-      <Animated.View style={{ height: '100%', width: '100%', borderRadius: height / 2, backgroundColor: color, transformOrigin: 'left', transform: [{ scaleX: v }] }} />
+    <View onLayout={(e) => setW(e.nativeEvent.layout.width)} style={[{ height, backgroundColor: C.neutral200, borderRadius: round, overflow: 'hidden' }, style]}>
+      {wide && (
+        <Animated.View style={{ width: w, height: '100%', borderRadius: round, overflow: 'hidden', backgroundColor: children ? undefined : color, transform: [{ translateX: v.interpolate({ inputRange: [0, 1], outputRange: [-w, 0] }) }] }}>{children}</Animated.View>
+      )}
     </View>
   );
 }

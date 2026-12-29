@@ -1,10 +1,10 @@
 // ScanReadyToast — 다른 화면을 보는 동안 스캔이 끝났을 때 위쪽에 뜨는 알림. 보던 화면을 결과창으로 덮지 않는다.
-import React, { useEffect, useRef } from 'react';
-import { Animated, Pressable, View } from 'react-native';
+// 떠오르고 물러나는 움직임은 띄우는 쪽(App.tsx)이 맡는다.
+import React from 'react';
+import { Pressable, View } from 'react-native';
 import { C, radius, shadow } from '../theme/tokens';
 import { useAtlasInsets } from '../theme/useAtlasInsets';
 import { BUState, useBU } from '../state/store';
-import { ease, motionReduced } from './Motion';
 import { Btn, CLOSE_BAR_H, T } from './ui';
 import { displayName } from '../data/names';
 import { tr } from '../i18n';
@@ -16,21 +16,11 @@ export function ScanReadyToast() {
   const { st, set } = useBU();
   const insets = useAtlasInsets();
   const top = st.page ? CLOSE_BAR_H : insets.headerTop; // 서브 화면에서는 '← 닫기'를 가리지 않게 그 아래에 띄운다
-  const v = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    Animated.timing(v, { toValue: 1, duration: motionReduced() ? 0 : 260, easing: ease.out, useNativeDriver: true }).start();
-  }, [v]);
   const r = st.scanResult;
   const found = r?.candidates.length ?? 0;
   const title = found ? tr('Scan finished', '스캔이 끝났어요') : r?.error ? tr('Scan failed', '스캔하지 못했어요') : tr('No matching bottle', '맞는 바틀을 찾지 못했어요');
   return (
-    <Animated.View
-      pointerEvents="box-none"
-      style={{
-        position: 'absolute', top, left: 12, right: 12, zIndex: 5, opacity: v,
-        transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [-16, 0] }) }],
-      }}
-    >
+    <View pointerEvents="box-none" style={{ position: 'absolute', top, left: 12, right: 12 }}>
       <View accessibilityLiveRegion="polite" style={[{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: C.sheet, borderRadius: radius, borderWidth: 1, borderColor: C.neutral300, paddingVertical: 8, paddingLeft: 16, paddingRight: 8 }, shadow.lg]}>
         <View style={{ flex: 1, minWidth: 0 }}>
           <T sb style={{ fontSize: 14 }}>{title}</T>
@@ -49,6 +39,6 @@ export function ScanReadyToast() {
           <T style={{ fontSize: 16, color: C.muted }}>×</T>
         </Pressable>
       </View>
-    </Animated.View>
+    </View>
   );
 }

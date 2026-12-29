@@ -5,20 +5,21 @@ import { Alert, Animated, AppState, Easing, Image, Linking, Pressable, Share, St
 import * as Haptics from 'expo-haptics';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import BuVideo from '../../modules/bu-video';
-import { Btn, CLOSE_BAR_H, CloseBar, T } from '../components/ui';
+import { Btn, CLOSE_BAR_H, CloseBar, Segmented, T } from '../components/ui';
 import { PlayIcon, SoundIcon } from '../components/Icons';
 import { Cosmos } from '../components/Cosmos';
-import { ease, motionReduced, Reveal } from '../components/Motion';
+import { FadePresence, Panel, Swap, Veil, motionReduced, smoothNext } from '../components/Motion';
 import { getSession } from '../auth';
 import { BU } from '../data/bottles';
 import { clearRecap, makeRecap, silence } from '../recap/make';
 import type { Recap } from '../recap/make';
 import { useBU } from '../state/store';
-import { C, ink, paper, radius, shadow } from '../theme/tokens';
+import { C, paper, shadow } from '../theme/tokens';
 import { useAtlasInsets } from '../theme/useAtlasInsets';
 import { tr } from '../i18n';
 
 type Step = 'setup' | 'making' | 'ready' | 'failed';
+const SHOW_MS = 460; // 만드는 중에서 미리보기로 넘어가는 시간
 
 export default function RecapScreen() {
   const { st, set } = useBU();
@@ -49,37 +50,25 @@ export default function RecapScreen() {
   return (
     <>
       <Setup names={names} onNames={setNames} onClose={close} onMake={make} />
-      {step !== 'setup' && (
-        <Stage>
-          {step === 'making' && <Making progress={progress} onCancel={() => { stop(); setStep('setup'); }} />}
-          {step === 'ready' && recap && <Ready recap={recap} onClose={close} onEdit={() => setStep('setup')} />}
-          {step === 'failed' && (
-            <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, padding: 32 }}>
-              <T sb style={{ fontSize: 20 }}>{tr('Could not make the video', '영상을 만들지 못했어요')}</T>
-              <T style={{ fontSize: 14, color: C.muted, marginBottom: 14 }}>{tr('Please try again in a moment.', '잠시 뒤 다시 시도해 주세요.')}</T>
-              <Btn label={tr('Try again', '다시 시도')} onPress={make} />
-              <Btn kind="ghost" label={tr('Close', '닫기')} onPress={close} />
-            </View>
-          )}
-        </Stage>
-      )}
+      <Swap id={step === 'setup' ? null : 'stage'} dy={0} sink={0} ms={320} out={240} style={StyleSheet.absoluteFill}>
+        {/* 화면 전체를 덮는 밤하늘. 만들기부터 미리보기까지 배경은 그대로 있고 내용만 넘어간다 */}
+        <View accessibilityViewIsModal style={{ flex: 1, backgroundColor: C.night }}>
+          <Cosmos />
+          <Swap id={step} dy={14} sink={0} ms={SHOW_MS} out={200} style={StyleSheet.absoluteFill}>
+            {step === 'making' && <Making progress={progress} onCancel={() => { stop(); setStep('setup'); }} />}
+            {step === 'ready' && recap && <Ready recap={recap} onClose={close} onEdit={() => setStep('setup')} />}
+            {step === 'failed' && (
+              <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, padding: 32 }}>
+                <T sb style={{ fontSize: 20 }}>{tr('Could not make the video', '영상을 만들지 못했어요')}</T>
+                <T style={{ fontSize: 14, color: C.muted, marginBottom: 14 }}>{tr('Please try again in a moment.', '잠시 뒤 다시 시도해 주세요.')}</T>
+                <Btn label={tr('Try again', '다시 시도')} onPress={make} />
+                <Btn kind="ghost" label={tr('Close', '닫기')} onPress={close} />
+              </View>
+            )}
+          </Swap>
+        </View>
+      </Swap>
     </>
-  );
-}
-
-// 화면 전체를 덮는 밤하늘. 만들기부터 미리보기까지 배경을 그대로 이어 간다
-function Stage({ children }: { children: React.ReactNode }) {
-  const v = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    const a = Animated.timing(v, { toValue: 1, duration: 320, easing: ease.out, useNativeDriver: true });
-    a.start();
-    return () => a.stop();
-  }, [v]);
-  return (
-    <Animated.View accessibilityViewIsModal style={[StyleSheet.absoluteFill, { backgroundColor: C.night, opacity: v }]}>
-      <Cosmos />
-      {children}
-    </Animated.View>
   );
 }
 
@@ -87,21 +76,12 @@ function Stage({ children }: { children: React.ReactNode }) {
 
 function Setup({ names, onNames, onClose, onMake }: { names: boolean; onNames: (v: boolean) => void; onClose: () => void; onMake: () => void }) {
   const { bottom } = useAtlasInsets();
-  const v = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    const a = Animated.timing(v, { toValue: 1, duration: 260, easing: ease.out, useNativeDriver: true });
-    a.start();
-    return () => a.stop();
-  }, [v]);
   return (
     <View accessibilityViewIsModal style={StyleSheet.absoluteFill}>
-      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: paper(50), opacity: v }]}>
-        <Pressable accessible={false} style={{ flex: 1 }} onPress={onClose} />
-      </Animated.View>
-      <Animated.View style={{
+      <Veil color={paper(50)} onPress={onClose} />
+      <Panel style={{
         position: 'absolute', left: 0, right: 0, bottom: 0, paddingBottom: bottom + 6,
         backgroundColor: C.sheet, borderTopLeftRadius: 16, borderTopRightRadius: 16, borderWidth: 1, borderBottomWidth: 0, borderColor: C.neutral200, ...shadow.lg,
-        opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [motionReduced() ? 0 : 40, 0] }) }],
       }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 20, paddingRight: 12, paddingTop: 12, paddingBottom: 6 }}>
           <T sb style={{ flex: 1, fontSize: 17 }}>{tr('My universe video', '내 우주 영상')}</T>
@@ -120,7 +100,7 @@ function Setup({ names, onNames, onClose, onMake }: { names: boolean; onNames: (
           <Btn block label={tr('Make my video', '영상 만들기')} onPress={onMake} style={{ marginTop: 18 }} />
           <T style={{ fontSize: 12, color: C.muted, textAlign: 'center', marginTop: 10 }}>{tr('Made entirely on this iPhone', '이 아이폰 안에서만 만들어져요')}</T>
         </View>
-      </Animated.View>
+      </Panel>
     </View>
   );
 }
@@ -217,17 +197,11 @@ function Ready({ recap, onClose, onEdit }: { recap: Recap; onClose: () => void; 
   };
 
   return (
-    <Reveal style={{ flex: 1 }}>
+    <>
       <CloseBar onPress={busy ? () => {} : onClose} right={<Btn kind="ghost" label={tr('Change', '바꾸기')} disabled={busy} onPress={onEdit} />} />
       {!!image && (
-        <View accessibilityRole="tablist" style={{ alignSelf: 'center', flexDirection: 'row', padding: 3, borderRadius: radius, backgroundColor: C.card, marginTop: 4, marginBottom: 12 }}>
-          {[false, true].map((v) => (
-            <Pressable key={String(v)} onPress={() => setStill(v)} accessibilityRole="tab" accessibilityState={{ selected: still === v }}
-              style={{ minWidth: 104, minHeight: 37, alignItems: 'center', justifyContent: 'center', borderRadius: radius - 3, backgroundColor: still === v ? C.accent100 : 'transparent' }}>
-              <T sb style={{ fontSize: 14, color: still === v ? C.accent800 : ink(60) }}>{v ? tr('Image', '이미지') : tr('Video', '영상')}</T>
-            </Pressable>
-          ))}
-        </View>
+        <Segmented value={still ? 'image' : 'video'} options={[{ key: 'video', label: tr('Video', '영상') }, { key: 'image', label: tr('Image', '이미지') }]} onChange={(k) => setStill(k === 'image')}
+          each={104} style={{ alignSelf: 'center', marginTop: 4, marginBottom: 12 }} />
       )}
       <View style={{ flex: 1, alignItems: 'center' }}>
         <View style={{ width: w, height: h, borderRadius: 18, borderWidth: 1, borderColor: C.neutral200, overflow: 'hidden', backgroundColor: C.night }}>
@@ -235,7 +209,9 @@ function Ready({ recap, onClose, onEdit }: { recap: Recap; onClose: () => void; 
           <View pointerEvents={still ? 'none' : 'auto'} accessibilityElementsHidden={still} importantForAccessibility={still ? 'no-hide-descendants' : 'auto'} style={StyleSheet.absoluteFill}>
             <Player uri={video} on={!still} muted={muted} onMuted={setMuted} />
           </View>
-          {still && !!image && <Image source={{ uri: image }} fadeDuration={0} style={[StyleSheet.absoluteFill, { width: w, height: h }]} accessibilityLabel={tr('Image of my universe', '나의 우주 이미지')} />}
+          <FadePresence show={still && !!image} duration={220} style={StyleSheet.absoluteFill}>
+            <Image source={{ uri: image! }} fadeDuration={0} style={{ width: w, height: h }} accessibilityLabel={tr('Image of my universe', '나의 우주 이미지')} />
+          </FadePresence>
         </View>
       </View>
       <View style={{ flexDirection: 'row', gap: 10, paddingHorizontal: 22, paddingBottom: bottom + 14 }}>
@@ -243,20 +219,23 @@ function Ready({ recap, onClose, onEdit }: { recap: Recap; onClose: () => void; 
           label={done ? tr('Saved', '저장됨') : tr('Save', '저장')} />
         <Btn block onPress={share} style={{ flex: 1.5 }} label={tr('Share', '공유하기')} />
       </View>
-    </Reveal>
+    </>
   );
 }
 
 function Player({ uri, on, muted, onMuted }: { uri: string; on: boolean; muted: boolean; onMuted: (muted: boolean) => void }) {
   const [paused, setPaused] = useState(motionReduced);
   const player = useVideoPlayer(uri, (p) => { p.loop = true; p.muted = muted; p.keepScreenOnWhilePlaying = false; });
+  // 재생을 시작하는 순간 화면이 잠깐 멈춘다. 미리보기가 다 떠오른 다음에 시작해 전환이 끊기지 않게 한다
+  const [settled, setSettled] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setSettled(true), SHOW_MS); return () => clearTimeout(t); }, []);
   useEffect(() => {
-    const sync = () => { if (on && !paused && AppState.currentState === 'active') player.play(); else player.pause(); };
+    const sync = () => { if (settled && on && !paused && AppState.currentState === 'active') player.play(); else player.pause(); };
     sync();
     const app = AppState.addEventListener('change', sync); // 공유하러 다른 앱에 다녀오면 이어서 재생한다
     return () => app.remove();
-  }, [player, on, paused]);
-  const toggle = () => { player.muted = !muted; onMuted(!muted); if (muted) setPaused(false); }; // 멈춰 둔 채로 소리를 켜면 다시 재생한다
+  }, [player, on, paused, settled]);
+  const toggle = () => { smoothNext(220); player.muted = !muted; onMuted(!muted); if (muted) setPaused(false); }; // 멈춰 둔 채로 소리를 켜면 다시 재생한다
   return (
     <>
       <Pressable onPress={() => setPaused((p) => !p)} accessibilityRole="button" accessibilityLabel={paused ? tr('Play', '재생') : tr('Pause', '일시정지')}
@@ -264,11 +243,11 @@ function Player({ uri, on, muted, onMuted }: { uri: string; on: boolean; muted: 
         <View pointerEvents="none" style={StyleSheet.absoluteFill}>
           <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} playsInline allowsVideoFrameAnalysis={false} />
         </View>
-        {paused && (
+        <FadePresence show={paused} duration={160}>
           <View pointerEvents="none" style={{ width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center', backgroundColor: paper(60) }}>
             <PlayIcon size={28} color={C.text} />
           </View>
-        )}
+        </FadePresence>
       </Pressable>
       {on && ( // 영상의 맨 위는 늘 비어 있어(overlay.ts) 글자를 가리지 않는다
         <Pressable onPress={toggle} hitSlop={8} accessibilityRole="button" accessibilityLabel={muted ? tr('Unmute', '소리 켜기') : tr('Mute', '소리 끄기')}

@@ -1,8 +1,6 @@
-import { LikeButton } from '../components/Like';
-import { Cosmos } from '../components/Cosmos';
 // 바틀 상세 — 풀스크린 push (z 최상) · dc.html data-screen-label="바틀 상세" 439–521행 사양
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, BackHandler, Easing, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { BackHandler, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import type { ScrollViewInstance } from 'react-native';
 import { BU } from '../data/bottles';
 import { similarBottles } from '../data/similar';
@@ -13,19 +11,22 @@ import { accountId, db } from '../data/db';
 import type { RecoFeedback } from '../data/db';
 import { useBU, isDrunk, isMember } from '../state/store';
 import { openAuthPatch, recordLabel } from '../state/authNav';
-import { C, ink } from '../theme/tokens';
+import { C, ink, shadow } from '../theme/tokens';
 import { T, Tag, Btn, CLOSE_BAR_H, CloseBar, FormNotice, SectionHeader, useBarScroll } from '../components/ui';
 import BottleDisplay from '../components/BottleDisplay';
+import { Cosmos } from '../components/Cosmos';
+import { LikeButton } from '../components/Like';
+import { Pop, Press, Swap, smoothNext } from '../components/Motion';
 import ReviewSheet from './ReviewSheet';
 import ProductReviews from './ProductReviews';
 import { FlavorSection, ProductInfo, SimilarBottles } from './DetailServerSections';
 import { useRemote } from '../lib/useRemote';
 import { getFlavor, getProduct, getRecommendations } from '../catalog/api';
+import { knownPhoto } from '../catalog/photos';
 import type { ProductRef } from '../catalog/api';
 import { useMyReview } from '../reviews/useMyReview';
 import { Review, ReviewError, reviewApi, reviewErrorMessage } from '../reviews/api';
 import { ratedCount } from '../reviews/axes';
-import { shadow } from '../theme/tokens';
 import { useCollectionState } from '../collection/useCollectionState';
 import { collectionErrorMessage, isSyncableId } from '../collection/api';
 import { AiConsentModal } from '../components/AiConsentModal';
@@ -42,35 +43,16 @@ export default function DetailScreen() {
   // 미시음 도감 바틀 → 이름·소개 마스킹(나라별 도감의 ??? 잠금 규칙과 일관). 이름을 보고 고른 술은 가리지 않는다
   const masked = !!d && d.src === 'dataset' && !isDrunk(st.detailId) && st.detailNamed !== st.detailId;
 
-  // 등장 bu-rise — translateY 16→0 + opacity 0→1, .3s cubic-bezier(.2,.7,.2,1)
-  const rise = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    Animated.timing(rise, {
-      toValue: 1,
-      duration: 300,
-      easing: Easing.bezier(0.2, 0.7, 0.2, 1),
-      useNativeDriver: true,
-    }).start();
-  }, [rise]);
-
-  // 이웃 탭으로 화면 교체 시 스크롤 상단 복귀
+  // 나타나고 사라지는 움직임은 화면이 쌓이는 자리(Pages)가 맡는다. 비슷한 바틀을 열면 새 상세가 이 위로 올라오므로, 한 화면은 한 바틀만 보여 준다
   const scrollRef = useRef<ScrollViewInstance>(null);
   // 닫기 막대는 화면 위에 떠 있고, 내용이 밑으로 들어가면 흐려진다
   const bar = useBarScroll();
-  const prevId = useRef(st.detailId);
-  useEffect(() => {
-    if (prevId.current !== st.detailId) {
-      prevId.current = st.detailId;
-      scrollRef.current?.scrollTo({ y: 0, animated: false });
-    }
-  }, [st.detailId]);
 
   // 내 리뷰 — 시음(마스킹 해제)한 서버 상품에서만. 로컬 전용(user:*) 바틀은 요청을 보내지 않고 중립 안내만 표시한다.
   const [reviewOn, setReviewOn] = useState(false);
   const openReview = () => setReviewOn(true);
   const syncable = !!d && isSyncableId(d.id);
-  const my = useMyReview(d && syncable ? d.id : null, !!d && syncable && !masked && !!st.profile && !st.profile.ghost);
-  useEffect(() => { setReviewOn(false); }, [st.detailId]);
+  const my = useMyReview(d && syncable ? d.id : null, !!d && syncable && !masked && !!st.profile && !st.profile.ghost, smoothNext);
 
   // 다른 화면(스캔 후 선택 카드)에서 "리뷰로 바로" 요청 — 내 리뷰를 불러온 뒤 처리하고 비운다.
   // 'add' 는 기존 리뷰가 있으면 수정 모드로 열리도록 로딩이 끝난 다음에 연다. 로그인 전이면 My review 위치만 보여 준다.
@@ -100,7 +82,6 @@ export default function DetailScreen() {
   // ⋯ 메뉴 — 자주 쓰지 않는 동작(추천에서 빼기·리뷰 지우기·시음 기록에서 지우기)을 본문 대신 여기에 둔다
   const [menuOn, setMenuOn] = useState(false);
   const closeMenu = () => { setMenuOn(false); };
-  useEffect(() => { closeMenu(); }, [st.detailId]);
   // Android 뒤로가기 — 메뉴가 열려 있으면 메뉴만 닫는다(앱 전체 처리보다 나중에 등록돼 먼저 받는다)
   useEffect(() => {
     if (!menuOn) return;
@@ -109,10 +90,11 @@ export default function DetailScreen() {
   }, [menuOn]);
 
   // 서버 상품 정보·향미 평균·비슷한 바틀 — 로그인 없이 된다. 미시음(이름 가림)·직접 추가(user:) 바틀은 부르지 않는다.
+  // 늦게 온 내용은 서서히 나타나고, 그 아래는 미끄러져 내려간다(smoothNext)
   const serverId = d && !masked && isSyncableId(d.id) ? d.id : null;
-  const prod = useRemote(serverId && `p:${serverId}`, () => getProduct(serverId as string));
-  const flavor = useRemote(serverId && `f:${serverId}`, () => getFlavor(serverId as string));
-  const recs = useRemote(serverId && `r:${serverId}`, () => getRecommendations(serverId as string, 5));
+  const prod = useRemote(serverId && `p:${serverId}`, () => getProduct(serverId as string), smoothNext);
+  const flavor = useRemote(serverId && `f:${serverId}`, () => getFlavor(serverId as string), smoothNext);
+  const recs = useRemote(serverId && `r:${serverId}`, () => getRecommendations(serverId as string, 5), smoothNext);
   const openRef = (p: ProductRef) => openProduct({
     id: p.id, name: p.name, names: p.names, brand: p.brand, category: p.category, country: p.country, region: p.region,
     abv: p.abv, image_url: p.imageUrl, is_active: true,
@@ -188,17 +170,11 @@ export default function DetailScreen() {
       ? (() => { const day = new Date(tastedAt).toLocaleDateString(locale(), { year: 'numeric', month: 'short', day: 'numeric' }); return tr(`✦ Tasted ${day}`, `✦ ${day} 시음`); })()
       : tr('✦ Tasted', '✦ 시음함'))
     : undefined;
-  const photoUri = prod.data?.id === d.id ? prod.data.imageUrl : null;
+  // 목록에서 이미 본 사진이면 상품 정보를 기다리지 않고 바로 보여 준다
+  const photoUri = prod.data?.id === d.id ? prod.data.imageUrl : serverId && knownPhoto(serverId);
 
   return (
-    <Animated.View
-      style={{
-        flex: 1,
-        backgroundColor: C.bg,
-        opacity: rise,
-        transform: [{ translateY: rise.interpolate({ inputRange: [0, 1], outputRange: [16, 0] }) }],
-      }}
-    >
+    <View style={{ flex: 1, backgroundColor: C.bg }}>
       <Cosmos />
       <ScrollView
         ref={scrollRef}
@@ -246,8 +222,7 @@ export default function DetailScreen() {
           </View>
         )}
 
-        {/* 바틀이 바뀌면 펼친 상태를 접는다 */}
-        <FlavorSection key={`f:${d.id}`} remote={flavor} requested={!!serverId} radar={radar} notes={masked ? [] : d.notes} mine={masked ? null : my.review?.scores ?? null} />
+        <FlavorSection remote={flavor} requested={!!serverId} radar={radar} notes={masked ? [] : d.notes} mine={masked ? null : my.review?.scores ?? null} />
 
         <ProductInfo
           remote={prod}
@@ -258,7 +233,7 @@ export default function DetailScreen() {
           shownAbove={[...d.en.split(' · '), ...d.subKo.split(' · ')]}
         />
 
-        <SimilarBottles key={`s:${d.id}`} remote={recs} neighbors={neighbors} neighborsTitle={neighborsTitle} onOpen={openRef} onOpenLocal={(id) => set({ detailId: id })} />
+        <SimilarBottles remote={recs} neighbors={neighbors} neighborsTitle={neighborsTitle} onOpen={openRef} onOpenLocal={(id) => set({ detailId: id })} />
 
         {/* 다른 사용자 리뷰 — PUBLIC_REVIEWS_ENABLED 가 켜진 빌드 + 서버 상품에서만 표시(1.0 에서는 가이드라인 1.2 대응으로 비노출) */}
         {PUBLIC_REVIEWS_ENABLED && !masked && syncable && (
@@ -284,40 +259,45 @@ export default function DetailScreen() {
         right={drunk || (col.available && col.state) || hasMenu ? (
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
             {drunk ? <LikeButton id={d.id} from="detail" size={23} /> : col.available && col.state && (
-              <Pressable
+              <Press
                 onPress={col.busy ? undefined : () => {
                   if (offered && !col.state?.isFavorite) track('reco', { kind: 'like', id: d.id, cl: d.cl });
                   col.toggleFavorite();
                 }}
                 hitSlop={8}
-                style={({ pressed }) => ({ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', opacity: col.busy ? 0.45 : pressed ? 0.6 : 1 })}
+                scaleTo={0.86}
+                dim={col.busy}
+                style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}
                 accessibilityRole="button"
                 accessibilityLabel={col.state.isFavorite ? tr('Saved — tap to remove', '저장됨 — 누르면 해제') : tr('Save', '저장')}
                 accessibilityState={{ selected: col.state.isFavorite, disabled: col.busy }}
               >
-                <T style={{ fontSize: 24, lineHeight: 28, color: col.state.isFavorite ? C.gold : C.text }}>{col.state.isFavorite ? '★' : '☆'}</T>
-              </Pressable>
+                <Pop on={col.state.isFavorite}><T style={{ fontSize: 24, lineHeight: 28, color: col.state.isFavorite ? C.gold : C.text }}>{col.state.isFavorite ? '★' : '☆'}</T></Pop>
+              </Press>
             )}
             {hasMenu && (
-              <Pressable
+              <Press
                 onPress={() => (menuOn ? closeMenu() : setMenuOn(true))}
                 hitSlop={8}
-                style={({ pressed }) => ({ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', marginRight: -10, opacity: pressed ? 0.6 : 1 })}
+                scaleTo={0.86}
+                style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', marginRight: -10 }}
                 accessibilityRole="button"
                 accessibilityLabel={tr('More', '더 보기')}
                 accessibilityState={{ expanded: menuOn }}
               >
                 <T sb style={{ fontSize: 22, lineHeight: 26, color: C.text }}>⋯</T>
-              </Pressable>
+              </Press>
             )}
           </View>
         ) : null}
         scrolled={bar.scrolled}
       />
 
-      {menuOn && hasMenu && <DetailMenu items={menuItems} onClose={closeMenu} />}
+      <Swap id={menuOn && hasMenu ? 'menu' : null} dy={-8} sink={-6} ms={220} out={140} style={[StyleSheet.absoluteFill, { zIndex: 5 }]}>
+        <DetailMenu items={menuItems} onClose={closeMenu} />
+      </Swap>
 
-      {reviewOn && syncable && (
+      <Swap id={reviewOn && syncable ? 'review' : null} sheet style={[StyleSheet.absoluteFill, { zIndex: 10 }]}>
         <ReviewSheet
           productId={d.id}
           name={d.ko}
@@ -326,8 +306,8 @@ export default function DetailScreen() {
           onClose={() => setReviewOn(false)}
           onSaved={(r) => { my.apply(r); setReviewOn(false); }}
         />
-      )}
-    </Animated.View>
+      </Swap>
+    </View>
   );
 }
 
@@ -491,7 +471,7 @@ function DetailMenu({ items, onClose }: { items: MenuItem[]; onClose: () => void
     try { await asking.run(); } catch (e) { setErr(reviewErrorMessage(e)); setBusy(false); }
   };
   return (
-    <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 5 }}>
+    <View style={{ flex: 1 }}>
       <Pressable style={{ flex: 1 }} onPress={busy ? undefined : onClose} accessibilityLabel={tr('Close menu', '메뉴 닫기')} />
       <View
         style={{
@@ -512,7 +492,7 @@ function DetailMenu({ items, onClose }: { items: MenuItem[]; onClose: () => void
         ) : items.map((it, i) => (
           <Pressable
             key={it.label}
-            onPress={() => { if (it.message) setAsking(it); else void it.run(); }}
+            onPress={() => { if (it.message) { smoothNext(200); setAsking(it); } else void it.run(); }}
             style={({ pressed }) => ({
               paddingVertical: 12, paddingHorizontal: 12, borderRadius: 12, backgroundColor: pressed ? C.card : 'transparent',
               borderTopWidth: i ? StyleSheet.hairlineWidth : 0, borderTopColor: C.neutral200,

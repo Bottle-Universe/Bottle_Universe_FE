@@ -1,12 +1,13 @@
-import { Cosmos } from '../components/Cosmos';
 // ReportScreen (U1) — 취향 리포트. "내 취향이 무엇인가"에 대한 단일 화면 답. 시음 레코드 집계.
 import React, { useMemo } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { BU } from '../data/bottles';
 import { tasteProfile } from '../analytics/taste';
 import { useBU } from '../state/store';
 import { C, ink } from '../theme/tokens';
 import { BottleName } from '../components/BottleName';
+import { Cosmos } from '../components/Cosmos';
+import { PressScale, smoothNext } from '../components/Motion';
 import { Btn, CLOSE_BAR_H, CloseBar, NewsRule, Overline, ProgressBar, T, TableRow, useBarScroll } from '../components/ui';
 import RadarChart from '../components/RadarChart';
 import { useRemote } from '../lib/useRemote';
@@ -17,15 +18,12 @@ import type { FlavorAxis } from '../reviews/axes';
 import { tr, useLang } from '../i18n';
 
 
-function Bar({ label, value, max, color }: { label: string; value: number; max: number; color: string }) {
-  const w = max > 0 ? Math.max(3, (value / max) * 100) : 0;
+function Bar({ label, value, max, color, show = String(value) }: { label: string; value: number; max: number; color: string; show?: string }) {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8 }}>
       <T style={{ fontSize: 11.5, color: C.text, width: 96 }} numberOfLines={1}>{label}</T>
-      <View style={{ flex: 1, height: 12, backgroundColor: ink(6), borderRadius: 3, overflow: 'hidden' }}>
-        <View style={{ width: `${w}%`, height: '100%', backgroundColor: color, borderRadius: 3 }} />
-      </View>
-      <T sb style={{ fontSize: 11.5, color: ink(75), width: 30, textAlign: 'right' }}>{value}</T>
+      <ProgressBar pct={max > 0 ? Math.max(3, (value / max) * 100) : 0} color={color} height={12} round={3} delay={260} style={{ flex: 1, backgroundColor: ink(6) }} />
+      <T sb style={{ fontSize: 11.5, color: ink(75), width: 30, textAlign: 'right' }}>{show}</T>
     </View>
   );
 }
@@ -37,7 +35,7 @@ const axisNames = (axes: FlavorAxis[]) => axes.map((a) => AXIS_INFO[a].label).jo
 // 서버 취향 리포트(GET /v1/users/me/taste-report) — 마셔 본 바틀들의 15축 향미 특징(리뷰·AI 평가 평균). 로그인 계정만.
 // 서버 문구(summary_text 등, 한국어)는 쓰지 않고 축·수준으로 영어 문장을 만든다.
 function ServerTasteReport({ refreshKey }: { refreshKey: string }) {
-  const r = useRemote(refreshKey, getTasteReport);
+  const r = useRemote(refreshKey, getTasteReport, smoothNext);
   const rep = r.data;
   if (r.error) {
     return (
@@ -79,15 +77,7 @@ function ServerTasteReport({ refreshKey }: { refreshKey: string }) {
               </T>
             </View>
           )}
-          {axes.map((a) => (
-            <View key={a.axis} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8 }}>
-              <T style={{ fontSize: 11.5, color: C.text, width: 96 }} numberOfLines={1}>{AXIS_INFO[a.axis].label}</T>
-              <View style={{ flex: 1, height: 12, backgroundColor: ink(6), borderRadius: 3, overflow: 'hidden' }}>
-                <View style={{ width: `${Math.max(3, Math.min(10, a.average as number) * 10)}%`, height: '100%', backgroundColor: C.accent, borderRadius: 3 }} />
-              </View>
-              <T sb style={{ fontSize: 11.5, color: ink(75), width: 30, textAlign: 'right' }}>{(a.average as number).toFixed(1)}</T>
-            </View>
-          ))}
+          {axes.map((a) => <Bar key={a.axis} label={AXIS_INFO[a.axis].label} value={a.average as number} max={10} color={C.accent} show={(a.average as number).toFixed(1)} />)}
         </>
       )}
       <T style={{ fontSize: 9.5, color: ink(40), marginTop: 12, lineHeight: 15 }}>
@@ -158,10 +148,10 @@ export default function ReportScreen() {
             <Section label={tr('Tastings behind this profile', '이 프로필의 근거가 된 시음')} />
             <View style={{ marginTop: 2 }}>
               {tp.evidence.map((r) => (
-                <Pressable
+                <PressScale
                   key={r.id}
                   onPress={() => set({ detailId: r.id, page: 'detail', backTo: 'report' })}
-                  style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: ink(8) }, pressed && { opacity: 0.55 }]}
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: ink(8) }}
                 >
                   <View style={{ width: 9, height: 9, borderRadius: 4.5, backgroundColor: BU.cats[r.cat].color }} />
                   <View style={{ flex: 1, minWidth: 0 }}>
@@ -169,7 +159,7 @@ export default function ReportScreen() {
                     <T style={{ fontSize: 10.5, color: ink(55) }}>{BU.cats[r.cat].ko + ' · ' + ((BU.clusters[r.cl] && BU.clusters[r.cl].ko) || r.cl)}</T>
                   </View>
                   <T style={{ fontSize: 11, color: ink(45) }}>›</T>
-                </Pressable>
+                </PressScale>
               ))}
             </View>
 

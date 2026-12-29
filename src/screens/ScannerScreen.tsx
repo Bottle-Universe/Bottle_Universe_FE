@@ -1,14 +1,15 @@
-import { useAtlasInsets } from '../theme/useAtlasInsets';
 // 라벨 스캐너 — 실시간 카메라(expo-camera) / 업로드 사진 / 모의 바틀 폴백 + 스캔 진행 UI
 // 레퍼런스: dc.html data-screen-label="스캐너" (192–264행) + renderVals() 스캐너 값들
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, BackHandler, Easing, Image, Platform, Pressable, StyleSheet, View, ViewStyle } from 'react-native';
+import { ActivityIndicator, Animated, BackHandler, Easing, Image, Platform, StyleSheet, View, ViewStyle } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import type { AvailableLenses, LensInfo } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
 import { C, ink, paper, radius, shadow } from '../theme/tokens';
-import { Btn, Overline, RoundBtn, T } from '../components/ui';
+import { useAtlasInsets } from '../theme/useAtlasInsets';
+import { Btn, Overline, RoundBtn, Segmented, T } from '../components/ui';
+import { FadePresence, Hideable, Press, Reveal, Swap, Tone } from '../components/Motion';
 import { PhotoCropper } from '../components/PhotoCropper';
 import { CheckIcon, HistoryIcon } from '../components/Icons';
 import { useBU } from '../state/store';
@@ -24,19 +25,7 @@ import { getAiConsent, setAiConsent, useAiConsent } from '../legal/aiConsent';
 import { tr } from '../i18n';
 
 const SLOW_SCAN_MS = 8000; // 보통 2~4초 걸린다(운영 서버 실측) — 이보다 길면 지연 안내로 바꾼다
-
-// bu-rise 등장 — translateY 16→0 + opacity 0→1
-function Rise({ children, duration = 300, style }: { children: React.ReactNode; duration?: number; style?: ViewStyle }) {
-  const v = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    Animated.timing(v, { toValue: 1, duration, easing: Easing.out(Easing.ease), useNativeDriver: true }).start();
-  }, [v, duration]);
-  return (
-    <Animated.View style={[style, { opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [16, 0] }) }] }]}>
-      {children}
-    </Animated.View>
-  );
-}
+const CAM_WAIT_MS = 1500; // 카메라가 준비됐다는 알림이 오지 않아도 이만큼 지나면 가림막을 걷는다
 
 // 진행 중 시안 점 — bu-blink 0.7s 무한
 function BlinkDot() {
@@ -54,28 +43,31 @@ function BlinkDot() {
   return <Animated.View style={{ width: 9, height: 9, borderRadius: 4.5, backgroundColor: C.accent, opacity: v }} />;
 }
 
-// 시안 스캔라인 — top 8%↔90% 1.5s ease-in-out 왕복 무한 + 글로우
+// 시안 스캔라인 — 위에서 8%↔90% 를 1.5s ease-in-out 으로 왕복 + 글로우. 사진을 준비하느라 앱이 바빠도 끊기지 않게 네이티브로 움직인다
 function ScanLine() {
-  const v = useRef(new Animated.Value(0)).current;
+  const v = useRef(new Animated.Value(0)).current, [h, setH] = useState(0);
   useEffect(() => {
     const loop = Animated.loop(
       Animated.sequence([
-        Animated.timing(v, { toValue: 1, duration: 750, easing: Easing.inOut(Easing.ease), useNativeDriver: false }),
-        Animated.timing(v, { toValue: 0, duration: 750, easing: Easing.inOut(Easing.ease), useNativeDriver: false }),
+        Animated.timing(v, { toValue: 1, duration: 750, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+        Animated.timing(v, { toValue: 0, duration: 750, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
       ]),
     );
     loop.start();
     return () => loop.stop();
   }, [v]);
   return (
-    <Animated.View
-      pointerEvents="none"
-      style={{
-        position: 'absolute', left: '9%', right: '9%', height: 2, backgroundColor: C.accent,
-        top: v.interpolate({ inputRange: [0, 1], outputRange: ['8%', '90%'] }),
-        shadowColor: C.accent, shadowOpacity: 0.65, shadowRadius: 7, shadowOffset: { width: 0, height: 0 }, elevation: 6,
-      }}
-    />
+    <View pointerEvents="none" onLayout={(e) => setH(e.nativeEvent.layout.height)} style={{ flex: 1 }}>
+      {h > 0 && (
+        <Animated.View
+          style={{
+            position: 'absolute', left: '9%', right: '9%', top: 0, height: 2, backgroundColor: C.accent,
+            transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [h * 0.08, h * 0.9] }) }],
+            shadowColor: C.accent, shadowOpacity: 0.65, shadowRadius: 7, shadowOffset: { width: 0, height: 0 }, elevation: 6,
+          }}
+        />
+      )}
+    </View>
   );
 }
 
@@ -131,16 +123,10 @@ function MockBottle() {
 // 뷰파인더 위 반투명 액션 버튼 (카메라 다시 연결 / 사진으로 스캔)
 function CamBtn({ label, onPress }: { label: string; onPress: () => void }) {
   return (
-    <Pressable
-      accessibilityRole="button" hitSlop={10}
-      onPress={onPress}
-      style={({ pressed }) => [
-        { paddingVertical: 6, paddingHorizontal: 13, borderRadius: 14, borderWidth: 1, borderColor: 'rgba(246,244,240,0.55)', backgroundColor: 'rgba(0,0,0,0.35)' },
-        pressed && { transform: [{ scale: 0.96 }] },
-      ]}
-    >
+    <Press accessibilityRole="button" hitSlop={10} onPress={onPress}
+      style={{ paddingVertical: 6, paddingHorizontal: 13, borderRadius: 14, borderWidth: 1, borderColor: 'rgba(246,244,240,0.55)', backgroundColor: 'rgba(0,0,0,0.35)' }}>
       <T style={{ fontSize: 11, letterSpacing: 11 * 0.03, color: '#f6f4f0' }}>{label}</T>
-    </Pressable>
+    </Press>
   );
 }
 
@@ -217,6 +203,7 @@ export default function ScannerScreen() {
   const [loadingPhoto, setLoadingPhoto] = useState(false); // 앨범을 연 순간부터 자르기 화면이 뜰 때까지
   const [shot, setShot] = useState<string | null>(null); // 방금 촬영한 원본 — 전송용 사진이 준비되기 전부터 화면을 멈춰 보여 준다
   const [prepError, setPrepError] = useState<string | null>(null);
+  const [camLive, setCamLive] = useState(false); // 카메라 화면이 나오기 시작했는지 — 그 전에는 모의 바틀로 가려 두었다가 서서히 걷는다
 
   useEffect(() => () => {
     mountedRef.current = false;
@@ -256,6 +243,7 @@ export default function ScannerScreen() {
   };
 
   const handleCameraReady = () => {
+    setCamLive(true);
     if (Platform.OS !== 'ios') return;
     camRef.current?.getAvailableLensesAsync().then((lenses) => {
       if (lenses.length) handleLensesChanged({ lenses });
@@ -580,6 +568,11 @@ export default function ScannerScreen() {
   // 사진을 고르면 카메라 대신 자르기 화면을 보여 준다
   const photoMode = st.photo != null && st.photoSize != null;
   const showCam = signedIn && st.camOn && !photoMode;
+  useEffect(() => {
+    if (!showCam) { setCamLive(false); return; }
+    const t = setTimeout(() => setCamLive(true), CAM_WAIT_MS);
+    return () => clearTimeout(t);
+  }, [showCam]);
   // 촬영한 뒤 결과창을 닫을 때까지 카메라 위에 덮어 둘 사진. 원본은 전송을 시작하면 파일이 지워지므로 전송한 사진(capture)을 그 위에 겹친다.
   const sent = st.scanning || st.scanReady || st.scanResultOn;
   const frozen = photoMode ? [] : [preparing || sent ? shot : null, sent ? st.capture : null].filter((u): u is string => !!u);
@@ -602,19 +595,19 @@ export default function ScannerScreen() {
   const notices = (
     <>
       {prepError && (
-        <View style={{ alignItems: 'center', gap: 6, paddingHorizontal: 14, paddingVertical: 8, marginHorizontal: 14, borderRadius: 14, backgroundColor: 'rgba(6,7,11,0.82)', borderWidth: 1, borderColor: 'rgba(248,247,255,0.18)' }}>
+        <Reveal dy={6} style={{ alignItems: 'center', gap: 6, paddingHorizontal: 14, paddingVertical: 8, marginHorizontal: 14, borderRadius: 14, backgroundColor: 'rgba(6,7,11,0.82)', borderWidth: 1, borderColor: 'rgba(248,247,255,0.18)' }}>
           <T style={{ fontSize: 12, color: '#f6f4f0', textAlign: 'center', lineHeight: 17 }}>
             {prepError}
           </T>
-        </View>
+        </Reveal>
       )}
       {(declinedBanner || aiConsent === 'denied') && (
-        <View style={{ alignItems: 'center', gap: 6, paddingHorizontal: 14, paddingVertical: 8, marginHorizontal: 14, borderRadius: 14, backgroundColor: 'rgba(6,7,11,0.78)', borderWidth: 1, borderColor: 'rgba(248,247,255,0.14)' }}>
+        <Reveal dy={6} style={{ alignItems: 'center', gap: 6, paddingHorizontal: 14, paddingVertical: 8, marginHorizontal: 14, borderRadius: 14, backgroundColor: 'rgba(6,7,11,0.78)', borderWidth: 1, borderColor: 'rgba(248,247,255,0.14)' }}>
           <T style={{ fontSize: 12, color: C.muted, textAlign: 'center', lineHeight: 17 }}>
             {tr('AI label scan is off. Search for bottles by name instead.', '외부 AI 라벨 스캔을 거부해 사진을 전송하지 않아요. 이름 검색으로 바틀을 찾아보세요.')}
           </T>
           <CamBtn label={tr('Search by name', '이름으로 검색하기')} onPress={goNameSearch} />
-        </View>
+        </Reveal>
       )}
     </>
   );
@@ -623,7 +616,7 @@ export default function ScannerScreen() {
     <View style={{ flex: 1 }}>
       {/* 헤더 — 자르는 중에는 한 줄로 줄여 사진을 크게 보여 준다 */}
       {photoMode ? (
-        <View style={{ paddingTop: insets.headerTop - 8, paddingLeft: 10, paddingRight: 10 + insets.headerRight, flexDirection: 'row', alignItems: 'center' }}>
+        <Reveal key="crop" dy={0} style={{ paddingTop: insets.headerTop - 8, paddingLeft: 10, paddingRight: 10 + insets.headerRight, flexDirection: 'row', alignItems: 'center' }}>
           <View style={{ flex: 1, alignItems: 'flex-start' }}>
             <Btn kind="ghost" disabled={busy} label={tr('‹ Camera', '‹ 카메라')} onPress={backToCamera} />
           </View>
@@ -631,9 +624,9 @@ export default function ScannerScreen() {
           <View style={{ flex: 1, alignItems: 'flex-end' }}>
             <Btn kind="ghost" disabled={busy || wholePhoto} label={tr('Reset', '초기화')} onPress={() => set({ photoCrop: null })} textStyle={{ color: C.accent700 }} />
           </View>
-        </View>
+        </Reveal>
       ) : (
-      <View style={{ paddingTop: insets.headerTop, paddingLeft: 20, paddingRight: 20 + insets.headerRight, paddingBottom: 6 }}>
+      <Reveal key="scan" dy={0} style={{ paddingTop: insets.headerTop, paddingLeft: 20, paddingRight: 20 + insets.headerRight, paddingBottom: 6 }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' }}>
           <Overline>Bottle Universe</Overline>
           <T style={{ fontSize: 10, letterSpacing: 10 * 0.06, color: ink(55) }}>{frozen.length ? 'PHOTO' : showCam ? 'LIVE' : ''}</T>
@@ -645,19 +638,14 @@ export default function ScannerScreen() {
         {/* 스캔 기록은 서버 계정에 있어 로그인한 계정만 */}
         {isSignedIn(st.profile) && (
           <RoundBtn label={tr('Scan history', '스캔 기록')} onPress={() => set({ page: 'scans' })} style={{ position: 'absolute', right: 20 + insets.headerRight, top: insets.headerTop + 24 }}>
-            <HistoryIcon size={20} color={C.text} />
+            {() => <HistoryIcon size={20} color={C.text} />}
           </RoundBtn>
         )}
-      </View>
+      </Reveal>
       )}
 
       {/* 뷰파인더 */}
       <View style={{ flex: 1, marginTop: photoMode ? 6 : 12, marginHorizontal: photoMode ? 0 : 16, minHeight: 180, borderRadius: photoMode ? 0 : radius, overflow: 'hidden' }}>
-        {!photoMode && <LinearGradient
-          colors={['#101018', '#302833', '#0e0e14']} locations={[0, 0.55, 1]}
-          start={{ x: 0.33, y: 0.03 }} end={{ x: 0.67, y: 0.97 }}
-          style={StyleSheet.absoluteFill}
-        />}
         {showCam && (
           <CameraView
             ref={camRef}
@@ -670,114 +658,99 @@ export default function ScannerScreen() {
             onMountError={() => set({ camOn: false, camErr: 'nocam' })}
           />
         )}
-        {[...new Set(frozen)].map((uri) => (
-          <Image key={uri} source={{ uri }} resizeMode="cover" fadeDuration={0} accessibilityLabel={tr('Captured photo', '촬영한 사진')} style={StyleSheet.absoluteFill} />
-        ))}
-        {photoMode && (
-          <PhotoCropper
-            uri={st.photo!} size={st.photoSize!} crop={st.photoCrop ?? FULL_CROP} disabled={busy}
-            onChange={(box) => set({ photoCrop: isFullCrop(box) ? null : box })}
+        {/* 카메라가 켜지는 동안(그리고 카메라가 없을 때) 앞을 가리는 모의 바틀. 화면이 나오기 시작하면 서서히 걷힌다 */}
+        <FadePresence show={!photoMode && !(showCam && camLive)} duration={340} style={StyleSheet.absoluteFill}>
+          <LinearGradient
+            colors={['#101018', '#302833', '#0e0e14']} locations={[0, 0.55, 1]}
+            start={{ x: 0.33, y: 0.03 }} end={{ x: 0.67, y: 0.97 }}
+            style={StyleSheet.absoluteFill}
           />
+          <MockBottle />
+        </FadePresence>
+        {/* 찍은 사진은 누른 순간 바로 멈춰 보이고, 끝나면 서서히 걷힌다 */}
+        <Swap id={frozen.length ? 'shot' : null} enter={false} sink={0} out={240} style={StyleSheet.absoluteFill}>
+          {[...new Set(frozen)].map((uri) => (
+            <Image key={uri} source={{ uri }} resizeMode="cover" fadeDuration={0} accessibilityLabel={tr('Captured photo', '촬영한 사진')} style={StyleSheet.absoluteFill} />
+          ))}
+        </Swap>
+        {photoMode && (
+          <Reveal dy={0} style={StyleSheet.absoluteFill}>
+            <PhotoCropper
+              uri={st.photo!} size={st.photoSize!} crop={st.photoCrop ?? FULL_CROP} disabled={busy}
+              onChange={(box) => set({ photoCrop: isFullCrop(box) ? null : box })}
+            />
+          </Reveal>
         )}
-        {!showCam && !photoMode && <MockBottle />}
 
-        {!photoMode && <FrameGuide />}
+        <FadePresence show={!photoMode} duration={220} through style={StyleSheet.absoluteFill}><FrameGuide /></FadePresence>
 
-        {st.scanning && <ScanLine />}
-        {st.scanning && (
-          <Rise duration={300} style={{ position: 'absolute', left: 12, right: 12, bottom: 12 }}>
-            <ScanProgress startedAt={st.scanStartedAt} onCancel={cancelScan} />
-          </Rise>
-        )}
+        <FadePresence show={st.scanning} duration={220} through style={StyleSheet.absoluteFill}><ScanLine /></FadePresence>
+        <Swap id={st.scanning ? 'scan' : null} ms={340} style={{ position: 'absolute', left: 12, right: 12, bottom: 12 }}>
+          <ScanProgress startedAt={st.scanStartedAt} onCancel={cancelScan} />
+        </Swap>
 
-        {signedIn && !st.scanning && !photoMode && !loadingPhoto && !frozen.length && (
-          <View style={{ position: 'absolute', bottom: 14, left: 0, right: 0, alignItems: 'center', gap: 10 }}>
-            {showCam && lensOptions.length > 1 && (
-              <View
+        <Swap id={signedIn && !st.scanning && !photoMode && !loadingPhoto && !frozen.length ? 'aim' : null} dy={0} sink={0} ms={260} out={160} through
+          style={{ position: 'absolute', bottom: 14, left: 0, right: 0, alignItems: 'center', gap: 10 }}>
+          {showCam && lensOptions.length > 1 && (
+            <Reveal dy={0}>
+              <Segmented solid role="button" value={selectedLens ?? ''} options={lensOptions.map((o) => ({ key: o.type, label: o.label() }))} onChange={setSelectedLens} each={46} round={20} fontSize={12} padY={8}
+                style={{ backgroundColor: 'rgba(6,7,11,0.58)', borderWidth: 1, borderColor: 'rgba(248,247,255,0.16)' }} />
+            </Reveal>
+          )}
+          <Tone on={captionText} style={{ alignSelf: 'stretch' }}>
+            {(caption) => (
+              <T
                 style={{
-                  flexDirection: 'row', alignItems: 'center', gap: 4, padding: 3, borderRadius: 20,
-                  backgroundColor: 'rgba(6,7,11,0.58)', borderWidth: 1, borderColor: 'rgba(248,247,255,0.16)',
+                  textAlign: 'center', fontSize: 13, paddingHorizontal: 20,
+                  color: 'rgba(246,244,240,0.72)',
+                  textShadowColor: 'rgba(0,0,0,0.6)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4,
                 }}
               >
-                {lensOptions.map((opt) => {
-                  const active = selectedLens === opt.type;
-                  const lbl = opt.label();
-                  return (
-                    <Pressable
-                      key={opt.type}
-                      accessibilityRole="button"
-                      accessibilityLabel={lbl}
-                      accessibilityState={{ selected: active }}
-                      onPress={() => setSelectedLens(opt.type)}
-                      style={({ pressed }) => [
-                        {
-                          minWidth: 40, height: 30, paddingHorizontal: 10, borderRadius: 15,
-                          alignItems: 'center', justifyContent: 'center',
-                          backgroundColor: active ? C.accent : 'transparent',
-                        },
-                        pressed && { opacity: 0.75 },
-                      ]}
-                    >
-                      <T sb style={{ fontSize: 12, color: active ? C.night : '#f6f4f0' }}>{lbl}</T>
-                    </Pressable>
-                  );
-                })}
-              </View>
+                {caption}
+              </T>
             )}
-            <T
-              style={{
-                textAlign: 'center', fontSize: 13, paddingHorizontal: 20,
-                color: 'rgba(246,244,240,0.72)',
-                textShadowColor: 'rgba(0,0,0,0.6)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4,
-              }}
-            >
-              {captionText}
-            </T>
-            {notices}
-            {showCamActions && (
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                {showRetry && (
-                  <CamBtn
-                    label={tr('Reconnect camera', '카메라 다시 연결')}
-                    onPress={() => {
-                      set({ camErr: null });
-                      void startCam();
-                    }}
-                  />
-                )}
-                <CamBtn label={tr('Scan from photo', '사진으로 스캔')} onPress={() => void pickPhoto()} />
-              </View>
-            )}
-          </View>
-        )}
+          </Tone>
+          {notices}
+          {showCamActions && (
+            <Reveal dy={6} style={{ flexDirection: 'row', gap: 8 }}>
+              {showRetry && (
+                <CamBtn
+                  label={tr('Reconnect camera', '카메라 다시 연결')}
+                  onPress={() => {
+                    set({ camErr: null });
+                    void startCam();
+                  }}
+                />
+              )}
+              <CamBtn label={tr('Scan from photo', '사진으로 스캔')} onPress={() => void pickPhoto()} />
+            </Reveal>
+          )}
+        </Swap>
 
-        {loadingPhoto && (
-          <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', gap: 14, backgroundColor: paper(72) }]}>
-            <ActivityIndicator color={C.accent} />
-            <T accessibilityLiveRegion="polite" style={{ fontSize: 14 }}>{tr('Loading photo…', '사진 불러오는 중…')}</T>
-            <CamBtn label={tr('Cancel', '취소')} onPress={cancelPick} />
-          </View>
-        )}
+        <Swap id={loadingPhoto ? 'loading' : null} dy={0} sink={0} ms={200} style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', gap: 14, backgroundColor: paper(72) }]}>
+          <ActivityIndicator color={C.accent} />
+          <T accessibilityLiveRegion="polite" style={{ fontSize: 14 }}>{tr('Loading photo…', '사진 불러오는 중…')}</T>
+          <CamBtn label={tr('Cancel', '취소')} onPress={cancelPick} />
+        </Swap>
       </View>
 
       {photoMode ? (
         // 자르기 화면 조작 — 셔터 대신 무엇을 보내는지 적힌 버튼. 스캔을 시작하면 이 자리에 탭 바가 다시 나오므로,
         // 사진 크기가 바뀌지 않게 자리는 그대로 두고 보이지만 않게 한다.
-        <View
-          pointerEvents={st.scanning ? 'none' : 'auto'} accessibilityElementsHidden={st.scanning} importantForAccessibility={st.scanning ? 'no-hide-descendants' : 'auto'}
-          style={{ paddingTop: 14, paddingHorizontal: 16, paddingBottom: insets.bottom + 6, gap: 4, opacity: st.scanning ? 0 : 1 }}
-        >
-          {!st.scanning && notices}
-          <Btn
-            block disabled={busy}
-            label={preparing ? tr('Preparing photo…', '사진 준비 중…') : wholePhoto ? tr('Scan whole photo', '사진 전체 스캔') : tr('Scan this area', '이 부분 스캔')}
-            onPress={onShutter}
-          />
-          <Btn kind="ghost" disabled={busy} label={tr('Choose another photo', '다른 사진 고르기')} onPress={pickPhoto} style={{ alignSelf: 'center' }} />
-        </View>
+        <Reveal key="crop" dy={8}>
+          <Hideable hidden={st.scanning} out={160} back={260} style={{ paddingTop: 14, paddingHorizontal: 16, paddingBottom: insets.bottom + 6, gap: 4 }}>
+            {!st.scanning && notices}
+            <Btn
+              block disabled={busy}
+              label={preparing ? tr('Preparing photo…', '사진 준비 중…') : wholePhoto ? tr('Scan whole photo', '사진 전체 스캔') : tr('Scan this area', '이 부분 스캔')}
+              onPress={onShutter}
+            />
+            <Btn kind="ghost" disabled={busy} label={tr('Choose another photo', '다른 사진 고르기')} onPress={pickPhoto} style={{ alignSelf: 'center' }} />
+          </Hideable>
+        </Reveal>
       ) : !signedIn ? (
         // 로그인 전 — 셔터 자리에서 찍기 전에 먼저 알린다. 로그인하지 않아도 되는 이름 검색을 함께 둔다
-        <View style={{ paddingTop: 16, paddingHorizontal: 22, paddingBottom: insets.bottom + 80, gap: 4 }}>
+        <Reveal key="login" dy={8} style={{ paddingTop: 16, paddingHorizontal: 22, paddingBottom: insets.bottom + 80, gap: 4 }}>
           <T style={{ fontSize: 14, lineHeight: 20, color: C.muted, textAlign: 'center', marginBottom: 10 }}>
             {tr('Log in to scan labels. You can search by name without logging in.', '라벨 스캔은 로그인하면 쓸 수 있어요.\n이름 검색은 로그인하지 않아도 돼요.')}
           </T>
@@ -788,36 +761,29 @@ export default function ScannerScreen() {
           )}
           <Btn block label={tr('Log in', '로그인하기')} onPress={goLogin} />
           <Btn kind="ghost" label={tr('Search by name', '이름으로 검색하기')} onPress={goNameSearch} style={{ alignSelf: 'center' }} />
-        </View>
+        </Reveal>
       ) : (
-      <>
-      {/* 셔터 */}
-      <View style={{ paddingTop: 16, paddingBottom: insets.bottom + 80, alignItems: 'center', gap: 8 }}>
+      // 셔터
+      <Reveal key="shutter" dy={8} style={{ paddingTop: 16, paddingBottom: insets.bottom + 80, alignItems: 'center', gap: 8 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
-        <Pressable accessibilityRole="button" disabled={busy} onPress={() => void pickPhoto()} style={{ flex: 1, alignItems: 'center', paddingVertical: 14 }}>
+        <Press accessibilityRole="button" disabled={busy} dim={busy} onPress={() => void pickPhoto()} style={{ flex: 1, alignItems: 'center', paddingVertical: 14 }}>
           <T style={{ color: C.accent700 }}>{tr('Photos', '사진첩')}</T>
-        </Pressable>
-        <Pressable
+        </Press>
+        <Press
           accessibilityRole="button" accessibilityLabel={tr("Scan a label", "라벨 스캔")}
-          onPress={() => void onShutter()}
-          disabled={busy}
-          style={({ pressed }) => [
-            { width: 64, height: 64, borderRadius: 32, borderWidth: 2.5, borderColor: C.accent, backgroundColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
-            busy && { opacity: 0.45 },
-            pressed && !busy && { transform: [{ scale: 0.94 }] },
-          ]}
+          onPress={() => void onShutter()} disabled={busy} dim={busy} scaleTo={0.9}
+          style={{ width: 64, height: 64, borderRadius: 32, borderWidth: 2.5, borderColor: C.accent, alignItems: 'center', justifyContent: 'center' }}
         >
           <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: C.accent }} />
-        </Pressable>
-        <Pressable accessibilityRole="button" disabled={busy} onPress={goNameSearch} style={{ flex: 1, alignItems: 'center', paddingVertical: 14 }}>
+        </Press>
+        <Press accessibilityRole="button" disabled={busy} dim={busy} onPress={goNameSearch} style={{ flex: 1, alignItems: 'center', paddingVertical: 14 }}>
           <T style={{ color: C.accent700 }}>{tr('Search', '이름 검색')}</T>
-        </Pressable>
+        </Press>
         </View>
         <T style={{ fontSize: 12, color: C.muted }}>
           {st.scanning ? tr('Recognizing…', '인식 중…') : preparing ? tr('Preparing photo…', '사진 준비 중…') : tr('Tap to identify label', '눌러서 라벨 인식')}
         </T>
-      </View>
-      </>
+      </Reveal>
       )}
 
       <AiConsentModal

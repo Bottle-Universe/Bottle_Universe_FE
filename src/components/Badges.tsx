@@ -1,27 +1,32 @@
 // 배지 모음(나 탭) — 딴 배지는 빛나는 메달, 아직인 배지는 얼마나 왔는지를 둘레에 채워 보여 준다. 누르면 아래에 설명과 바로 가기가 열린다.
-import React, { useState } from 'react';
-import { Animated, View } from 'react-native';
+import React, { useRef, useState } from 'react';
+import { Animated, StyleSheet, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 import type { QuestAction, QuestRow } from '../data/quests';
 import { tr } from '../i18n';
 import { useBU } from '../state/store';
 import { C, ink, shadow } from '../theme/tokens';
 import { QuestIcon } from './Icons';
-import { PressScale, Reveal, useGrow } from './Motion';
+import { FadePresence, PressScale, Reveal, useGrow } from './Motion';
 import { Btn, Card, ProgressBar, T, Tag } from './ui';
 
 const COLS = 4, GAP = 4;
 
-// onReveal 은 설명이 놓였을 때 — 탭 바에 가리지 않게 화면이 끝까지 내려간다
-export function Badges({ quests, width, onReveal }: { quests: QuestRow[]; width: number; onReveal: () => void }) {
+// onReveal 은 설명이 놓였을 때 — 탭 바에 가리지 않게 화면이 끝까지 내려간다. onFold 는 설명을 접을 때, 그 높이와 함께
+export function Badges({ quests, width, onReveal, onFold }: { quests: QuestRow[]; width: number; onReveal: () => void; onFold: (h: number) => void }) {
   const [pick, setPick] = useState<string | null>(null), open = quests.find((q) => q.ic === pick);
+  const last = useRef(open), h = useRef(0), about = open ?? last.current; // 접히며 흐려지는 동안 보여 줄 마지막 설명
+  if (open) last.current = open;
+  const choose = (ic: string) => { if (ic === pick) onFold(h.current); setPick(ic === pick ? null : ic); };
   const tile = Math.floor((width - GAP * (COLS - 1)) / COLS);
   return (
     <>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: GAP }}>
-        {quests.map((q) => <Badge key={q.ic} q={q} w={tile} on={q.ic === pick} onPress={() => setPick(q.ic === pick ? null : q.ic)} />)}
+        {quests.map((q) => <Badge key={q.ic} q={q} w={tile} on={q.ic === pick} onPress={() => choose(q.ic)} />)}
       </View>
-      {open && <View key={open.ic} onLayout={onReveal}><About q={open} /></View>}
+      <FadePresence show={!!open} duration={240}>
+        {about && <View key={about.ic} onLayout={(e) => { h.current = e.nativeEvent.layout.height; onReveal(); }}><About q={about} /></View>}
+      </FadePresence>
     </>
   );
 }
@@ -46,7 +51,8 @@ function Badge({ q, w, on, onPress }: { q: QuestRow; w: number; on: boolean; onP
   const state = q.done ? tr('Earned', '획득') : `${q.cur} / ${q.max}`;
   return (
     <PressScale onPress={onPress} accessibilityRole="button" accessibilityState={{ expanded: on }} accessibilityLabel={`${q.name}, ${state}`}
-      style={{ width: w, alignItems: 'center', paddingVertical: 12, paddingHorizontal: 4, borderRadius: 18, backgroundColor: on ? C.elevated : 'transparent' }}>
+      style={{ width: w, alignItems: 'center', paddingVertical: 12, paddingHorizontal: 4 }}>
+      <FadePresence show={on} duration={180} style={StyleSheet.absoluteFill}><View style={{ flex: 1, borderRadius: 18, backgroundColor: C.elevated }} /></FadePresence>
       {q.done ? (
         <View style={[{ width: 58, height: 58, borderRadius: 29, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' }, shadow.md, { shadowColor: '#ffd9a8', shadowOpacity: 0.45, shadowRadius: 14 }]}>
           <QuestIcon ic={q.ic} size={26} color={C.night} />

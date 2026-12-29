@@ -1,4 +1,3 @@
-import { Cosmos } from '../components/Cosmos';
 // InsightsScreen — 관리자·분석가 인사이트 콘솔 (인앱, 로컬 이벤트 집계).
 // 요구명세 A1(커버리지)·A3(믹스)·A4(퍼널)·A5(경로/신뢰도)의 MVP 슬라이스.
 // 집계 뷰만 표시(개인 식별 없음) — 실 백엔드 집계·k-익명·RBAC는 Phase 2.
@@ -9,7 +8,8 @@ import { computeInsights, Insights, MixItem, FunnelStep } from '../analytics/ins
 import { useBU } from '../state/store';
 import { parentPage } from '../state/pages';
 import { C, ink, radius } from '../theme/tokens';
-import { Btn, CLOSE_BAR_H, CloseBar, NewsRule, Overline, T, useBarScroll } from '../components/ui';
+import { Cosmos } from '../components/Cosmos';
+import { Btn, CLOSE_BAR_H, CloseBar, NewsRule, Overline, ProgressBar, T, useBarScroll } from '../components/ui';
 import { locale, tr } from '../i18n';
 
 const pctS = (x: number) => Math.round(x * 100) + '%';
@@ -30,9 +30,7 @@ function BarRow({ label, value, max, color, sub }: { label: string; value: numbe
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8 }}>
       <T style={{ fontSize: 11.5, color: C.text, width: 88 }} numberOfLines={1}>{label}</T>
-      <View style={{ flex: 1, height: 12, backgroundColor: ink(6), borderRadius: 3, overflow: 'hidden' }}>
-        <View style={{ width: `${w}%`, height: '100%', backgroundColor: color, borderRadius: 3 }} />
-      </View>
+      <ProgressBar pct={w} color={color} height={12} round={3} style={{ flex: 1, backgroundColor: ink(6) }} />
       <T sb style={{ fontSize: 11.5, color: ink(75), width: sub ? 62 : 34, textAlign: 'right' }}>
         {value.toLocaleString(locale())}{sub ? ' · ' + sub : ''}
       </T>
@@ -54,9 +52,7 @@ function Funnel({ steps }: { steps: FunnelStep[] }) {
               <T sb style={{ fontSize: 13, color: C.text }}>{s.count.toLocaleString(locale())}</T>
               {i > 0 && <T style={{ fontSize: 10.5, color: C.accent700 }}>{tr('conv. ', '전환 ') + pctS(s.pct)}</T>}
             </View>
-            <View style={{ height: 14, backgroundColor: ink(6), borderRadius: 3, overflow: 'hidden', marginTop: 4 }}>
-              <View style={{ width: `${w}%`, height: '100%', backgroundColor: C.accent, borderRadius: 3, opacity: 1 - i * 0.22 }} />
-            </View>
+            <ProgressBar pct={w} height={14} round={3} style={{ backgroundColor: ink(6), marginTop: 4 }}><View style={{ flex: 1, backgroundColor: C.accent, opacity: 1 - i * 0.22 }} /></ProgressBar>
           </View>
         );
       })}
@@ -73,9 +69,7 @@ function Meter({ label, value, total, color }: { label: string; value: number; t
         <T style={{ fontSize: 11.5, color: C.text }}>{label}</T>
         <T sb style={{ fontSize: 12, color: ink(78) }}>{value} <T style={{ fontSize: 10.5, color: ink(45) }}>/ {total} · {Math.round(w)}%</T></T>
       </View>
-      <View style={{ height: 8, backgroundColor: ink(6), borderRadius: 3, overflow: 'hidden', marginTop: 5 }}>
-        <View style={{ width: `${w}%`, height: '100%', backgroundColor: color, borderRadius: 3 }} />
-      </View>
+      <ProgressBar pct={w} color={color} height={8} round={3} style={{ backgroundColor: ink(6), marginTop: 5 }} />
     </View>
   );
 }

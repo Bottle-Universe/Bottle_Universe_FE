@@ -23,7 +23,7 @@ import { clearRatings, loadRatings } from '../reviews/mine';
 import { setAiConsentScope } from '../legal/aiConsent';
 import { NO_PHOTO, closeAuthPatch, openAuthPatch, resetScanPatch } from './authNav';
 import type { CropBox, Size } from '../scan/crop';
-import { motionReduced } from '../components/Motion';
+import { Leaving, motionReduced } from '../components/Motion';
 import * as Linking from 'expo-linking';
 import { Platform } from 'react-native';
 import { tr } from '../i18n';
@@ -1044,6 +1044,14 @@ export function useBU(): StoreValue {
   const v = useContext(Ctx);
   if (!v) throw new Error('useBU must be used within BUProvider');
   return v;
+}
+
+// 물러나거나 다른 화면에 가려진 화면 — 마지막 상태를 붙잡아 둔다. 사라지는 동안 계정이 바뀌거나 술이 기록돼도 내용이 바뀌어 번쩍이지 않게.
+// 물러나는 중인지는 바깥의 Swap 이 알려 준다(Leaving). 다른 까닭으로 붙잡을 때는 on
+export function Still({ on = false, children }: { on?: boolean; children: React.ReactNode }) {
+  const live = useContext(Ctx), kept = useRef(live), leaving = useContext(Leaving);
+  if (!on && !leaving) kept.current = live;
+  return <Ctx.Provider value={kept.current}>{children}</Ctx.Provider>;
 }
 
 // 공용 파생 헬퍼 — 여러 화면에서 반복되는 계산

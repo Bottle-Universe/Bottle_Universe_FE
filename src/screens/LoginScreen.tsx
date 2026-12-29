@@ -8,7 +8,7 @@ import { useBU } from '../state/store';
 import { Btn, Field, FormNotice, OrDivider, T } from '../components/ui';
 import { AppleSignInButton, SocialButton } from '../components/SocialButton';
 import { EMAIL_AUTH_ENABLED } from '../auth/features';
-import { Reveal } from '../components/Motion';
+import { Press, Reveal } from '../components/Motion';
 import { openPrivacyPolicy, openSupportPage } from '../legal/privacy';
 import { tr } from '../i18n';
 
@@ -51,8 +51,8 @@ export default function LoginScreen() {
       <Reveal index={1} style={{ gap: 14, paddingHorizontal: 10 }}>
         {social}
 
-        {st.authNotice ? <FormNotice tone="info">{st.authNotice}</FormNotice> : null}
-        {st.authError ? <FormNotice tone="error">{st.authError}</FormNotice> : null}
+        {st.authNotice ? <Reveal dy={6}><FormNotice tone="info">{st.authNotice}</FormNotice></Reveal> : null}
+        {st.authError ? <Reveal key={st.authError} dy={6}><FormNotice tone="error">{st.authError}</FormNotice></Reveal> : null}
         {st.authError && st.authErrorSupport ? (
           <Btn
             kind="ghost"
@@ -117,13 +117,11 @@ export default function LoginScreen() {
           </>
         )}
 
-        <Pressable accessibilityRole="button" onPress={login} disabled={!!busy} hitSlop={6}
-          style={({ pressed }) => [{ minHeight: 50, marginTop: -6, alignItems: 'center', justifyContent: 'center' },
-            busy && { opacity: 0.45 }, pressed && { opacity: 0.6 }]}>
+        <Press accessibilityRole="button" onPress={login} disabled={!!busy} dim={!!busy} hitSlop={6} style={{ minHeight: 50, marginTop: -6, alignItems: 'center', justifyContent: 'center' }}>
           <T sb style={{ fontSize: 15, color: C.muted, textAlign: 'center' }}>
             {tr('Continue as guest', '게스트로 둘러보기')}
           </T>
-        </Pressable>
+        </Press>
         <Pressable accessibilityRole="link" onPress={openPrivacyPolicy} hitSlop={8}
           style={({ pressed }) => [{ alignSelf: 'center', paddingVertical: 2, marginTop: -8, opacity: pressed ? 0.6 : 0.75 }]}>
           <T style={{ fontSize: 11.5, color: C.muted, textDecorationLine: 'underline' }}>

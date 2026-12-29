@@ -1,0 +1,115 @@
+// 쌓이는 화면과 넘어감 — 목록에서 상세를 열었다 닫으면 보던 자리로 돌아오고, 물러나는 것은 마지막 모습 그대로 사라진다. 실행: npm run test:state
+import { test, afterEach, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import React, { act } from 'react';
+import { mockFetch, reply } from '../auth/helpers.mjs';
+import * as asyncStore from '../auth/stubs/async-storage.mjs';
+import { Animated } from '../auth/stubs/react-native.mjs';
+
+process.env.EXPO_PUBLIC_API_URL = 'http://api.test';
+process.env.EXPO_PUBLIC_AUTH_API_URL = 'http://api.test';
+
+const { button, findProps, mount, text, unmount } = await import('./mount.mjs');
+const { default: Pages, turn } = await import('../../src/screens/Pages.tsx?flags=pub0,desc0');
+const { Swap, Tone } = await import('../../src/components/Motion.tsx');
+const { BU } = await import('../../src/data/bottles.ts');
+const { useBU } = await import('../../src/state/store.tsx');
+const { setLang } = await import('../../src/i18n/index.ts');
+
+const h = React.createElement;
+const rec = (id, n, over = {}) => ({ id, iso: '826', cat: 'whisky', cl: 'sherry', abv: 43, n, at: 1, ...over });
+const now = Animated.timing; // 테스트의 움직임은 시작하자마자 끝난다
+// 움직임이 끝나기 전의 모습을 보려고 붙들어 둔다. 돌려주는 함수를 부르면 붙들린 것이 차례로 끝난다
+function hold() {
+  let waiting = [];
+  Animated.timing = () => ({ start: (cb) => { waiting.push(cb); }, stop() {} });
+  return () => act(async () => { Animated.timing = now; for (let all = waiting; all.length; all = waiting) { waiting = []; all.forEach((cb) => cb?.({ finished: true })); } });
+}
+let get;
+const go = (patch) => act(async () => { get().set(patch); });
+
+beforeEach(() => { setLang('ko'); asyncStore.__reset(); mockFetch(async () => reply(404, { error: { code: 'not_found' } })); });
+afterEach(async () => { Animated.timing = now; await unmount(); BU.resetTasted([]); setLang('en'); });
+
+test('화면은 쌓인다 — 목록 위에 상세를 열면 목록은 밑에 남고, 돌아오면 상세만 물러난다', () => {
+  const show = (l) => l.map((x) => `${x.id}:${x.state}`).join(' ');
+  let l = turn([], 'scans', 'scans', 1);
+  assert.equal(show(l), 'scans:open');
+  l = turn(l, 'detail', 'detail:a', 2);
+  assert.equal(show(l), 'scans:open detail:a:open');
+  const similar = turn(l, 'detail', 'detail:b', 3);
+  assert.equal(show(similar), 'scans:open detail:a:spent detail:b:open', '비슷한 바틀은 앞의 상세를 대신한다');
+  assert.equal(show(turn(similar, 'scans', 'scans', 4)), 'scans:open detail:a:leaving detail:b:leaving', '닫으면 바로 목록이다');
+  assert.equal(show(turn(l, 'scans', 'scans', 4)), 'scans:open detail:a:leaving');
+  assert.equal(turn(l, 'scans', 'scans', 4)[0], l[0], '밑에 있던 목록은 그대로다');
+  assert.equal(show(turn(l, null, '', 4)), 'detail:a:leaving', '다 닫으면 가려져 있던 것은 스치지 않고 바로 치운다');
+  assert.equal(show(turn(turn(l, null, '', 4), 'settings', 'settings', 5)), 'detail:a:leaving settings:open', '닫히는 중에 다른 화면을 열 수 있다');
+});
+
+test('상세를 여는 동안 밑의 화면은 멈춰 있고, 돌아오면 지금 상태를 보여 준다', async () => {
+  const drunk = (n) => act(async () => { BU.resetTasted(['첫', '둘째', '셋째', '넷째'].slice(0, n).map((w, i) => rec(`whisky_t${i}`, `${w} 위스키`, { at: i + 1 }))); });
+  get = await mount(Pages);
+  await drunk(3);
+  await go((s) => ({ introOn: false, page: 'report', dataVersion: s.dataVersion + 1 }));
+  assert.ok(text().includes('취향 리포트') && text().includes('시음 3개'), text());
+  await go({ page: 'detail', detailId: 'whisky_t0', backTo: 'report' });
+  assert.ok(text().includes('취향 리포트') && text().includes('리뷰 쓰기'), `리포트 위에 상세가 있다: ${text()}`);
+  const under = findProps((p) => p.accessibilityElementsHidden === true && p.pointerEvents === 'none' && 'importantForAccessibility' in p);
+  assert.ok(under, '가려진 화면은 누르거나 읽을 수 없다');
+  await drunk(4);
+  await go((s) => ({ dataVersion: s.dataVersion + 1 }));
+  assert.ok(text().includes('시음 3개'), '밑에서는 다시 그리지 않는다');
+  await go({ page: 'report', backTo: null });
+  assert.ok(text().includes('시음 4개') && !text().includes('시음 3개'));
+  await go({ page: null });
+  assert.equal(text().trim(), '');
+});
+
+test('닫은 화면은 다 물러날 때까지 마지막 모습 그대로 남는다', async () => {
+  get = await mount(Pages);
+  await go({ introOn: false, page: 'settings' });
+  assert.ok(text().includes('언어'), text());
+  const finish = hold();
+  await go({ page: null });
+  assert.ok(text().includes('언어'), '사라지는 동안에도 비지 않는다');
+  assert.ok(findProps((p) => p.pointerEvents === 'none' && p.accessibilityElementsHidden), '사라지는 동안에는 눌리지 않는다');
+  await finish();
+  assert.equal(text().trim(), '');
+});
+
+// st.q 가 가리키는 카드를 보여 준다
+const Card = () => { const { st } = useBU(); return h(Swap, { id: st.q || null, sheet: st.searchOn }, h('span', null, `카드 ${st.q}`)); };
+
+test('보여 줄 것이 바뀌면 앞의 것은 제 글자를 지닌 채 물러나고 새것이 들어온다', async () => {
+  for (const searchOn of [false, true]) {
+    get = await mount(Card);
+    await go({ q: '하나', searchOn });
+    assert.equal(text(), '카드 하나');
+    let finish = hold();
+    await go({ q: '둘' });
+    assert.equal(text(), '카드 하나 카드 둘');
+    await finish();
+    assert.equal(text(), '카드 둘');
+    finish = hold();
+    await go({ q: '' });
+    assert.equal(text(), '카드 둘', '닫혀도 빈 카드가 되지 않는다');
+    await go({ q: '셋' });
+    assert.equal(text(), '카드 둘 카드 셋', '물러나는 중에 다시 열 수 있다');
+    await finish();
+    assert.equal(text(), '카드 셋');
+    await unmount();
+  }
+});
+
+test('켬과 끔은 겹쳐 넘어가고, 끝나면 지금 모습만 남는다', async () => {
+  const Look = () => { const { st } = useBU(); return h(Tone, { on: st.filterOn }, (on) => h('button', { onPress: () => {}, accessibilityLabel: on ? '켬' : '끔' }, on ? '켬' : '끔')); };
+  get = await mount(Look);
+  await go({ filterOn: false });
+  assert.equal(text(), '끔');
+  const finish = hold();
+  await go({ filterOn: true });
+  assert.equal(text(), '켬 끔');
+  assert.ok(button('켬'));
+  await finish();
+  assert.equal(text(), '켬');
+});
