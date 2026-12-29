@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import { act } from 'react';
 import { loginBody, mockFetch, reply } from '../auth/helpers.mjs';
 import * as asyncStore from '../auth/stubs/async-storage.mjs';
+import { lists } from '../auth/stubs/atlas.mjs';
 import { native } from '../auth/stubs/expo.mjs';
+import { Animated, Keyboard } from '../auth/stubs/react-native.mjs';
 
 process.env.EXPO_PUBLIC_API_URL = 'http://api.test';
 process.env.EXPO_PUBLIC_AUTH_API_URL = 'http://api.test';
@@ -83,6 +85,35 @@ test('바라보는 곳의 이름은 별자리를 보고 있을 때만 띄운다 
     await act(async () => { get().set(open); }); assert.equal(area(), null, JSON.stringify(open));
     await act(async () => { get().set(close); }); assert.ok(area(), JSON.stringify(close));
   }
+});
+
+test('나라 시트에서 검색하면 시트가 키보드 위로 올라가고, 술을 열거나 시트를 떠나면 키보드도 내려간다', async (t) => {
+  const heard = {}, real = { add: Keyboard.addListener, dismiss: Keyboard.dismiss, timing: Animated.timing };
+  t.after(() => { Object.assign(Keyboard, { addListener: real.add, dismiss: real.dismiss }); Animated.timing = real.timing; lists.rows = []; });
+  let dropped = 0;
+  Keyboard.addListener = (name, fn) => { (heard[name] ??= new Set()).add(fn); return { remove: () => heard[name].delete(fn) }; };
+  Keyboard.dismiss = () => { dropped++; };
+  Animated.timing = (v, to) => ({ start(done) { v.setValue(to.toValue); done?.({ finished: true }); }, stop() {} });
+  lists.rows = [{ id: 'w_1', n: 'Beta', cat: 'whisky', cl: 'light', abv: 43, rg: null, src: null }];
+  await unmount(); get = await mount(UniverseScreen); await sky(3);
+  const set = (patch) => act(async () => { get().set(patch); });
+  const keyboard = (top) => act(async () => { for (const fn of heard[top ? 'keyboardDidShow' : 'keyboardDidHide']) fn({ endCoordinates: { screenY: top } }); });
+  const layer = () => findProps((p) => [p.style].flat(3).some((s) => s?.zIndex === 3 && s.transform));
+  const up = () => -[layer().style].flat(3).find((s) => s?.transform).transform[0].translateY._v;
+  const country = (id) => ({ id, name: id, ko: id, drunk: 0, total: 1 });
+  await set({ uniMode: 'globe' });
+  await act(async () => { layer().onLayout({ nativeEvent: { layout: { height: 844 } } }); });
+  await keyboard(508); assert.equal(up() + 0, 0, '위의 검색창이 부른 키보드에는 움직이지 않는다'); await keyboard(0);
+
+  await set({ country: country('826') }); await settle();
+  await keyboard(508);
+  assert.equal(844 - 14 - 78 - up(), 508 - 10, '시트의 아래 끝이 키보드 바로 위에');
+  await keyboard(0); assert.equal(up() + 0, 0, '키보드가 내려가면 제자리로');
+  dropped = 0;
+  await press('위스키 · 43%미시음›'); assert.deepEqual([get().st.page, dropped], ['detail', 1]);
+  await set({ page: null }); assert.equal(dropped, 1);
+  await set({ country: country('392') }); assert.equal(dropped, 2, '다른 나라');
+  await set({ country: null }); assert.equal(dropped, 3, '닫기');
 });
 
 test('별이 생기면 길잡이는 이름표 없이 작게 앉아 있다. 조작 안내는 없다', async () => {

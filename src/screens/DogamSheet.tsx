@@ -2,7 +2,7 @@
 // 미시음은 ???로 마스킹(카테고리·도수·지역만 힌트), 시음한 것은 공개. 등록은 라벨 스캔으로만 이뤄진다.
 // 데이터는 서버 기준(data/atlas.ts): 이름순 50개씩 + 주종 필터, 검색은 서버 /lookup. 서버에 못 닿으면 앱에 든 데이터(오프라인 대비).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Keyboard, Pressable, TextInput, View } from 'react-native';
 import { abvText } from '../data/abv';
 import { BU, Cat } from '../data/bottles';
 import { bus, CountryInfo } from '../lib/events';
@@ -204,6 +204,7 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
           placeholder={tr('Search by name or region', '이름이나 지역으로 검색')}
           placeholderTextColor={C.neutral400}
           autoCorrect={false}
+          returnKeyType="search"
           underlineColorAndroid="transparent"
           style={{
             marginTop: 10, fontFamily: font.regular, fontSize: 13, color: C.text,
@@ -236,7 +237,7 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
                 <Row
                   b={item}
                   tasted={isDrunk(item.id)}
-                  onOpen={() => set({ detailBottle: { ...item, iso }, detailId: item.id, detailNamed: null, page: 'detail', backTo: null })}
+                  onOpen={() => { Keyboard.dismiss(); set({ detailBottle: { ...item, iso }, detailId: item.id, detailNamed: null, page: 'detail', backTo: null }); }}
                 />
               )}
               ListEmptyComponent={

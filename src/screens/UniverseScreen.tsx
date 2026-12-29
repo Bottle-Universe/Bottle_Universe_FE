@@ -47,7 +47,7 @@ import type { WeekFind } from '../data/quests';
 import { C, GINK, NEON, font, ink, paper, shadow } from '../theme/tokens';
 import { BottleName } from '../components/BottleName';
 import { Btn, KEEP_WORDS, Overline, T } from '../components/ui';
-import { FadePresence, Press, Reveal, Swap, Tone } from '../components/Motion';
+import { FadePresence, Press, Reveal, Swap, Tone, useKeyboardLift } from '../components/Motion';
 import { FilterIcon, SearchIcon, ShareIcon } from '../components/Icons';
 import SkySwitch from '../components/SkySwitch';
 import DogamSheet from './DogamSheet';
@@ -397,7 +397,10 @@ export default function UniverseScreen() {
   const mySky = calm && sb && isDrunk(sb.id) ? sb : null;
   const guides = useGuides(mySky, accountId(st.profile), st.dataVersion, front);
 
-  const ctry = !dark && st.country ? st.country : null;
+  const ctry = !dark && st.country ? st.country : null, iso = ctry?.id;
+  // 나라 시트에서 검색하는 동안에는 시트가 키보드 위에 있고, 시트를 닫거나 다른 나라를 고르면 키보드도 함께 내려간다
+  const { lift: sheetLift, onLayout: onSheetRoom } = useKeyboardLift(insets.bottom + 78, 10, !!ctry);
+  useEffect(() => (iso ? () => Keyboard.dismiss() : undefined), [iso]);
   const showHint = !sb && !guides.picked && !st.searchOn && !st.filterOn && !ctry && !presenting && !gathering;
   // 국가를 고르거나 검색 중이면 헤더를 걷어 내 한 가지에 집중하게 한다(국가 이름·진행률은 시트가 보여 준다).
   const headerFade = useRef(new Animated.Value(ctry ? 0 : 1)).current, arrived = useRef(true);
@@ -739,9 +742,11 @@ export default function UniverseScreen() {
       </Swap>
 
       {/* 도감 시트 — 지구본에서 국가 선택 시 그 나라 바틀 열람 */}
-      <Swap id={ctry ? 'sheet' : null} sink={18} style={{ position: 'absolute', left: 12, right: 12, bottom: insets.bottom + 78, zIndex: 3, maxHeight: '40%' }}>
-        {ctry && <DogamSheet country={ctry} />}
-      </Swap>
+      <Animated.View pointerEvents="box-none" onLayout={onSheetRoom} style={[StyleSheet.absoluteFill, { zIndex: 3, transform: [{ translateY: sheetLift }] }]}>
+        <Swap id={ctry ? 'sheet' : null} sink={18} style={{ position: 'absolute', left: 12, right: 12, bottom: insets.bottom + 78, maxHeight: '40%' }}>
+          {ctry && <DogamSheet country={ctry} />}
+        </Swap>
+      </Animated.View>
     </View>
   );
 }

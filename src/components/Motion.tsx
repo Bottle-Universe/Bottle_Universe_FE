@@ -1,7 +1,7 @@
 // 공용 모션 — 모두 RN Animated(네이티브 드라이버)로 처리해 3D 렌더링과 프레임을 다투지 않게 한다.
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Dimensions, Easing, LayoutAnimation, Pressable, StyleSheet, View } from 'react-native';
-import type { LayoutChangeEvent, PressableProps, StyleProp, ViewStyle } from 'react-native';
+import { AccessibilityInfo, Animated, Dimensions, Easing, Keyboard, LayoutAnimation, Platform, Pressable, StyleSheet, View } from 'react-native';
+import type { KeyboardEvent, LayoutChangeEvent, PressableProps, StyleProp, ViewStyle } from 'react-native';
 
 export const ease = {
   out: Easing.bezier(0.22, 1, 0.36, 1), // 부드럽게 멈추는 기본 곡선
@@ -27,6 +27,24 @@ export function afterDraw(run: () => void) {
 export function play(a: Animated.CompositeAnimation, done?: () => void) {
   const drop = afterDraw(() => a.start(({ finished }) => { if (finished) done?.(); }));
   return () => { drop(); a.stop(); };
+}
+
+// 키보드가 올라오면 화면 아래에 놓인 것(온보딩의 버튼, 지구본의 나라 시트)도 그 위로 들어 올린다. 배치는 두고 그림만 옮겨, 떠오르는 중인 것도 늦지 않게 따라간다.
+// rest = 평소 그 아래의 여백, on = 올릴 것이 놓여 있는지. onLayout 은 화면을 채우는 뷰에 단다 — 키보드가 뜨면 창이 줄어드는 기기(Android)에서는 줄어든 만큼 덜 올린다
+export function useKeyboardLift(rest: number, gap = 16, on = true) {
+  const lift = useRef(new Animated.Value(0)).current, height = useRef(0), shown = useRef<KeyboardEvent | null>(null);
+  const follow = useCallback((e: KeyboardEvent | null) => {
+    shown.current = e;
+    const top = e?.endCoordinates.screenY ?? 0, up = on && top > 0 ? Math.max(0, height.current - top + gap - rest) : 0;
+    Animated.timing(lift, { toValue: -up, duration: reduceMotion ? 0 : e?.duration || 250, easing: ease.out, useNativeDriver: true }).start();
+  }, [lift, rest, gap, on]);
+  useEffect(() => {
+    const at = Platform.OS === 'ios' ? 'Will' : 'Did';
+    const subs = [Keyboard.addListener(`keyboard${at}Show`, follow), Keyboard.addListener(`keyboard${at}Hide`, () => follow(null))];
+    return () => subs.forEach((x) => x.remove());
+  }, [follow]);
+  const onLayout = useCallback((e: LayoutChangeEvent) => { height.current = e.nativeEvent.layout.height; if (shown.current) follow(shown.current); }, [follow]);
+  return { lift, onLayout };
 }
 
 // 마운트될 때 아래에서 살짝 떠오르며 나타난다. index로 순차 등장(stagger)을 만든다.

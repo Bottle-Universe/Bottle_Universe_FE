@@ -1,7 +1,7 @@
 // 온보딩 글과 입력 — 바다 위에 놓이는 것들
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, Keyboard, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
-import type { KeyboardEvent, LayoutChangeEvent, StyleProp, TextProps, TextStyle } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, Easing, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import type { StyleProp, TextProps, TextStyle } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { C, brand } from '../../theme/tokens';
 import { ease, motionReduced } from '../Motion';
@@ -30,24 +30,6 @@ export function TopLink({ label, hint, side, top, onPress, disabled }: { label: 
       <T style={{ fontSize: hint ? 22 : 15, lineHeight: hint ? 26 : 20, color: C.neutral400 }}>{label}</T>
     </Pressable>
   );
-}
-
-// 키보드가 올라오면 버튼도 그 위로 들어 올린다. 배치는 두고 그림만 옮겨, 떠오르는 중인 버튼도 늦지 않게 따라간다.
-// rest = 평소 버튼 아래의 여백. onLayout 은 화면을 채우는 바깥 뷰에 단다 — 키보드가 뜨면 창이 줄어드는 기기(Android)에서는 줄어든 만큼 덜 올린다
-export function useKeyboardLift(rest: number, gap = 16) {
-  const lift = useRef(new Animated.Value(0)).current, height = useRef(0), shown = useRef<KeyboardEvent | null>(null);
-  const follow = useCallback((e: KeyboardEvent | null) => {
-    shown.current = e;
-    const top = e?.endCoordinates.screenY ?? 0, up = top > 0 ? Math.max(0, height.current - top + gap - rest) : 0;
-    Animated.timing(lift, { toValue: -up, duration: motionReduced() ? 0 : e?.duration || 250, easing: ease.out, useNativeDriver: true }).start();
-  }, [lift, rest, gap]);
-  useEffect(() => {
-    const at = Platform.OS === 'ios' ? 'Will' : 'Did';
-    const subs = [Keyboard.addListener(`keyboard${at}Show`, follow), Keyboard.addListener(`keyboard${at}Hide`, () => follow(null))];
-    return () => subs.forEach((x) => x.remove());
-  }, [follow]);
-  const onLayout = useCallback((e: LayoutChangeEvent) => { height.current = e.nativeEvent.layout.height; if (shown.current) follow(shown.current); }, [follow]);
-  return { lift, onLayout };
 }
 
 // ── 이름 ──
