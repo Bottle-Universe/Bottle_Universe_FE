@@ -2,7 +2,7 @@
 // 응답 픽스처는 실서버(api.bottleuniverse.app v0.2.0) 응답을 줄인 것. 실행: npm run test:collection
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mockFetch, reply, loginBody } from '../auth/helpers.mjs';
+import { gate, mockFetch, reply, loginBody, sleep } from '../auth/helpers.mjs';
 
 const S = await import('../../src/auth/session.ts');
 const K = await import('../../src/catalog/api.ts');
@@ -228,4 +228,15 @@ test('배경을 없앤 병 사진은 주소의 폴더로 가린다', () => {
   for (const uri of [`${base}/cutout/${PID}-0123456789ab.webp`, `${base}/cutout/${PID}-0123456789ab.webp?v=2`]) assert.equal(isCutout(uri), true, uri);
   // 흰 바탕 사진, 파일 이름이 없는 주소, 주소 뒤에 붙은 말에만 폴더 이름이 있는 주소
   for (const uri of [`${base}/${PID}-0123456789ab.webp`, `${base}/cutout-${PID}.webp`, `${base}/cutout/`, `${base}/${PID}.webp?next=/products/cutout/a.webp`, '']) assert.equal(isCutout(uri), false, uri);
+});
+
+test('공개 정보는 받는 사이에 로그인이 끊겨도 토큰 없이 다시 받는다. 내 기록은 다시 받지 않는다', async () => {
+  const late = gate(), calls = mockFetch(async (req) => { if (req.headers.Authorization) { await late.promise; return reply(200, { id: PID, name: '앞 계정의 답' }); } return reply(200, { id: PID, name: 'Macallan' }); });
+  const product = K.getProduct(PID), report = K.getTasteReport().catch((e) => e);
+  await sleep(5);
+  await S.clearSession();
+  late.open();
+  assert.equal((await product).name, 'Macallan');
+  assert.equal((await report).code, 'session_changed');
+  assert.deepEqual(calls.map((c) => !!c.headers.Authorization), [true, true, false]);
 });

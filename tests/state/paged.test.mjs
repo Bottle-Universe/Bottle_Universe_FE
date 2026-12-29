@@ -84,3 +84,49 @@ test('받지 못하면 오류를 알리고, 다시 시도하면 하던 데서 �
   await p.retry();
   assert.deepEqual([view(p.now()), p.asked], [['abc', true, false, false, false], [null, null, '2', '2']]);
 });
+
+// 두 개씩 네 쪽. gone 은 그새 지워진 것
+const LONG = (c, gone = '') => { const from = Number(c ?? 0); return { items: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].slice(from, from + 2).filter((x) => x !== gone), nextCursor: from < 6 ? String(from + 2) : null }; };
+
+test('여러 쪽을 펼쳐 둔 목록은 새로 받아도 보던 만큼 남는다. 지운 것만 빠지고, 받는 동안에는 보던 그대로다', async () => {
+  let gone = '';
+  const p = await open(async (c) => LONG(c, gone)), seen = new Set();
+  await p.more(); await p.more();
+  assert.equal(p.now().items.join(''), 'abcdef');
+  gone = 'b';
+  await p.set({ stamp: 1 });
+  const watch = setInterval(() => seen.add(p.now().items.join('')), 1);
+  await settle(RELOAD); clearInterval(watch);
+  assert.deepEqual([view(p.now()), p.asked.slice(3)], [['acdefgh', true, false, false, false], [null, '2', '4', '6']]);
+  seen.delete('acdefgh');
+  assert.deepEqual([...seen], ['abcdef'], '한 쪽씩 늘어나 보이지 않는다');
+});
+
+test('처음부터 새로 받다가 실패했으면, 다시 시도할 때도 처음부터 받는다', async () => {
+  let ok = true;
+  const p = await open(async (c) => { if (!ok) throw new Error('x'); return LONG(c); });
+  await p.more();
+  ok = false;
+  await p.set({ stamp: 1 }); await settle(RELOAD);
+  assert.deepEqual(view(p.now()), ['abcd', true, false, true, false], '보던 것은 남는다');
+  ok = true;
+  const before = p.asked.length;
+  await p.retry();
+  assert.deepEqual([view(p.now()), p.asked.slice(before)], [['abcd', true, false, false, true], [null, '2']]);
+});
+
+test('더 보기를 누른 사이에 처음부터 다시 받게 되어도 한 쪽 더 보인다', async () => {
+  const slow = gate(); let hold = true;
+  const p = await open(async (c) => { if (c === '2' && hold) { hold = false; await slow.promise; } return LONG(c); });
+  await p.more();
+  await p.set({ stamp: 1 }); await settle(RELOAD);
+  slow.open(); await settle();
+  assert.deepEqual([view(p.now()), p.asked], [['abcd', true, false, false, true], [null, '2', null, '2']]);
+});
+
+test('로그아웃한 뒤에 온 앞 계정의 답은 버린다', async () => {
+  const late = gate(), p = await open(() => late.promise.then(() => ({ items: ['old'], nextCursor: null })));
+  await p.set({ name: null });
+  late.open(); await settle();
+  assert.deepEqual(view(p.now()), ['', false, false, false, false]);
+});

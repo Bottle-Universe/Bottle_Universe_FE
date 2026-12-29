@@ -136,7 +136,8 @@ export default function AtlasScreen() {
           <SearchBar value={query} onChange={setQuery} onCancel={stopSearch} />
         </Swap>
       </View>
-      {(any || reviews.items.length > 0 || wanted > 0 || inWants) && chips.length > 1 && (
+      {/* 아직 아무것도 없는 사람에게는 고를 것도 없다. 받지 못했을 때는 비었다고 볼 수 없으니, 들어가서 다시 시도할 수 있게 둔다 */}
+      {(any || reviews.items.length > 0 || wanted > 0 || inWants || inReviews || !!reviews.error) && chips.length > 1 && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ marginHorizontal: -SIDE }} contentContainerStyle={{ gap: 8, paddingTop: 16, paddingHorizontal: SIDE }}>
           {chips.map(({ key, label, color }) => {
             const on = key === (inReviews ? 'reviews' : inWants ? 'wants' : cat);

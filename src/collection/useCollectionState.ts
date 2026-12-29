@@ -23,9 +23,9 @@ export function useCollectionState(productId: string | null, enabled: boolean): 
   const seq = useRef(0);
 
   useEffect(() => {
-    setState(null); setAvailable(false); setError(null); setBusy(false);
+    const mySeq = ++seq.current; // 받지 않게 된 때도 센다 — 로그아웃하거나 마신 술로 기록한 뒤에 온 답과 오류를 버리게
+    setState(null); setAvailable(false); setError(null); setBusy(false); setLoading(false);
     if (!productId || !isSyncableId(productId) || !enabled || !signedIn) return;
-    const mySeq = ++seq.current;
     setLoading(true);
     getState(productId)
       .then((s) => {

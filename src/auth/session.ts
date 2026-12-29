@@ -371,6 +371,7 @@ export async function authorizedFetch(
     res = await send(r.accessToken, 'before retry send');
     code = await errorCodeOf(res);
   }
+  assertSameEpoch('before the answer'); // 기다리는 사이에 로그아웃했거나 계정이 바뀌었다 — 앞 계정의 기록이 지금 화면에 섞이지 않게 버린다
   if (res.status === 403 && code === 'user_unavailable') {
     await endSessionIfCurrent(new AuthError('user_unavailable', 'forbidden', 403), startEpoch);
   }
