@@ -567,7 +567,8 @@ export default function ScannerScreen() {
 
   // 사진을 고르면 카메라 대신 자르기 화면을 보여 준다
   const photoMode = st.photo != null && st.photoSize != null;
-  const showCam = signedIn && st.camOn && !photoMode;
+  // 다른 탭으로 물러나는 동안에도 화면은 남아 있다. iOS 는 active 로 멈추지만 Android 는 그 값을 몰라 카메라를 거둔다
+  const showCam = signedIn && st.camOn && !photoMode && (Platform.OS !== 'android' || st.tab === 'scan');
   useEffect(() => {
     if (!showCam) { setCamLive(false); return; }
     const t = setTimeout(() => setCamLive(true), CAM_WAIT_MS);

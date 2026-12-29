@@ -2,10 +2,10 @@
 // 이 점수로 추천이 어떻게 달라지는지는 tests/state/alike.test.mjs. 실행: npm run test:reviews
 import { test, afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { loginBody, mockFetch, reply } from '../auth/helpers.mjs';
+import { loginBody, mockFetch, reply, sleep } from '../auth/helpers.mjs';
 
 const S = await import('../../src/auth/session.ts');
-const { clearRatings, keepRating, loadRatings, ratings } = await import('../../src/reviews/mine.ts');
+const { clearRatings, keepRating, loadRatings, ratings, retryRatings } = await import('../../src/reviews/mine.ts');
 const { emptyScores } = await import('../../src/reviews/axes.ts');
 const { bus } = await import('../../src/lib/events.ts');
 
@@ -67,4 +67,22 @@ test('받지 못하면 지금 값을 지키고, 로그아웃하면 비운다. �
   const calls = mockFetch(async () => reply(200, { items: [], next_cursor: null }));
   await loadRatings();
   assert.deepEqual([got(), calls.length], [{}, 0], '로그인하지 않았으면 묻지 않는다');
+});
+
+test('받지 못했으면 다음 기회에 다시 받는다. 받았거나 로그아웃했으면 다시 묻지 않는다', async () => {
+  let ok = false;
+  const calls = mockFetch(async () => (ok ? reply(200, { items: [raw('a', { sweet: 7 })], next_cursor: null }) : reply(503, {})));
+  retryRatings();
+  assert.equal(calls.length, 0, '아직 받은 적이 없으면 다시 받을 것도 없다');
+  await loadRatings();
+  ok = true;
+  retryRatings(); await sleep(10);
+  assert.deepEqual([got(), calls.length], [{ a: { sweet: 7 } }, 2]);
+  retryRatings(); await sleep(10);
+  assert.equal(calls.length, 2);
+  ok = false;
+  await loadRatings();
+  clearRatings();
+  retryRatings(); await sleep(10);
+  assert.equal(calls.length, 3);
 });

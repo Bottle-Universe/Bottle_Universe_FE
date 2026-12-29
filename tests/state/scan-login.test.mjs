@@ -8,6 +8,7 @@ import * as secure from '../auth/stubs/expo-secure-store.mjs';
 import * as asyncStore from '../auth/stubs/async-storage.mjs';
 import * as camera from '../auth/stubs/expo-camera.mjs';
 import * as browser from '../auth/stubs/expo-auth-session.mjs';
+import { Platform } from '../auth/stubs/react-native.mjs';
 
 process.env.EXPO_PUBLIC_API_URL = 'http://api.test';
 process.env.EXPO_PUBLIC_AUTH_API_URL = 'http://api.test';
@@ -376,3 +377,26 @@ for (const [who, profile] of Object.entries(GUESTS)) {
     assert.deepEqual(BU.tastedList().map((r) => r.id), [REC.id]);
   });
 }
+
+test('결과 창: 글자를 치자마자 닫으면 닫힌 뒤에 찾지 않는다', async () => {
+  await member();
+  const lookups = serveWeb(10, FOUND), get = await openResult({ webLeft: 10 });
+  await type(NAME, '없는 술');
+  await act(async () => { get().closeScanResult(); }); // 창은 물러나는 동안 화면에 남아 있다
+  await settle(300);
+  assert.deepEqual(lookups(), []);
+});
+
+test('스캔 화면: 다른 탭으로 물러나는 동안 Android 에서는 카메라를 바로 거두고, iOS 에서는 멈춰 둔다', async (t) => {
+  t.after(() => { Platform.OS = 'android'; });
+  await member();
+  await db.setProfile({ name: user.nickname, joined: 1, sub: user.id });
+  const get = await mount(ScannerScreen);
+  for (const [os, left] of [['android', null], ['ios', false]]) {
+    Platform.OS = os;
+    await toScan(get);
+    assert.equal(cameraView().active, true, os);
+    await act(async () => { get().set({ tab: 'atlas' }); });
+    assert.equal(cameraView()?.active ?? null, left, os);
+  }
+});

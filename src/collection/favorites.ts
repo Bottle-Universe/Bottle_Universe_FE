@@ -2,19 +2,20 @@
 // 마셨다고 서버의 관심을 지우지는 않는다 — 시음을 취소하면 관심으로 돌아온다. 그래서 여기에는 마신 술도 섞여 있고, 그리는 쪽에서 거른다.
 // 로그인 계정이 바뀌면 서버 관심 목록(GET /v1/users/me/products?filter=favorite)을 다시 받고,
 // 상세에서 ☆/★ 를 바꾸면 markFavorite 로 바로 반영한다. 바뀌면 'bu-favorites-updated' 를 보낸다.
+// 받지 못했으면(오프라인·서버 오류) 기억해 두었다가 탭을 옮길 때 다시 받는다(retryFavorites).
 import { BU } from '../data/bottles';
 import { bus } from '../lib/events';
 import { canSync, listProducts } from './api';
 
 const MAX_PAGES = 20; // 50 × 20 = 1,000개까지
 let ids = new Set<string>();
-let seq = 0;
+let seq = 0, missed = false;
 
 export const isFavorite = (id: string): boolean => ids.has(id);
 export const wantedIds = (): ReadonlySet<string> => new Set([...ids].filter((id) => !BU.drunk.has(id))); // 관심에 담았고 아직 마시지 않은 술
 
 export function clearFavorites(): void {
-  seq++;
+  seq++; missed = false;
   if (!ids.size) return;
   ids = new Set();
   bus.emit('bu-favorites-updated');
@@ -24,6 +25,7 @@ export function clearFavorites(): void {
 export async function loadFavorites(): Promise<void> {
   if (!canSync()) { clearFavorites(); return; }
   const mySeq = ++seq;
+  missed = false;
   const next = new Set<string>();
   let cursor: string | null = null;
   try {
@@ -33,11 +35,12 @@ export async function loadFavorites(): Promise<void> {
       cursor = p.nextCursor;
       if (!cursor) break;
     }
-  } catch { return; }
+  } catch { if (mySeq === seq) missed = true; return; }
   if (mySeq !== seq) return; // 그새 계정이 바뀜
   ids = next;
   bus.emit('bu-favorites-updated');
 }
+export const retryFavorites = (): void => { if (missed) void loadFavorites(); };
 
 // 상세에서 관심을 바꿨거나 서버 상태를 새로 받았을 때
 export function markFavorite(id: string, on: boolean): void {

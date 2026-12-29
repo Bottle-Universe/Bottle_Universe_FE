@@ -2,7 +2,7 @@
 import { test, afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
-import { loginBody, mockFetch, reply } from '../auth/helpers.mjs';
+import { gate, loginBody, mockFetch, reply } from '../auth/helpers.mjs';
 import * as asyncStore from '../auth/stubs/async-storage.mjs';
 import * as secure from '../auth/stubs/expo-secure-store.mjs';
 import { BackHandler } from '../auth/stubs/react-native.mjs';
@@ -14,6 +14,8 @@ const { button, findProps, mount, press, settle, text, type, unmount } = await i
 const { default: AtlasScreen } = await import('../../src/screens/AtlasScreen.tsx');
 const { BU } = await import('../../src/data/bottles.ts');
 const { accountId, db } = await import('../../src/data/db.ts');
+const { Leaving } = await import('../../src/components/Motion.tsx');
+const { useCollectionState } = await import('../../src/collection/useCollectionState.ts');
 const { useBU } = await import('../../src/state/store.tsx');
 const { backStep } = await import('../../src/state/useHardwareBack.ts');
 const { clearSession, setSession } = await import('../../src/auth/session.ts');
@@ -169,6 +171,52 @@ test('관심이 비었으면 어떻게 모으는지 말하고 탐색 탭으로 �
   favorites = () => saved(7);
   await press('다시 시도'); await settle();
   assert.deepEqual([cells(), !!button('다시 시도')], [['srv_7'], false]);
+});
+
+test('받지 못했으면 비었다고 하지 않는다 — 관심과 리뷰 칸에 들어가 다시 시도할 수 있고, 받아 보니 비었어도 칸은 남는다. 다시 연결되면 탭을 옮길 때 관심도 받는다', async () => {
+  favorites = () => null; reviews = () => new Error('offline');
+  const get = await open({ signedIn: true, tasted: [] }), tab = async (tab) => { await act(async () => { get().set({ tab }); }); await settle(60); };
+  assert.ok(button('관심') && button('리뷰'), text());
+  await press('리뷰');
+  reviews = () => ({ items: [], next_cursor: null });
+  await press('다시 시도'); await settle(40);
+  assert.ok(text().includes('아직 쓴 리뷰가 없어요') && button('전체'), text());
+  const count = () => asked.filter((r) => r.url.includes('filter=favorite')).length, before = count();
+  await tab('find');
+  assert.equal(count(), before + 1, '탭을 옮길 때마다 한 번');
+  favorites = () => saved(1, 2);
+  await tab('atlas');
+  assert.ok(button('관심 2'), text());
+  const done = count();
+  await tab('find');
+  assert.equal(count(), done, '받았으면 다시 묻지 않는다');
+});
+
+test('관심 상태를 받는 사이에 로그아웃하거나 마신 술로 기록하면, 늦게 온 답과 오류를 버린다', async () => {
+  await setSession(loginBody());
+  for (const answer of [() => reply(503, {}), () => reply(200, saved(1).items[0])]) {
+    const late = gate(); let col, turn;
+    mockFetch(async () => { await late.promise; return answer(); });
+    await mount(() => { const [on, set] = React.useState(true); turn = set; col = useCollectionState('srv_1', on); return null; });
+    assert.equal(col.loading, true);
+    await act(async () => { turn(false); });
+    late.open(); await settle();
+    assert.deepEqual([col.state, col.available, col.loading, col.error], [null, false, false, null]);
+    await unmount();
+  }
+});
+
+test('다른 탭으로 물러나는 도감은 Android 뒤로가기를 받지 않는다', async (t) => {
+  const on = new Set(), real = BackHandler.addEventListener;
+  BackHandler.addEventListener = (_name, fn) => { on.add(fn); return { remove: () => on.delete(fn) }; };
+  t.after(() => { BackHandler.addEventListener = real; });
+  let turn;
+  const get = await mount(() => { const [leaving, set] = React.useState(false); turn = set; return React.createElement(Leaving.Provider, { value: leaving }, React.createElement(AtlasScreen)); });
+  await act(async () => { BU.resetTasted(TASTED); get().set((s) => ({ dataVersion: s.dataVersion + 1 })); });
+  await press('도감 검색');
+  assert.equal(on.size, 1);
+  await act(async () => { turn(true); });
+  assert.equal(on.size, 0);
 });
 
 test('아직 마신 술이 없어도 담아 둔 관심은 볼 수 있다', async () => {

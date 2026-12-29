@@ -70,14 +70,15 @@ export interface DogamPage { country: DogamCountry | null; items: DogamItem[]; n
 const TIMEOUT_MS = 15000;
 interface Resp { status: number; code: string | null; data: unknown }
 
-// auth=true 면 로그인 필요, false 면 세션이 있을 때만 토큰을 붙인다
+// auth=true 면 로그인 필요, false 면 세션이 있을 때만 토큰을 붙인다. 그 세션이 끊기거나 바뀌었으면 토큰 없이 다시 받는다
 async function get(path: string, auth: boolean): Promise<Resp> {
-  const ctrl = new AbortController();
+  const ctrl = new AbortController(), init: RequestInit = { method: 'GET', signal: ctrl.signal };
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+  const open = () => fetch(AUTH_API_URL + path, init), signed = () => authorizedFetch(AUTH_API_URL + path, init);
   try {
-    const res = auth || getSession()
-      ? await authorizedFetch(AUTH_API_URL + path, { method: 'GET', signal: ctrl.signal })
-      : await fetch(AUTH_API_URL + path, { method: 'GET', signal: ctrl.signal });
+    const res = auth ? await signed() : getSession()
+      ? await signed().catch((e) => { if (e instanceof AuthError && e.code !== 'network_error') return open(); throw e; })
+      : await open();
     const text = await res.text().catch(() => '');
     let data: unknown = null;
     try { data = text ? JSON.parse(text) : null; } catch { data = null; }

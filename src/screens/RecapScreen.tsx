@@ -1,6 +1,6 @@
 // 내 우주 영상 — 고르기(우주가 비치는 아래 시트) → 만드는 중 → 미리보기(저장·공유).
 // 영상과 이미지는 이 기기에서 만들고, 사용자가 저장하거나 공유할 때만 앱 밖으로 나간다.
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Animated, AppState, Easing, Image, Linking, Pressable, Share, StyleSheet, Switch, View, useWindowDimensions } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { useVideoPlayer, VideoView } from 'expo-video';
@@ -8,7 +8,7 @@ import BuVideo from '../../modules/bu-video';
 import { Btn, CLOSE_BAR_H, CloseBar, Segmented, T } from '../components/ui';
 import { PlayIcon, SoundIcon } from '../components/Icons';
 import { Cosmos } from '../components/Cosmos';
-import { FadePresence, Panel, Swap, Veil, motionReduced, smoothNext } from '../components/Motion';
+import { FadePresence, Leaving, Panel, Swap, Veil, motionReduced, smoothNext } from '../components/Motion';
 import { getSession } from '../auth';
 import { BU } from '../data/bottles';
 import { clearRecap, makeRecap, silence } from '../recap/make';
@@ -229,12 +229,13 @@ function Player({ uri, on, muted, onMuted }: { uri: string; on: boolean; muted: 
   // 재생을 시작하는 순간 화면이 잠깐 멈춘다. 미리보기가 다 떠오른 다음에 시작해 전환이 끊기지 않게 한다
   const [settled, setSettled] = useState(false);
   useEffect(() => { const t = setTimeout(() => setSettled(true), SHOW_MS); return () => clearTimeout(t); }, []);
+  const leaving = useContext(Leaving); // 닫아도 화면은 다 물러날 때까지 남아 있다. 소리까지 남지 않게 누른 순간 멈춘다
   useEffect(() => {
-    const sync = () => { if (settled && on && !paused && AppState.currentState === 'active') player.play(); else player.pause(); };
+    const sync = () => { if (settled && on && !paused && !leaving && AppState.currentState === 'active') player.play(); else player.pause(); };
     sync();
     const app = AppState.addEventListener('change', sync); // 공유하러 다른 앱에 다녀오면 이어서 재생한다
     return () => app.remove();
-  }, [player, on, paused, settled]);
+  }, [player, on, paused, settled, leaving]);
   const toggle = () => { smoothNext(220); player.muted = !muted; onMuted(!muted); if (muted) setPaused(false); }; // 멈춰 둔 채로 소리를 켜면 다시 재생한다
   return (
     <>

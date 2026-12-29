@@ -33,7 +33,7 @@ import EmailVerifyScreen from './src/screens/EmailVerifyScreen';
 import { EMAIL_AUTH_ENABLED } from './src/auth/features';
 import { loadLang, tr, useLang } from './src/i18n';
 import { loadAiConsent } from './src/legal/aiConsent';
-import { FAINT, FadePresence, Swap, afterDraw, ease, motionReduced } from './src/components/Motion';
+import { FAINT, FadePresence, Leaving, Swap, afterDraw, ease, motionReduced } from './src/components/Motion';
 import type { Tab } from './src/state/store';
 import { isSignedIn } from './src/state/authNav';
 
@@ -211,7 +211,7 @@ function SecondaryStage({ tab }: { tab: Tab }) {
           ],
         }]}>
           {/* 비켜나는 화면은 마지막 모습 그대로. 스캔 화면만은 떠났다는 것을 바로 알아야 찍던 일을 멈춘다 */}
-          <Still on={s === old && s.tab !== 'scan'}><TabScreen tab={s.tab} /></Still>
+          <Still on={s === old && s.tab !== 'scan'}><Leaving.Provider value={s === old}><TabScreen tab={s.tab} /></Leaving.Provider></Still>
         </Animated.View>
       ))}
     </Animated.View>

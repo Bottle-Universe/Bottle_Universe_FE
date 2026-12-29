@@ -434,3 +434,22 @@ test('authorizedFetch: 세션 없으면 missing_access_token, 요청 안 보냄'
   await assert.rejects(S.authorizedFetch(API_X), (e) => e.code === 'missing_access_token');
   assert.equal(calls.length, 0);
 });
+
+test('authorizedFetch: 답을 기다리는 사이에 로그아웃하거나 계정이 바뀌면 앞 계정의 답을 돌려주지 않는다 → session_changed', async () => {
+  const other = loginBody({ access_token: 'ACCESS-B', user: { ...loginBody().user, id: 'user-uuid-2' } });
+  const reasons = [];
+  S.setForcedLogoutHandler((e) => reasons.push(e.code));
+  for (const next of [() => S.clearSession(), () => S.setSession(other)]) {
+    for (const answer of [reply(200, { mine: true }), reply(403, { error: { code: 'user_unavailable', message: 'm' } })]) {
+      const late = gate();
+      await S.setSession(loginBody());
+      mockFetch(async () => { await late.promise; return answer; });
+      const asked = assert.rejects(S.authorizedFetch(API_X), (e) => e.code === 'session_changed');
+      await sleep(5);
+      await next();
+      late.open();
+      await asked;
+    }
+  }
+  assert.deepEqual(reasons, [], '앞 계정에 온 답으로 새 계정을 로그아웃시키지 않는다');
+});

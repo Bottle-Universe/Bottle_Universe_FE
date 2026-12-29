@@ -4,14 +4,16 @@ import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { mockFetch, reply } from '../auth/helpers.mjs';
 import * as asyncStore from '../auth/stubs/async-storage.mjs';
-import { Animated } from '../auth/stubs/react-native.mjs';
+import { AccessibilityInfo, Animated } from '../auth/stubs/react-native.mjs';
 
 process.env.EXPO_PUBLIC_API_URL = 'http://api.test';
 process.env.EXPO_PUBLIC_AUTH_API_URL = 'http://api.test';
+let reduce; // 동작 줄이기를 켜고 끈다. 테스트에서는 켜진 채로 시작한다
+AccessibilityInfo.addEventListener = (_name, fn) => { reduce = fn; return { remove() {} }; };
 
 const { button, findProps, mount, text, unmount } = await import('./mount.mjs');
 const { default: Pages, turn } = await import('../../src/screens/Pages.tsx?flags=pub0,desc0');
-const { Swap, Tone } = await import('../../src/components/Motion.tsx');
+const { Leaving, Press, PressScale, Swap, Tone } = await import('../../src/components/Motion.tsx');
 const { BU } = await import('../../src/data/bottles.ts');
 const { useBU } = await import('../../src/state/store.tsx');
 const { setLang } = await import('../../src/i18n/index.ts');
@@ -112,4 +114,26 @@ test('켬과 끔은 겹쳐 넘어가고, 끝나면 지금 모습만 남는다', 
   assert.ok(button('켬'));
   await finish();
   assert.equal(text(), '켬');
+});
+
+test('바깥 화면이 물러나면 안쪽의 안쪽도 물러나는 중인 줄 안다', async () => {
+  let turn, told = [];
+  const Deep = () => { told.push(React.useContext(Leaving)); return null; };
+  await mount(() => { const [id, set] = React.useState('page'); turn = set; return h(Swap, { id }, h(Swap, { id: 'stage' }, h(Swap, { id: 'step' }, h(Deep)))); });
+  assert.deepEqual([...new Set(told)], [false]);
+  const release = hold();
+  await act(async () => { turn(null); });
+  assert.equal(told.at(-1), true);
+  await release();
+});
+
+test('누르는 동안 살짝 줄어들고, 동작 줄이기가 켜져 있으면 줄어드는 대신 흐려진다', async (t) => {
+  const did = [], spring = Animated.spring;
+  t.after(() => { Animated.spring = spring; reduce(true); });
+  Animated.spring = (_v, o) => ({ start: () => did.push(['크기', o.toValue]), stop() {} });
+  Animated.timing = (_v, o) => ({ start: (cb) => { if (o.duration === 90) did.push(['흐림', o.toValue]); cb?.({ finished: true }); }, stop() {} });
+  await mount(() => h(React.Fragment, null, h(PressScale, { accessibilityLabel: '하나', onPress() {} }), h(Press, { accessibilityLabel: '둘', onPress() {} })));
+  const tap = (name) => act(async () => { const b = findProps((p) => p.accessibilityLabel === name && p.onPressIn); b.onPressIn({}); b.onPressOut({}); });
+  for (const on of [false, true]) { reduce(on); await tap('하나'); await tap('둘'); }
+  assert.deepEqual(did, [['크기', 0.97], ['크기', 1], ['크기', 0.96], ['크기', 1], ['흐림', 0.6], ['흐림', 1], ['흐림', 0.6], ['흐림', 1]]);
 });

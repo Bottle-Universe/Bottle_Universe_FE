@@ -1209,12 +1209,15 @@ export class UniverseEngine {
     this.namedAt = t;
     this.named = [];
     for (const id of new Set([...this.wanted.keys(), ...this.lit.keys()])) {
-      const b = this._byId[id], goal = this.wanted.get(id) ?? 0, was = this.lit.get(id) ?? 0;
+      const b = this._byId[id];
+      if (!b) { this.lit.delete(id); continue; }
+      const v = this.nameAt.fromArray(b.fpos).project(cam), behind = v.z >= 1;
+      // 화면을 벗어난 별은 이름도 거둔다 — 이름은 화면 안에 들어오게 당겨 놓으므로, 그대로 두면 별 없이 이름만 가장자리에 남는다
+      const goal = behind || Math.abs(v.x) > 1 || Math.abs(v.y) > 1 ? 0 : this.wanted.get(id) ?? 0, was = this.lit.get(id) ?? 0;
       const o = this.still ? goal : goal > was ? Math.min(goal, was + ms / NAME_IN) : Math.max(goal, was - ms / NAME_OUT);
-      if (!b || !o) { this.lit.delete(id); continue; }
+      if (!o) { this.lit.delete(id); continue; }
       this.lit.set(id, o);
-      const v = this.nameAt.fromArray(b.fpos).project(cam);
-      if (v.z >= 1) continue;
+      if (behind) continue;
       const text = displayName(BU.getTasted(id) ?? b.names), width = nameWidth(text), y = (1 - v.y) * h / 2, x = (v.x + 1) * w / 2;
       if (id === anchor) { out.push({ id, text, x, y, kind: w0 > 0.5 ? 'anchor' : undefined, o: Math.abs(w0 - 0.5) * 2 * o }); continue; }
       const at = { id, x: nameX(x, width, w), y, w: width };

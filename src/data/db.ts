@@ -15,12 +15,14 @@ export interface Profile {
 }
 
 const PROFILE_KEY = 'bu:profile';
+// 로그아웃한 직후에는 'anon', 앱을 다시 켜면 'ghost' 로 불리지만 같은 게스트다. 고른 맛과 추천에서 뺀 술은 한 자리에 적어 이어지게 한다
+const guest = (accountId: string) => (accountId === 'anon' ? 'ghost' : accountId);
 const tastedKey = (accountId: string) => `bu:tasted:${accountId}`;
-const recoFbKey = (accountId: string) => `bu:recofb:${accountId}`;
+const recoFbKey = (accountId: string) => `bu:recofb:${guest(accountId)}`;
 const likesKey = (accountId: string) => `bu:likes:${accountId}`;
 const localOnlyKey = (accountId: string) => `bu:tasted-localonly:${accountId}`;
 const removedKey = (accountId: string) => `bu:tasted-removed:${accountId}`;
-const tastesKey = (accountId: string) => `bu:tastes:${accountId}`;
+const tastesKey = (accountId: string) => `bu:tastes:${guest(accountId)}`;
 const welcomeKey = (accountId: string) => `bu:welcome:${accountId}`;
 
 // 끝내지 못한 온보딩의 장면 — 맛 고르기(sea), 골라 둔 바틀이 있다고 길잡이가 말을 거는 하늘(guide).
@@ -153,6 +155,12 @@ export const db = {
   async setRecoFeedback(id: string, fb: RecoFeedback): Promise<void> {
     try { await storage.setItem(recoFbKey(id), JSON.stringify(fb)); } catch { /* noop */ }
   },
+  // 그 술만 추천에서 빼거나 되돌린다 — 화면이 읽어 둔 목록을 통째로 다시 쓰면, 그새 계정이 바뀌었을 때 다른 계정의 답을 덮는다
+  setHidden: (id: string, productIds: string[], on: boolean) => inTurn(async () => {
+    const fb = await db.getRecoFeedback(id);
+    for (const x of productIds) if (on) fb[x] = 'dislike'; else delete fb[x];
+    await db.setRecoFeedback(id, fb);
+  }),
 
   // 마신 술의 좋아요 (계정별, 기기에만 저장 — 서버에는 아직 담을 곳이 없다)
   getLikes: async (id: string): Promise<Likes> => Object.fromEntries(Object.entries(await readMarks(likesKey(id))).filter((x): x is [string, 'like'] => x[1] === 'like')),

@@ -84,21 +84,23 @@ export function RowIn({ index, since, children }: { index: number; since: { curr
   return <Animated.View style={{ opacity: v, transform: [{ translateY: reduceMotion ? 0 : v.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }] }}>{children}</Animated.View>;
 }
 
-// 누르는 동안 살짝 줄었다가 스프링으로 돌아오는 크기
+// 누르는 동안 살짝 줄었다가 스프링으로 돌아오는 크기. 동작 줄이기가 켜져 있으면 줄어드는 대신 살짝 흐려진다(fade)
 export function useSquish(scaleTo: number) {
-  const scale = useRef(new Animated.Value(1)).current;
-  const to = (toValue: number) => Animated.spring(scale, { toValue, useNativeDriver: true, speed: 40, bounciness: toValue === 1 ? 7 : 0 }).start();
-  return { scale, down: () => to(scaleTo), up: () => to(1) };
+  const scale = useRef(new Animated.Value(1)).current, fade = useRef(new Animated.Value(1)).current;
+  const to = (down: boolean) => (reduceMotion
+    ? Animated.timing(fade, { toValue: down ? 0.6 : 1, duration: 90, useNativeDriver: true })
+    : Animated.spring(scale, { toValue: down ? scaleTo : 1, useNativeDriver: true, speed: 40, bounciness: down ? 0 : 7 })).start();
+  return { scale, fade, down: () => to(true), up: () => to(false) };
 }
 
 // 눌렀을 때 살짝 줄어들었다 스프링으로 돌아오는 Pressable. hold 는 바깥의 누르는 자리에 주는 모양(칸을 고르게 나눌 때)
 export function PressScale({ children, style, hold, scaleTo = 0.97, ...rest }: Omit<PressableProps, 'style' | 'children'> & {
   children: React.ReactNode; style?: StyleProp<ViewStyle>; hold?: StyleProp<ViewStyle>; scaleTo?: number;
 }) {
-  const { scale, down, up } = useSquish(scaleTo);
+  const { scale, fade, down, up } = useSquish(scaleTo);
   return (
     <Pressable {...rest} style={hold} onPressIn={(e) => { down(); rest.onPressIn?.(e); }} onPressOut={(e) => { up(); rest.onPressOut?.(e); }}>
-      <Animated.View style={[style, { transform: [{ scale }] }]}>{children}</Animated.View>
+      <Animated.View style={[reduceMotion && { opacity: fade }, style, { transform: [{ scale }] }]}>{children}</Animated.View>
     </Pressable>
   );
 }
@@ -107,14 +109,14 @@ export function PressScale({ children, style, hold, scaleTo = 0.97, ...rest }: O
 // dim 은 지금 쓸 수 없는 버튼 — 서서히 흐려졌다가 다시 또렷해진다
 const ScalingPressable = Animated.createAnimatedComponent(Pressable);
 export function Press({ children, style, scaleTo = 0.96, dim = false, onPressIn, onPressOut, ...rest }: Omit<PressableProps, 'style'> & { style?: StyleProp<ViewStyle>; scaleTo?: number; dim?: boolean }) {
-  const { scale, down, up } = useSquish(scaleTo), o = useRef(new Animated.Value(dim ? DIM : 1)).current;
+  const { scale, fade, down, up } = useSquish(scaleTo), o = useRef(new Animated.Value(dim ? DIM : 1)).current, [both] = useState(() => Animated.multiply(o, fade));
   useEffect(() => {
     const a = Animated.timing(o, { toValue: dim ? DIM : 1, duration: 180, easing: Easing.inOut(Easing.quad), useNativeDriver: true });
     a.start();
     return () => a.stop();
   }, [dim, o]);
   return (
-    <ScalingPressable {...rest} onPressIn={(e) => { down(); onPressIn?.(e); }} onPressOut={(e) => { up(); onPressOut?.(e); }} style={[style, { opacity: o, transform: [{ scale }] }]}>
+    <ScalingPressable {...rest} onPressIn={(e) => { down(); onPressIn?.(e); }} onPressOut={(e) => { up(); onPressOut?.(e); }} style={[style, { opacity: reduceMotion ? both : o, transform: [{ scale }] }]}>
       {children}
     </ScalingPressable>
   );
@@ -160,7 +162,7 @@ export function Tone<V extends string | number | boolean>({ on, ms = 180, style,
   );
 }
 
-// 물러나는 중인 것의 안쪽인지 — 시트는 판만 따로 내려가고(Panel), 화면은 마지막 상태를 붙잡아 둔다(store 의 Still)
+// 물러나는 중인 것의 안쪽인지(바깥의 바깥이 물러나도 그렇다) — 시트는 판만 따로 내려가고(Panel), 화면은 마지막 상태를 붙잡아 두고(store 의 Still), 소리와 뒤로가기는 바로 멈춘다
 export const Leaving = createContext(false);
 
 // 보여 줄 것이 바뀌면 앞의 것은 마지막 모습 그대로 물러나고 새것이 떠오른다. id 가 null 이면 물러나기만 한다(시트·카드·알림).
@@ -185,7 +187,7 @@ export function Swap({ id, children, ...look }: SwapLook & { id: string | number
 export function SwapLayer({ name, leaving, covered = false, onIn, onGone, children, style, dy = 16, sink = 10, ms = 300, sheet = false, out = sheet ? SHEET_OUT : 180, enter = true, through, onLayout }: SwapLook & {
   name: number; leaving: boolean; covered?: boolean; onIn?: (key: number) => void; onGone: (key: number) => void; children: React.ReactNode;
 }) {
-  const come = useRef(new Animated.Value(enter ? 0 : 1)).current, stay = useRef(new Animated.Value(1)).current, asleep = leaving || covered;
+  const come = useRef(new Animated.Value(enter ? 0 : 1)).current, stay = useRef(new Animated.Value(1)).current, asleep = leaving || covered, outer = useContext(Leaving);
   useEffect(() => {
     if (!enter) { onIn?.(name); return; }
     return play(Animated.timing(come, { toValue: 1, duration: reduceMotion ? 140 : ms, easing: ease.out, useNativeDriver: true }), () => onIn?.(name));
@@ -200,7 +202,7 @@ export function SwapLayer({ name, leaving, covered = false, onIn, onGone, childr
   return (
     <Animated.View pointerEvents={asleep ? 'none' : through ? 'box-none' : 'auto'} accessibilityElementsHidden={asleep} importantForAccessibility={asleep ? 'no-hide-descendants' : 'auto'}
       onLayout={leaving ? undefined : onLayout} style={[style, !sheet && { opacity: Animated.multiply(come.interpolate({ inputRange: [0, 1], outputRange: [FAINT, 1] }), stay), transform: [{ translateY: move }] }]}>
-      <Leaving.Provider value={leaving}>{children}</Leaving.Provider>
+      <Leaving.Provider value={leaving || outer}>{children}</Leaving.Provider>
     </Animated.View>
   );
 }

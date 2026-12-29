@@ -63,11 +63,11 @@ export function drinkFrom(s: Scored): Starter {
 }
 
 // ── 마신 술의 맛 ──
-// 표에 있는 같은 술 — 라벨 스캔이나 검색으로 기록하면 id 가 다르고, 도감에는 같은 술이 다른 id 로 두 번 들어 있기도 하다.
+// 표에 있는 같은 술(와인은 빈티지가 달라도) — 라벨 스캔이나 검색으로 기록하면 id 가 다르고, 도감에는 같은 술이 다른 id 로 두 번 들어 있기도 하다.
 // 추천은 탭을 열 때마다 다시 고르므로, 이름으로 찾은 결과는 기억해 둔다(표는 앱을 켜 둔 동안 바뀌지 않는다)
 const met = new Map<string, Scored | null>();
 let lower: string[] | null = null;
-function same(r: TastedRecord): Scored | undefined {
+export function sameIn(r: Pick<TastedRecord, 'id' | 'cat' | 'n' | 'nk' | 'ne'>): Scored | undefined {
   const hit = scoredOf(r.id) ?? scoredOf(familiar(r)?.id);
   if (hit) return hit;
   const name = nameKey(r), key = `${r.cat} ${name}`;
@@ -85,7 +85,7 @@ const RATED = 3; // 내가 매긴 항목이 이만큼은 있어야 그것만으�
 
 // 마신 술의 점수 — 내가 리뷰에 매긴 항목은 그 점수로, 나머지는 표의 점수로 본다. 표에 없으면 같은 스타일의 평균으로. 그것도 모르면 null
 export function flavorOf(r: TastedRecord, mine?: Partial<FlavorScores>): Flavor | null {
-  const hit = same(r), style = hit ? null : styleOf(r), code = style && STYLES[r.cat]?.[style], base = hit?.v ?? (code ? read(code) : null);
+  const hit = sameIn(r), style = hit ? null : styleOf(r), code = style && STYLES[r.cat]?.[style], base = hit?.v ?? (code ? read(code) : null);
   const rated = mine ? FLAVOR_AXES.filter((a) => typeof mine[a] === 'number').length : 0;
   if (hit && !rated) return hit;
   if (!base && rated < RATED) return null;

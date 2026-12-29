@@ -5,7 +5,7 @@ import React, { act } from 'react';
 import { loginBody, mockFetch, reply } from '../auth/helpers.mjs';
 import * as secure from '../auth/stubs/expo-secure-store.mjs';
 import * as asyncStore from '../auth/stubs/async-storage.mjs';
-import { Platform } from '../auth/stubs/react-native.mjs';
+import { Animated, BackHandler, Platform } from '../auth/stubs/react-native.mjs';
 
 process.env.EXPO_PUBLIC_API_URL = 'http://api.test';
 process.env.EXPO_PUBLIC_AUTH_API_URL = 'http://api.test';
@@ -320,6 +320,25 @@ test('내 리뷰: 카드 대신 섹션 제목 + 수정 링크, 삭제는 ⋯ 메
   await act(async () => { findProps((p) => p?.label === '리뷰 쓰기' && p?.onPress).onPress(); });
   assert.ok(text().includes('어떤 맛을 느꼈나요?'), '버튼을 누르면 작성 창이 열린다');
   assert.ok(BU.getTasted(ID), '시음 기록은 그대로');
+});
+
+test('리뷰 작성 창: 열려 있는 동안만 Android 뒤로가기를 받는다. 물러나는 동안에 한 번 더 누른 것은 뒤의 화면 몫이다', async (t) => {
+  const on = [], real = BackHandler.addEventListener, timing = Animated.timing;
+  BackHandler.addEventListener = (_name, fn) => { on.push(fn); return { remove: () => on.splice(on.indexOf(fn), 1) }; };
+  t.after(() => { BackHandler.addEventListener = real; Animated.timing = timing; });
+  await setSession(loginBody());
+  serve({ [`/v1/products/${ID}/reviews/me`]: () => reply(404, { error: { code: 'review_not_found' } }) });
+  const ctx = await mount({ introOn: false, authReady: true, profile: { name: 'BottleFriend', email: 'a@b.com', joined: Date.now(), sub: 'user-uuid-1' } });
+  taste();
+  await act(async () => { ctx.set({ detailId: ID }); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 60)); });
+  const before = on.length;
+  await act(async () => { findProps((p) => p?.label === '리뷰 쓰기' && p?.onPress).onPress(); });
+  assert.equal(on.length, before + 1);
+  Animated.timing = () => ({ start() {}, stop() {} }); // 물러나는 움직임을 붙들어 둔다
+  await act(async () => { assert.equal(on.at(-1)(), true); });
+  assert.ok(text().includes('어떤 맛을 느꼈나요?'), '아직 물러나는 중이다');
+  assert.equal(on.length, before);
 });
 
 test('위쪽 배치: 사진이 없으면 병 그림, 있으면 같은 크기 칸에 사진. 사진을 누르면 크게 보고 닫는다', async () => {
