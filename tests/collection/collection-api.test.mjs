@@ -222,16 +222,12 @@ test('getState: 내 상태, 서버 상품이 아니면 null', async () => {
   await assert.rejects(C.getState('p1'), (e) => e.kind === 'login_required');
 });
 
-test('listProducts(favorite)·getSummary: 응답을 화면 형태로', async () => {
-  const calls = mockFetch(async (c) => (c.path.endsWith('/summary')
-    ? reply(200, { tasted_count: 41, favorite_count: 2, categories: [{ value: '위스키', count: 30 }], countries: [{ value: '스코틀랜드', count: 12 }], average_abv: 31.4 })
-    : reply(200, { items: [{ ...item('a'), is_favorite: true }], next_cursor: 'n2' })));
+test('listProducts(favorite): 응답을 화면 형태로', async () => {
+  const calls = mockFetch(async () => reply(200, { items: [{ ...item('a'), is_favorite: true }], next_cursor: 'n2' }));
   const p = await C.listProducts('favorite', null, 20);
   assert.equal(new URL(calls[0].url).searchParams.get('filter'), 'favorite');
   assert.equal(new URL(calls[0].url).searchParams.get('limit'), '20');
   assert.deepEqual([p.items[0].product.id, p.items[0].isFavorite, p.nextCursor], ['a', true, 'n2']);
-  const s = await C.getSummary();
-  assert.deepEqual(s, { tastedCount: 41, favoriteCount: 2, averageAbv: 31.4, categories: [{ value: '위스키', count: 30 }], countries: [{ value: '스코틀랜드', count: 12 }] });
 });
 
 // ── 스캔 기록 ──

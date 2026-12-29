@@ -1,7 +1,7 @@
 // 잡아 옮기는 동안의 움직임 — 손을 따라가며 몸이 뒤로 처져 흔들리고 말랑하게 늘어난다. 놓으면 미끄러지다 멈추고, 벽에는 폭신하게 튄다.
 // 매 순간의 값만 셈한다. 화면과 분리해 테스트한다. 길이는 pt, 시간은 초, 각도는 도.
 import { clamp } from '../welcome/layout';
-import { nearest } from './spots';
+import { nearest, within } from './spots';
 import type { Area, Point } from './spots';
 
 export interface Body extends Point {
@@ -19,13 +19,14 @@ const WALL = 21, BOUNCE = 0.3, RETURN = 0.9; // 벽이 밀어내는 세기. 부�
 const SWING = 10.5, SWING_SOFT = 0.26, TILT = 22; // 흔들림
 const JELLY = 17, JELLY_SOFT = 0.33, HANG = 0.045; // 말랑거림, 매달려 있는 동안 제 무게로 늘어나는 정도
 
-const beyond = (v: number, lo: number, hi: number) => (v < lo ? v - lo : v > hi ? v - hi : 0);
-export const outside = (b: Point, room: Area) => Math.hypot(beyond(b.x, room.left, room.right), beyond(b.y, room.top, room.bottom));
-// 손이 범위 밖으로 나가면 덜 따라간다 — 멀수록 더 버틴다. 옆은 바로 화면 끝이라 조금만, 위아래는 넉넉히
+const past = (p: Point, room: Area): Point => { const q = nearest(p, room); return { x: p.x - q.x, y: p.y - q.y }; }; // 범위 밖으로 나간 만큼
+export const outside = (b: Point, room: Area) => { const { x, y } = past(b, room); return Math.hypot(x, y); };
+// 손이 범위 밖으로 나가면 덜 따라간다 — 멀수록 더 버틴다. 옆은 바로 화면 끝이라 조금만, 위아래는 넉넉히.
+// 들고 있는 동안은 막힌 모서리 위로도 지나간다. 놓으면 비켜나 앉는다
 const give = (d: number, most: number) => Math.sign(d) * most * (1 - 1 / ((Math.abs(d) * 0.55) / most + 1));
 export function reach(hand: Point, room: Area): Point {
-  const p = nearest(hand, room);
-  return { x: p.x + give(beyond(hand.x, room.left, room.right), 60), y: p.y + give(beyond(hand.y, room.top, room.bottom), 140) };
+  const p = within(hand, room);
+  return { x: p.x + give(hand.x - p.x, 60), y: p.y + give(hand.y - p.y, 140) };
 }
 // 손을 놓는다. 너무 빠르면 줄인다
 export function toss(b: Body): void {
@@ -51,13 +52,13 @@ export function step(b: Body, dt: number, room: Area, { hand, goal, slack }: { h
       pull(gx, gy, 0.16 * Math.tanh(Math.hypot(gx, gy) / 130));
       flat -= HANG;
     } else {
-      const was = outside(b, room), go = (v: number, out: number, off: number) => v + d * (
+      const was = past(b, room), go = (v: number, out: number, off: number) => v + d * (
         out ? -WALL * WALL * out - 2 * WALL * (slack ? RETURN : BOUNCE) * v : goal ? -GLIDE * GLIDE * off - 2 * GLIDE * v : -GLIDE * v);
-      b.vx = go(b.vx, beyond(b.x, room.left, room.right), goal ? b.x - goal.x : 0); b.vy = go(b.vy, beyond(b.y, room.top, room.bottom), goal ? b.y - goal.y : 0);
+      b.vx = go(b.vx, was.x, goal ? b.x - goal.x : 0); b.vy = go(b.vy, was.y, goal ? b.y - goal.y : 0);
       const fast = speed(b);
       b.x += b.vx * d; b.y += b.vy * d;
-      const ox = beyond(b.x, room.left, room.right), oy = beyond(b.y, room.top, room.bottom);
-      if (!was && (ox || oy)) bump = Math.max(bump, fast);
+      const { x: ox, y: oy } = past(b, room);
+      if (!was.x && !was.y && (ox || oy)) bump = Math.max(bump, fast);
       if (!slack) flat += (Math.min(28, Math.abs(oy)) - Math.min(28, Math.abs(ox))) * 0.0075; // 벽에 눌려 납작해진다
     }
     pull(b.vx, b.vy, 0.17 * Math.tanh(speed(b) / 850));

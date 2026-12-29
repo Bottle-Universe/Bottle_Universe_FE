@@ -1,10 +1,10 @@
-// 바틀 길잡이 캐릭터 — 하늘과 리스트에서 놓이는 자리, 오가는 길, 하는 말. 잡아 옮기기는 buddy-hold.test.mjs, 화면 흐름은 welcome.test.mjs. 실행: npm run test:state
+// 바틀 길잡이 캐릭터 — 하늘과 탐색 탭에서 놓이는 자리, 오가는 길, 하는 말. 잡아 옮기기는 buddy-hold.test.mjs, 화면 흐름은 welcome.test.mjs. 실행: npm run test:state
 import { test, afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { EDGE, FOOT, LABEL, LABEL_GAP, SEAT, SIDE, TOP, cornerSpot, glide, hop, join, nameTop, nearest, path, raiseFor, roomFor, skySpot, tip, wayAway, wayHome, whereIs } from '../../src/components/buddy/spots.ts';
+import { EDGE, FOOT, SIDE, SKY_ROW, TOP, cornerSpot, glide, hop, inSky, join, nameTop, nearest, path, roomFor, seatOf, skySpot, tip, wayAway, wayHome, whereIs } from '../../src/components/buddy/spots.ts';
 import { intro, liked, linesFor, says, shake } from '../../src/components/buddy/lines.ts';
+import { WEEK_FAMILIES, weekPicks } from '../../src/data/quests.ts';
 import { TASTES } from '../../src/data/tastes.ts';
-import { CLOSE_BAR_H } from '../../src/components/ui.tsx';
 import { setLang } from '../../src/i18n/index.ts';
 
 beforeEach(() => setLang('ko'));
@@ -14,9 +14,11 @@ const PHONES = [[320, 568, 48, 14], [360, 640, 48, 14], [375, 667, 48, 14], [360
 const near = (a, b, at) => assert.ok(Math.abs(a - b) < 1e-6, `${at} ${a} ≠ ${b}`);
 // 하늘의 처음 자리와, 잡아 옮길 수 있는 범위의 끝에서 끝까지 고루 뽑은 자리
 const skyOf = (w, h, top, bottom, empty) => {
-  const base = empty ? skySpot(w, h, top, bottom) : cornerSpot(w, h, bottom), room = roomFor(base, w, h, top, bottom, empty), ks = [0, 0.25, 0.5, 0.75, 1];
-  return { base, room, spots: [base, ...ks.flatMap((i) => ks.map((j) => ({ x: room.left + (room.right - room.left) * i, y: room.top + (room.bottom - room.top) * j, u: base.u })))] };
+  const base = empty ? skySpot(w, h, top, bottom) : cornerSpot(w, h, bottom), room = roomFor(base, w, h, top, bottom, empty), ks = [0, 0.2, 0.4, 0.6, 0.8, 1];
+  return { base, room, spots: [base, ...ks.flatMap((i) => ks.map((j) => ({ ...nearest({ x: room.left + (room.right - room.left) * i, y: room.top + (room.bottom - room.top) * j }, room), u: base.u })))] };
 };
+// 전환 버튼이 차지하는 자리(SkySwitch)
+const switchOf = (h, bottom) => ({ right: SKY_ROW.left + SKY_ROW.width, top: h - bottom - SKY_ROW.bottom - SKY_ROW.height, bottom: h - bottom - SKY_ROW.bottom });
 
 test('빈 하늘에서는 제목과 전환 버튼 사이 한가운데에 말풍선·이름표와 함께 들어간다', () => {
   for (const [w, h, top, bottom] of PHONES) {
@@ -28,11 +30,11 @@ test('빈 하늘에서는 제목과 전환 버튼 사이 한가운데에 말풍�
   }
 });
 
-test('별이 생기면 오른쪽 아래에 작게 물러난다', () => {
-  for (const [w, h, top, bottom] of PHONES) for (const [stars, video, tall] of [[1, false, 171], [40, false, 171], [1, true, 220], [40, true, 182]]) { // tall: 전환 버튼과 그 위에 쌓인 것의 높이
-    const s = cornerSpot(w, h, bottom, raiseFor(stars, video)), at = `${w}×${h} 별 ${stars}개 ${video ? '영상' : ''}`;
-    assert.ok(s.x + SIDE * s.u <= w && s.x > w * 0.7, `${at} 오른쪽 끝에`);
-    assert.ok(nameTop(s, LABEL_GAP) + LABEL <= h - bottom - tall - 9, `${at} 안내 글·단추·전환 버튼 위에`);
+test('별이 생기면 전환 버튼과 같은 줄의 오른쪽 끝에 작게 앉는다', () => {
+  for (const [w, h, top, bottom] of PHONES) {
+    const s = cornerSpot(w, h, bottom), row = switchOf(h, bottom), at = `${w}×${h}`;
+    near(s.x + SIDE * s.u, w - EDGE, `${at} 오른쪽 끝`); near(s.y + FOOT * s.u, row.bottom, `${at} 전환 버튼과 발 높이`);
+    assert.ok(s.x - SIDE * s.u - row.right > 100, `${at} 전환 버튼과 멀찍이`);
     assert.ok(tip(s) - 70 > top + 110, `${at} 말풍선 두 줄이 필터에 닿지 않는다`);
     assert.ok(s.u < skySpot(w, h, top, bottom).u, `${at} 빈 하늘에서보다 작다`);
   }
@@ -40,29 +42,45 @@ test('별이 생기면 오른쪽 아래에 작게 물러난다', () => {
 
 test('어디로 옮겨도 화면 안에서, 말풍선과 이름표까지 제목·필터·전환 버튼을 가리지 않는다', () => {
   for (const [w, h, top, bottom] of PHONES) for (const empty of [true, false]) {
-    const { base, room, spots } = skyOf(w, h, top, bottom, empty), at = `${w}×${h} ${empty}`;
+    const { base, room, spots } = skyOf(w, h, top, bottom, empty), row = switchOf(h, bottom), at = `${w}×${h} ${empty}`;
     assert.deepEqual(nearest(base, room), { x: base.x, y: base.y }, `${at} 처음 자리도 범위 안`);
     assert.ok(room.right - room.left > w * 0.35 && room.bottom - room.top >= 0, `${at} 옮길 데가 있다`);
     for (const s of spots) {
       assert.ok(s.x - SIDE * s.u >= EDGE - 1e-6 && s.x + SIDE * s.u <= w - EDGE + 1e-6, `${at} 옆`);
       if (empty) assert.ok(tip(s) - 86 >= top + 60 && nameTop(s) + 34 <= h - bottom - 134, `${at} 위아래`);
-      else assert.ok(tip(s) - 70 > top + 110 && nameTop(s, LABEL_GAP) + LABEL <= h - bottom - 180, `${at} 위아래`);
+      else {
+        assert.ok(tip(s) - 70 > top + 110 && s.y + FOOT * s.u <= row.bottom + 1e-6, `${at} 위아래`);
+        const above = s.y + FOOT * s.u <= row.top - 8 + 1e-6;
+        assert.ok(above || s.x - SIDE * s.u >= row.right + 8 - 1e-6, `${at} 전환 버튼`);
+      }
     }
   }
 });
 
-test('리스트에서는 [뒤로] 아래 왼쪽에 앉고, 오른쪽에 말풍선 자리를 넉넉히 남긴다', () => {
-  assert.ok(SEAT.x - SIDE * SEAT.u >= EDGE && SEAT.y - TOP * SEAT.u >= CLOSE_BAR_H, '막대에 닿지 않는다');
-  for (const [w] of PHONES) assert.ok(w - (SEAT.x + SIDE * SEAT.u) > w * 0.68, `${w}`);
+test('전환 버튼 자리에 놓으면 가까운 쪽으로 비켜난다 — 위로 올라앉거나 옆으로 물러난다', () => {
+  const [w, h, top, bottom] = PHONES[4], base = cornerSpot(w, h, bottom), room = roomFor(base, w, h, top, bottom, false), { ledge } = room;
+  assert.deepEqual(nearest({ x: ledge.x - 60, y: ledge.y + 5 }, room), { x: ledge.x - 60, y: ledge.y }, '위로');
+  assert.deepEqual(nearest({ x: ledge.x - 5, y: room.bottom - 2 }, room), { x: ledge.x, y: room.bottom - 2 }, '옆으로');
+  assert.deepEqual(nearest({ x: -300, y: h + 200 }, room), { x: room.left, y: ledge.y }, '화면 밖에서도');
+  for (const p of [[w / 2, h / 2], [ledge.x, room.bottom], [room.left, ledge.y]]) assert.deepEqual(nearest({ x: p[0], y: p[1] }, room), { x: p[0], y: p[1] }, '범위 안에서는 그대로');
+  for (let x = -50; x < w + 50; x += 17) for (let y = h - 300; y < h + 50; y += 13) { const q = nearest({ x, y }, room); assert.deepEqual(nearest(q, room), q, `${x},${y} 두 번 옮기지 않는다`); }
 });
 
-test('하늘 → 리스트 → 하늘의 길은 이어져 있고, 어디로 옮겨 두었든 떠난 자리로 정확히 돌아온다', () => {
+test('탐색 탭에서는 다른 탭의 제목이 있는 높이의 왼쪽에 앉고, 오른쪽에 말풍선 자리를 넉넉히 남긴다', () => {
+  for (const [w, h, top] of PHONES) {
+    const s = seatOf(top), at = `${w}×${h}`;
+    assert.ok(s.x - SIDE * s.u >= EDGE && s.y - TOP * s.u >= top, `${at} 화면 위와 옆에 닿지 않는다`);
+    assert.ok(w - (s.x + SIDE * s.u) > w * 0.68, `${at} 말풍선 자리`);
+  }
+});
+
+test('하늘 → 탐색 탭 → 하늘의 길은 이어져 있고, 어디로 옮겨 두었든 떠난 자리로 정확히 돌아온다', () => {
   for (const [w, h, top, bottom] of PHONES) for (const empty of [true, false]) for (const sky of skyOf(w, h, top, bottom, empty).spots) {
-    const p = join(wayAway(sky), wayHome(sky)), at = `${w}×${h} ${empty} ${Math.round(sky.x)},${Math.round(sky.y)}`, mid = p.at.indexOf(1), end = p.at.length - 1;
+    const seat = seatOf(top), p = join(wayAway(sky, seat), wayHome(sky, seat)), at = `${w}×${h} ${empty} ${Math.round(sky.x)},${Math.round(sky.y)}`, mid = p.at.indexOf(1), end = p.at.length - 1;
     assert.deepEqual([p.at[0], p.at[end]], [0, 2]);
     p.at.forEach((k, i) => assert.ok(!i || k > p.at[i - 1], `${at} 뒤로 가지 않는다`));
-    for (const [i, spot] of [[0, sky], [mid, SEAT], [end, sky]]) { near(p.x[i], spot.x, at); near(p.y[i], spot.y, at); near(p.u[i], spot.u, at); near(p.turn[i], 0, at); }
-    const far = Math.hypot(SEAT.x - sky.x, SEAT.y - sky.y);
+    for (const [i, spot] of [[0, sky], [mid, seat], [end, sky]]) { near(p.x[i], spot.x, at); near(p.y[i], spot.y, at); near(p.u[i], spot.u, at); near(p.turn[i], 0, at); }
+    const far = Math.hypot(seat.x - sky.x, seat.y - sky.y);
     p.at.forEach((_, i) => {
       if (i) assert.ok(Math.hypot(p.x[i] - p.x[i - 1], p.y[i] - p.y[i - 1]) < far * 0.12, `${at} 한 번에 건너뛰지 않는다`);
       assert.ok(p.x[i] - SIDE * p.u[i] > -8 && p.x[i] + SIDE * p.u[i] < w + 8, `${at} 화면 밖으로 나가지 않는다`);
@@ -74,26 +92,25 @@ test('하늘 → 리스트 → 하늘의 길은 이어져 있고, 어디로 옮�
 
 test('갈 때는 폴짝 뛰어올랐다 내려앉고, 돌아갈 때는 뛰어올라 둥실 떠 안긴다. 몸은 가는 쪽으로만 기운다', () => {
   for (const [w, h, top, bottom] of PHONES) for (const empty of [true, false]) for (const sky of skyOf(w, h, top, bottom, empty).spots) {
-    const away = wayAway(sky), home = wayHome(sky), at = `${w}×${h} ${empty} ${Math.round(sky.x)},${Math.round(sky.y)}`, side = Math.sign(Math.round(SEAT.x - sky.x));
-    const up = SEAT.y - Math.min(...away.y), jump = SEAT.y - Math.min(...home.y);
+    const seat = seatOf(top), away = wayAway(sky, seat), home = wayHome(sky, seat), at = `${w}×${h} ${empty} ${Math.round(sky.x)},${Math.round(sky.y)}`, side = Math.sign(Math.round(seat.x - sky.x));
+    const up = seat.y - Math.min(...away.y), jump = seat.y - Math.min(...home.y);
     assert.ok(up > 20 && up < 45, `${at} 앉을 자리보다 높이 떴다가 내려앉는다 ${up}`);
     assert.ok(jump > 6 && jump < 45, `${at} 자리에서 튀어 오른다 ${jump}`);
     const past = Math.max(...home.y) - sky.y;
-    assert.ok(past > -1e-6 && past < Math.max(8, (sky.y - SEAT.y) * 0.08), `${at} 살짝만 지나친다 ${past}`);
+    assert.ok(past > -1e-6 && past < Math.max(8, (sky.y - seat.y) * 0.08), `${at} 살짝만 지나친다 ${past}`);
     assert.ok(away.turn.every((t) => t * side >= -1e-9 && Math.abs(t) <= 11) && home.turn.every((t) => Math.abs(t) <= 11), `${at} 기우는 각도`);
-    for (const p of [away, home]) assert.ok([...p.x, ...p.y, ...p.u, ...p.turn].every(Number.isFinite) && p.u.every((u) => u >= Math.min(sky.u, SEAT.u) - 1 && u <= Math.max(sky.u, SEAT.u) + 4), `${at} 크기`);
+    for (const p of [away, home]) assert.ok([...p.x, ...p.y, ...p.u, ...p.turn].every(Number.isFinite) && p.u.every((u) => u >= Math.min(sky.u, seat.u) - 1 && u <= Math.max(sky.u, seat.u) + 4), `${at} 크기`);
   }
   for (const p of [hop({ x: 5, y: 50, u: 10 }, { x: 5, y: 50, u: 10 }, 0), glide({ x: 5, y: 50, u: 10 }, { x: 5, y: 50, u: 10 })]) assert.ok([...p.x, ...p.y, ...p.turn].every(Number.isFinite), '제자리에서도 계산된다');
 });
 
-test('길잡이가 있는 곳 — 리스트가 닫힐 때만 하늘로 날아온다', () => {
-  const st = { withGuide: true, page: null, backTo: null, sel: null, uniMode: 'space' };
-  assert.equal(whereIs({ ...st, page: 'bottleguide' }), 'list');
-  assert.equal(whereIs({ ...st, page: 'detail', backTo: 'bottleguide' }), 'list', '리스트에서 연 상세');
-  assert.equal(whereIs(st), 'home');
-  assert.equal(whereIs({ ...st, uniMode: null }), 'home');
-  for (const gone of [{ sel: 'a' }, { uniMode: 'globe' }, { page: 'detail' }, { page: 'settings' }]) assert.equal(whereIs({ ...st, ...gone }), 'sky', JSON.stringify(gone));
-  assert.equal(whereIs({ ...st, withGuide: false, page: 'bottleguide' }), 'sky', '함께 가지 않은 리스트');
+test('길잡이가 있는 곳 — 탐색 탭에서 하늘로 돌아올 때만 함께 날아온다', () => {
+  const st = { tab: 'universe', page: null, sel: null, uniMode: 'space', searchOn: false, filterOn: false, homing: false }, back = { ...st, homing: true };
+  assert.deepEqual([whereIs(st), inSky(st), whereIs(back), whereIs({ ...back, uniMode: null })], ['sky', true, 'home', 'home']);
+  for (const page of [null, 'detail', 'settings', 'auth']) assert.equal(whereIs({ ...st, tab: 'find', page }), 'list', `탐색 탭 위에 ${page} 가 열려도 앉아 있다`);
+  for (const gone of [{ sel: 'a' }, { uniMode: 'globe' }, { page: 'detail' }, { searchOn: true }, { filterOn: true }, { tab: 'atlas' }, { tab: 'acct' }]) {
+    assert.deepEqual([whereIs({ ...back, ...gone }), inSky({ ...st, ...gone })], ['sky', false], JSON.stringify(gone));
+  }
 });
 
 // ── 하는 말 ──
@@ -119,18 +136,49 @@ test('모든 말은 두 줄 안에 들어간다. 때마다 여러 마디가 있�
   }
 });
 
-test('맛의 이름이 들어가는 말도 두 줄 안에 들어간다 — 하늘의 첫인사와 리스트의 머리', () => {
-  for (const [lang, most] of [['ko', 18], ['en', 27]]) {
+// 탐색 탭의 머리에서 할 수 있는 말 전부
+const weeks = () => [...new Set(Array.from({ length: WEEK_FAMILIES.length * 3 }, (_, i) => weekPicks(new Date(2026, 11, 28 + i * 7)).map((q) => q.name)).flat())];
+const intros = (picks) => [
+  ['basic', intro('basic', { picks })], ['맛', intro('pick', { picks })], ['드신 술', intro('pick', { picks: [], drunk: true })], ['둘 다', intro('pick', { picks, drunk: true })],
+];
+
+test('이름이 들어가는 말도 두 줄 안에 들어간다 — 하늘의 첫인사와 탐색 탭의 머리', () => {
+  for (const [lang, most] of [['ko', 18], ['en', 28]]) {
     setLang(lang);
-    for (const picks of TRIPLES) for (const [name, said] of [...(picks.length ? [['liked', liked({ picks })]] : []), ['taste', intro('taste', picks)], ['basic', intro('basic', picks)]]) {
-      const lines = said.split('\n');
-      assert.ok(lines.length === 2 && lines.every((l) => l.length <= most), `${lang} ${name} ${picks} ${said}`);
-    }
+    const fit = (name, said) => { const lines = said.split('\n'); assert.ok(lines.length === 2 && lines.every((l) => l.length <= most), `${lang} ${name} ${said}`); };
+    for (const picks of TRIPLES) for (const [name, said] of [...(picks.length ? [['liked', liked({ picks })]] : []), ...intros(picks)]) fit(`${name} ${picks}`, said);
+    assert.equal(weeks().length, WEEK_FAMILIES.length + 4);
+    for (const week of weeks()) fit(week, intro('pick', { picks: [], week }));
   }
   setLang('ko');
   assert.deepEqual([liked({ picks: ['honey', 'nuts', 'caramel'] }), liked({ picks: ['honey', 'nuts', 'coffee'] })], ['꿀, 견과, 캐러멜을\n좋아하는군요!', '꿀, 견과, 커피를\n좋아하는군요!'], '받침에 맞춘 조사');
-  assert.equal(intro('taste', ['honey', 'nuts', 'caramel']), '꿀, 견과, 캐러멜에\n어울리는 바틀이에요!');
-  assert.equal(intro('taste', []), '좋아하는 맛을 알려 주면\n바틀을 골라 드릴게요');
+});
+
+test('탐색 탭의 머리 — 하늘에서 권한 이번 주의 술이 먼저, 그다음은 드신 술과 고른 맛 가운데 무엇으로 골랐는지', () => {
+  const picks = ['honey', 'nuts', 'caramel'];
+  assert.equal(intro('pick', { picks, drunk: true, week: '화이트 와인' }), '화이트 와인이라면\n이런 바틀이 있어요!');
+  assert.equal(intro('pick', { picks, week: '사케' }), '사케라면\n이런 바틀이 있어요!');
+  assert.equal(intro('pick', { picks, drunk: true }), '드신 술과 고르신 맛을 보고\n골라 봤어요!');
+  assert.equal(intro('pick', { picks: [], drunk: true }), '드신 술과 비슷한 술을\n골라 봤어요!');
+  assert.equal(intro('pick', { picks }), '꿀, 견과, 캐러멜에\n어울리는 바틀이에요!');
+  assert.equal(intro('pick', { picks: [] }), '좋아하는 맛을 알려 주면\n바틀을 골라 드릴게요');
+  setLang('en');
+  assert.equal(intro('pick', { picks: [], week: 'IPA' }), 'For IPA,\nI’d start with these!');
+  assert.equal(intro('pick', { picks: [], week: 'White wine' }), 'For white wine,\nI’d start with these!');
+  assert.equal(intro('pick', { picks, drunk: true }), 'Picked from your bottles\nand the flavors you like!');
+  assert.equal(intro('pick', { picks: [], drunk: true }), 'Picked from the bottles\nyou’ve tasted!');
+});
+
+test('별이 있는 하늘에서 가끔 이번 주의 술을 권한다. 그 말을 할 때만 무엇을 권했는지 함께 넘긴다', () => {
+  const week = { key: 'category', name: '화이트 와인', done: false, cat: 'wine' }, ask = '이번 주엔\n화이트 와인 어때요?';
+  assert.ok(says('stars', about({ week })()).includes(ask) && !says('stars', about()()).includes(ask));
+  for (const topic of TOPICS.filter((t) => t !== 'stars')) assert.ok(!says(topic, about({ week })()).includes(ask), `${topic} 빈 하늘에서는 권하지 않는다`);
+  for (let seed = 1; seed <= 20; seed++) {
+    shake(seeded(seed));
+    const said = listen(linesFor('back', about({ empty: false, week })), 40);
+    assert.ok(said.some((l) => l.text === ask), `${seed}`);
+    for (const l of said) assert.equal(l.week, l.text === ask ? 'category' : undefined, `${seed} ${l.text}`);
+  }
 });
 
 test('온보딩에서 맛을 고르고 들어온 하늘에서는, 골라 둔 바틀이 있다고 폴짝 뛰며 말하고 누를 때까지 권한다', () => {

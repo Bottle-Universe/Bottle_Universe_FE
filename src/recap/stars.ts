@@ -1,6 +1,7 @@
 // 시음 기록 → 영상의 별. 자리는 우주·지구본 화면과 같은 계산(three/places)을 쓴다.
 import { BU } from '../data/bottles';
 import type { Cat, TastedRecord } from '../data/bottles';
+import type { Likes } from '../data/db';
 import { displayName } from '../data/names';
 import { radarOf } from '../analytics/taste';
 import { countryFeatures, flavorPos, globePos, GLOBE_R } from '../three/places';
@@ -16,9 +17,10 @@ export interface Star {
   sky: number[]; // 별자리에서의 자리
   globe: number[] | null; // 지구본에서의 자리. 원산지를 모르면 null
   taste: number[] | null; // 맛의 여섯 축
+  loved: boolean; // 좋아요한 술 — 이름과 사진을 먼저 보여 준다
 }
 
-export function toStars(records: TastedRecord[]): Star[] {
+export function toStars(records: TastedRecord[], likes: Likes = {}): Star[] {
   const land = new Map(countryFeatures().map((f) => [f.id, f]));
   const list = records.slice().sort((a, b) => (a.at ?? 0) - (b.at ?? 0)), names = shortAll(list.map((r) => ({ name: displayName(r), cat: r.cat })));
   return list.map((r, i) => {
@@ -27,7 +29,7 @@ export function toStars(records: TastedRecord[]): Star[] {
     const lift = p ? (GLOBE_R + 0.025) / Math.hypot(p[0], p[1], p[2]) : 1; // 지도에 파묻히지 않게 살짝 띄운다
     return {
       id: r.id, cat: r.cat, cl: r.cl, iso: p ? seed?.country ?? r.iso : null, name: names[i], label: short(r.n, r.cat), at: r.at ?? 0,
-      sky: seed ? seed.fpos : flavorPos(r.id, r.cl, r.fpos), globe: p && p.map((v) => v * lift), taste: radarOf(r),
+      sky: seed ? seed.fpos : flavorPos(r.id, r.cl, r.fpos), globe: p && p.map((v) => v * lift), taste: radarOf(r), loved: !!likes[r.id],
     };
   });
 }

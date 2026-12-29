@@ -291,7 +291,7 @@ test('스캔 화면: 로그인하지 않았으면 카메라 권한을 묻지 않
   assert.equal(button('라벨 스캔'), null);
   assert.equal(button('사진첩'), null);
   await press('이름으로 검색하기');
-  assert.deepEqual([get().st.tab, get().st.searchOn], ['universe', true]);
+  assert.deepEqual([get().st.tab, get().st.finding], ['find', 'name']);
 
   await toScan(get);
   await press('로그인하기');

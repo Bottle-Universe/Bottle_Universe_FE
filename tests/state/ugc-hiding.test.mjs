@@ -374,10 +374,10 @@ test('[우주 카드 UniverseScreen] PRODUCT_DESCRIPTION_ENABLED=false 는 선�
     return collectText(container);
   }
 
-  // 1) PRODUCT_DESCRIPTION_ENABLED=false → 카드에 이름·구조화 부제만 보이고 desc 스니펫은 비노출
+  // 1) PRODUCT_DESCRIPTION_ENABLED=false → 카드에 이름만 보이고(세부 종류는 상세에서 본다) desc 스니펫은 비노출
   const offText = await renderUniverseCard(UniverseScreenDescOff);
   assert.ok(offText.includes('Hibiki Card Bottle'), '우주 카드 상품명 표시');
-  assert.ok(offText.includes('Japanese Whisky'), '우주 카드 구조화 주종 원문 유지');
+  assert.ok(!offText.includes('Japanese Whisky'), '마신 술의 카드에는 세부 종류를 적지 않는다');
   assert.ok(!offText.includes('BUNDLED_EXT_REVIEW'), 'desc=false 에서 우주 카드 설명 스니펫 비노출');
   await unmount();
 

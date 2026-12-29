@@ -36,7 +36,7 @@ export default function RecapScreen() {
   const make = () => {
     setProgress(0);
     setStep('making');
-    const mine = job.current = makeRecap({ records, names, nickname: getSession()?.user.nickname?.trim() || null, onProgress: setProgress });
+    const mine = job.current = makeRecap({ records, likes: st.likes, names, nickname: getSession()?.user.nickname?.trim() || null, onProgress: setProgress });
     mine.done.then((made) => {
       if (job.current !== mine || !made) return; // 취소했거나 화면을 닫았다
       setRecap(made);

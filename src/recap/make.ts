@@ -7,6 +7,7 @@ import Native from '../../modules/bu-video';
 import { tasteProfile } from '../analytics/taste';
 import { getProduct } from '../catalog/api';
 import type { TastedRecord } from '../data/bottles';
+import type { Likes } from '../data/db';
 import { tr } from '../i18n';
 import { dress } from './cast';
 import { makeOverlay } from './overlay';
@@ -20,7 +21,7 @@ const FPS = 30, BITRATE = 12_000_000;
 
 export interface Recap { video: string; image: string | null } // 파일 uri. 이미지는 술 이름으로 채우므로, 이름을 숨기면 없다
 export interface RecapOptions {
-  records: TastedRecord[]; names: boolean;
+  records: TastedRecord[]; likes?: Likes; names: boolean;
   nickname: string | null; // 제목 '○○의 우주'에 쓴다. 이메일이나 소셜 계정의 이름은 넣지 않는다
   onProgress: (ratio: number) => void;
 }
@@ -69,7 +70,7 @@ export function makeRecap(o: RecapOptions): { cancel: () => void; done: Promise<
       require('../../assets/recap/bottles/whisky.png'), require('../../assets/recap/bottles/clear.png'), require('../../assets/recap/bottles/red.png'), require('../../assets/recap/bottles/white.png'),
       require('../../assets/recap/bottles/spark.png'), require('../../assets/recap/bottles/beer.png'), require('../../assets/recap/bottles/sake.png'),
     ].map(local));
-    const stars = toStars(o.records), { radar } = tasteProfile(o.records);
+    const stars = toStars(o.records, o.likes), { radar } = tasteProfile(o.records);
     // 병의 라벨에 이름이 보이므로, 이름을 숨기면 카드도 만들지 않는다
     const deck = o.names ? await dress(stars, catsOf(stars), radar, { photo: fetchPhoto(place), art: { whisky, clear, red, white, spark, beer, sake }, picture: native.picture, measure: native.measure }) : { cards: [], main: 0 };
     await front(); // 사진을 받는 동안 앱을 나갔을 수 있다

@@ -7,7 +7,7 @@ import { readTastes } from '../data/tastes';
 import type { Taste } from '../data/tastes';
 import { bus, CountryInfo } from '../lib/events';
 import { db, accountId } from '../data/db';
-import type { WelcomeAt } from '../data/db';
+import type { Likes, WelcomeAt } from '../data/db';
 import { recognizeImage, recognizeText, searchWeb, Candidate, RecognitionResult } from '../scan/recognizer';
 import { countryToIso } from '../scan/match';
 import { clusterFor } from '../data/adapter';
@@ -22,17 +22,17 @@ import { clearFavorites, loadFavorites } from '../collection/favorites';
 import { setAiConsentScope } from '../legal/aiConsent';
 import { NO_PHOTO, closeAuthPatch, openAuthPatch, resetScanPatch } from './authNav';
 import type { CropBox, Size } from '../scan/crop';
+import { motionReduced } from '../components/Motion';
 import * as Linking from 'expo-linking';
 import { Platform } from 'react-native';
 import { tr } from '../i18n';
 
-export type Tab = 'atlas' | 'scan' | 'universe' | 'quests' | 'acct';
+export type Tab = 'universe' | 'atlas' | 'scan' | 'find' | 'acct';
 // 상세에서 돌아갈 수 있는 서브 화면
-export type BackPage = 'insights' | 'report' | 'scans' | 'myreviews' | 'bottleguide';
-const BACK_PAGES: BackPage[] = ['insights', 'report', 'scans', 'myreviews', 'bottleguide'];
+export type BackPage = 'insights' | 'report' | 'scans';
+const BACK_PAGES: BackPage[] = ['insights', 'report', 'scans'];
 export const isBackPage = (p: unknown): p is BackPage => BACK_PAGES.includes(p as BackPage);
 export type UniMode = 'space' | 'globe';
-export type AtlasView = 'reco' | 'mine'; // 도감 탭 하단 전환 — 추천 | 내 도감
 export type CamErr = 'denied' | 'nocam' | 'busy' | 'unsupported' | null;
 
 export interface FltState { cl: Record<string, true> | null; abvMin: number; abvMax: number }
@@ -46,7 +46,7 @@ export interface EmailVerifyState { status: 'verifying' | 'success' | 'error'; m
 
 export interface BUState {
   tab: Tab;
-  page: null | 'detail' | 'insights' | 'report' | 'scans' | 'myreviews' | 'bottleguide' | 'settings' | 'auth' | 'recap'; // auth=로그인·회원가입 전용 화면, report=U1 취향 리포트, scans=스캔 기록, myreviews=내 리뷰, bottleguide=바틀 길잡이(추천 리스트), settings=설정, insights=관리자 콘솔, recap=내 우주 영상 (풀스크린 push)
+  page: null | 'detail' | 'insights' | 'report' | 'scans' | 'settings' | 'auth' | 'recap'; // auth=로그인·회원가입 전용 화면, report=U1 취향 리포트, scans=스캔 기록, settings=설정, insights=관리자 콘솔, recap=내 우주 영상 (풀스크린 push)
   scanning: boolean;
   scanStartedAt: number; // 마지막 스캔을 시작한 시각(ms) — 탭을 오가도 지연 안내가 이어지게 한다
   sel: string | null; // 우주에서 선택된 바틀
@@ -66,12 +66,11 @@ export interface BUState {
   capture: string | null; // 스캔 크롭 uri
   hasScan: boolean;
   birth: { id: string; first: boolean; guide?: boolean } | null; // guide = 길잡이 별에서 기록함(추천 자리의 빛이 날아가 별이 된다)
-  registered: string[]; // 이번 세션 등록 바틀
   scanResultOn: boolean; // 스캔 결과 팝업 (후보 확인)
   scanResult: RecognitionResult | null; // 인식 결과
   scanReady: boolean; // 다른 화면에 있는 동안 스캔이 끝남 — 결과창 대신 알림(ScanReadyToast)을 띄운다
   uniMode: UniMode | null; // null = 기본 space
-  atlasView: AtlasView; // 도감 탭에서 보고 있는 화면 — 탭을 옮겼다 와도 유지
+  finding: null | 'name' | 'flavor' | 'category'; // 탐색 탭에서 열어 둔 것 — 이름 검색(스캔 화면의 '이름 검색'도 이것으로 바로 연다), 길잡이가 이번 주에 권한 향미·주종의 바틀
   searchOn: boolean;
   q: string;
   filterOn: boolean;
@@ -100,14 +99,16 @@ export interface BUState {
   // 상세 화면을 열 때 리뷰로 바로 이동 — 'add' = 리뷰 작성 창 열기, 'view' = My review 위치로 스크롤.
   // 스캔 후 우주 화면 선택 카드의 리뷰 버튼이 설정하고, DetailScreen 이 처리한 뒤 비운다.
   reviewIntent: null | 'add' | 'view';
-  // 가입 직후 온보딩. 'sea' = 별의 바다(첫 질문~첫 별), 'sky' = 우주 화면 위에서 길잡이 별을 처음 만나는 장면.
+  // 가입 직후 온보딩. 'sea' = 별의 바다에서 좋아하는 맛 셋을 고르는 장면.
   // 닉네임을 정하는 화면(socialNicknamePrompt)도 같은 바다라 이어서 보인다. 신규 소셜 가입에서만 켜지고, 끝내기 전에 앱을 끄면 다음에 이어 간다.
-  // 'taste' = 바틀 길잡이에서 연 맛 고르기 — 같은 바다의 맛 고르기 장면만 보여 준다.
-  // 'gather' = 고른 맛 셋이 길잡이에게 모여드는 중 — 온보딩이면 우주 화면의 하늘로, 리스트에서 열었으면 그 머리로. 다 모이면 null 이 된다.
-  welcome: null | 'sea' | 'sky' | 'taste' | 'gather';
+  // 'taste' = 탐색 탭에서 연 맛 고르기 — 같은 바다의 맛 고르기 장면만 보여 준다.
+  // 'gather' = 고른 맛 셋이 길잡이에게 모여드는 중 — 온보딩이면 우주 화면의 하늘로, 탐색 탭에서 열었으면 그 머리로. 다 모이면 null 이 된다.
+  welcome: null | 'sea' | 'taste' | 'gather';
   newcomer: boolean; // 온보딩에서 맛을 고르고 들어와, 아직 길잡이를 눌러 추천을 보지 않았다 — 길잡이가 골라 둔 바틀이 있다고 말을 건다
+  likes: Likes; // 좋아요한 술(마신 술만). 계정별로 이 기기에 저장
+  liking: boolean; // 탐색 탭에서 연 '좋아요 고르기' — 도감에서 마신 술의 좋아요를 여러 개 고르는 중. 도감을 벗어나면 끝난다(set)
   tastes: Taste[]; // 좋아하는 맛 셋(고른 순서). 고르기 전에는 빈 배열. 계정별로 이 기기에 저장
-  withGuide: boolean; // 추천 리스트를 우주 화면의 길잡이로 열었다 — 길잡이가 리스트의 머리까지 함께 오고, 닫으면 하늘에 돌아갈 때까지 켜 둔다
+  homing: boolean; // 길잡이가 탐색 탭에서 하늘로 돌아오는 중 — 두 탭을 바로 오갈 때만 켜지고(set), 다 돌아오면 ListBuddy 가 끈다
 }
 
 const initial: BUState = {
@@ -115,14 +116,14 @@ const initial: BUState = {
   detailId: 'whisky_wp_0281', detailBottle: null, detailNamed: null, backTo: null,
   cats: { sake: true, wine: true, beer: true, whisky: true },
   photo: null, photoOwner: null, photoSize: null, photoCrop: null, scanIntent: null, camOn: false, camErr: null, capture: null,
-  hasScan: false, birth: null, registered: [], scanResultOn: false, scanResult: null, uniMode: null, atlasView: 'mine',
+  hasScan: false, birth: null, scanResultOn: false, scanResult: null, uniMode: null, finding: null,
   searchOn: false, q: '', filterOn: false,
   flt: { cl: null, abvMin: 0, abvMax: 70 }, // 70 = 도감 실데이터 최고 ABV(67.5%) 커버 (61로 잡으면 캐스크스트렝스 위스키 일부가 필터 켜자마자 사라짐)
   country: null, hintOn: false, profile: null,
   authView: 'login', authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
   authBusy: null, authError: null, authErrorCode: null, authErrorSupport: false, authNotice: null,
   socialNicknamePrompt: null, emailVerify: null,
-  dataVersion: 0, introOn: true, authReady: false, authReturn: null, unconfirmedDeletionUserId: null, accountDeleting: false, reviewIntent: null, welcome: null, newcomer: false, tastes: [], withGuide: false,
+  dataVersion: 0, introOn: true, authReady: false, authReturn: null, unconfirmedDeletionUserId: null, accountDeleting: false, reviewIntent: null, welcome: null, newcomer: false, likes: {}, liking: false, tastes: [], homing: false,
 };
 
 const GHOST: Profile = { name: 'Ghost Explorer', email: 'ghost@bottleuniverse.demo', joined: new Date(2026, 2, 14).getTime(), ghost: true };
@@ -151,6 +152,7 @@ interface StoreValue {
   registerManual: () => void; // 데이터셋/웹에 없을 때 읽은 라벨로 직접 등록
   goBottle: (id: string) => void; // 우주 탭 이동 + 포커스 + 파동
   setTastes: (tastes: Taste[]) => void; // 좋아하는 맛을 저장
+  setLike: (id: string, on: boolean, from: 'card' | 'detail' | 'atlas') => void; // 마신 술에 좋아요를 켜고 끈다. from = 누른 곳
   endWelcome: () => void; // 온보딩을 마치거나 건너뛰고 내 우주로
   markTasted: (rec: TastedRecord) => void; // 시음 기록만 남긴다(로그인한 회원만)
   unmarkTasted: (id: string) => void; // 시음 취소(로컬 + 로그인 시 서버)
@@ -173,7 +175,7 @@ interface StoreValue {
 
 // 우주 탭의 처음 모습 — 온보딩을 시작하고 끝낼 때 다른 화면이 남아 있지 않게
 const HOME: Partial<BUState> = {
-  page: null, backTo: null, authReturn: null, withGuide: false, newcomer: false, tab: 'universe', uniMode: 'space', sel: null, focus: null, country: null,
+  page: null, backTo: null, authReturn: null, newcomer: false, tab: 'universe', uniMode: 'space', sel: null, focus: null, country: null,
   searchOn: false, q: '', filterOn: false, cats: initial.cats, flt: initial.flt, // 필터가 첫 별을 가리지 않게
 };
 const WELCOME: Partial<BUState> = { ...HOME, welcome: 'sea', tastes: [] }; // 새 계정의 온보딩. 앞 계정이 고른 맛은 이어받지 않는다
@@ -184,7 +186,6 @@ async function unfinished(p: Profile): Promise<Partial<BUState> | null> {
   if (!at) return null;
   const tastes = at === 'guide' ? readTastes(await db.getTastes(id)) : [];
   if (tastes.length) return { ...HOME, newcomer: true, tastes };
-  if (at === 'sky' && (await db.getTasted(id)).length) return { ...HOME, welcome: 'sky' };
   return WELCOME;
 }
 // 닉네임을 보내 그 이름의 계정이 되었으면 새로 만든 계정이다(기존 계정이면 서버가 원래 닉네임을 돌려준다).
@@ -201,18 +202,14 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   const [st, setSt] = useState<BUState>(initial);
   const stRef = useRef(st);
   stRef.current = st;
-  // 서버 보관함 쓰기 추적 — 진행 중인 것이 모두 끝나면 'bu-collection-saved'(데모처럼 여러 건을 한꺼번에 올릴 때
-  // 계정 화면의 "Saved to your account" 수가 올리는 도중 값에 머무르지 않게)
-  const pendingWrites = useRef(0);
-  const trackWrite = useCallback(<T,>(p: Promise<T>): Promise<T> => {
-    pendingWrites.current++;
-    const done = () => { if (--pendingWrites.current === 0) bus.emit('bu-collection-saved'); };
-    p.then(done, done);
-    return p;
-  }, []);
-
   const set: Setter = useCallback((patch) => {
-    setSt((s) => ({ ...s, ...(typeof patch === 'function' ? patch(s) : patch) }));
+    setSt((s) => {
+      const next = { ...s, ...(typeof patch === 'function' ? patch(s) : patch) };
+      // 탐색 탭에서 우주로 바로 돌아오면 길잡이도 하늘로 따라 나온다. 탭과 같은 순간에 정해야 그림이 비거나 겹치지 않는다
+      if (next.tab !== s.tab) next.homing = s.tab === 'find' && next.tab === 'universe' && !motionReduced();
+      if (next.tab !== 'atlas') next.liking = false;
+      return next;
+    });
   }, []);
 
   // 3D → UI 이벤트 브리지
@@ -286,7 +283,6 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       sel: null,
       focus: null,
       country: null,
-      registered: [],
       scanning: false,
       scanReady: false,
       ...NO_PHOTO,
@@ -400,15 +396,16 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     const refresh = () => { bus.emit('bu-data-updated'); set((s) => ({ dataVersion: s.dataVersion + 1 })); };
     // 앞 계정의 기록은 바로 비운다 — 새 계정의 기록을 읽는 사이에 기록하는 술을 이미 마신 술로 보고 지나치지 않게
     if (prevAcct !== acct && BU.drunk.size) { BU.resetTasted([]); refresh(); }
+    if (prevAcct !== acct) set({ likes: {} });
     undoneRef.current.clear();
     (async () => {
-      const [recs, tastes] = await Promise.all([db.getTasted(acct), db.getTastes(acct).then(readTastes)]);
+      const [recs, likes, tastes] = await Promise.all([db.getTasted(acct), db.getLikes(acct), db.getTastes(acct).then(readTastes)]);
       if (!sameAccount()) return;
       const early = BU.tastedList(); // 읽는 사이에 기록한 것
       BU.resetTasted(recs.filter((r) => !undoneRef.current.has(r.id)));
       early.forEach((r) => { if (!BU.drunk.has(r.id)) BU.addTastedRec(r); });
       // 온보딩에서 방금 고른 맛을 저장소의 옛 값(없음)으로 덮지 않는다
-      set((s) => ({ tastes: tastes.length || !s.welcome ? tastes : s.tastes }));
+      set((s) => ({ likes: { ...likes, ...s.likes }, tastes: tastes.length || !s.welcome ? tastes : s.tastes }));
       refresh();
       // 로그인 계정이면 서버 보관함과 합친다 — 서버에만 있는 기록은 받고, 로컬에만 있는 기록은 올린다.
       // 실패해도 로컬 기록·화면은 그대로(다음 로그인·계정 로드 때 다시 시도).
@@ -416,7 +413,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
         try {
           const [localOnly, removed] = await Promise.all([db.getLocalOnly(acct), db.getRemoved(acct)]);
           if (!isCurrent()) return;
-          const out = await trackWrite(collection.syncTasted(BU.tastedList(), localOnly, serverToRecord, removed));
+          const out = await collection.syncTasted(BU.tastedList(), localOnly, serverToRecord, removed);
           if (!isCurrent()) return;
           await db.addLocalOnly(acct, out.unavailable);
           await db.dropRemoved(acct, out.removed);
@@ -440,10 +437,10 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       } catch { /* 앱 데이터를 못 읽음 — 원래 이름으로 보이고, 다음에 앱을 켤 때 다시 찾는다 */ }
     })();
     return () => { alive = false; };
-  }, [acct, resetScanInFlight, set, trackWrite]);
+  }, [acct, resetScanInFlight, set]);
 
-  // 온보딩을 어디까지 했는지 적어 둔다 — 끝내기 전에 앱을 끄면 다음에 이어 간다(unfinished). 첫 잔을 골랐으면 별이 뜬 하늘부터
-  const welcomeAt: WelcomeAt | null = st.newcomer ? 'guide' : st.welcome === 'sky' || (st.welcome === 'sea' && BU.drunk.size) ? 'sky' : st.welcome === 'sea' ? 'sea' : null;
+  // 온보딩을 어디까지 했는지 적어 둔다 — 끝내기 전에 앱을 끄면 다음에 이어 간다(unfinished). 별이 생기면 길잡이가 구석으로 물러나 그 말을 하지 않으니 거기까지다
+  const welcomeAt: WelcomeAt | null = st.welcome === 'sea' ? 'sea' : st.newcomer && !BU.drunk.size ? 'guide' : null;
   useEffect(() => {
     if (st.authReady && st.profile && !st.profile.ghost) db.setWelcome(acct, welcomeAt);
   }, [acct, welcomeAt, st.authReady]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -474,6 +471,12 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     db.setTastes(accountId(stRef.current.profile), tastes);
   }, [set]);
 
+  const setLike = useCallback((id: string, on: boolean, from: 'card' | 'detail' | 'atlas') => {
+    set((s) => { const { [id]: _, ...rest } = s.likes; return { likes: on ? { ...rest, [id]: 'like' } : rest }; });
+    db.setLike(accountId(stRef.current.profile), id, on);
+    track('like', { id, on, from });
+  }, [set]);
+
   // 도감/스캔에서 바틀 시음 기록 — 지구본 진행률·별자리·과제에 반영, 계정별 영구 저장
   const markTasted = useCallback((rec: TastedRecord) => {
     if (BU.drunk.has(rec.id) || !isMember(stRef.current.profile)) return;
@@ -483,11 +486,11 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     db.addTasted(acctId, withTime);
     db.dropRemoved(acctId, [withTime.id]); // 취소했다가 다시 등록한 경우 — 삭제 대기 해제
     // 서버 보관함에도 기록. 서버 상품이 아니면 로컬 전용으로 기억, 실패는 다음 동기화 때 재시도.
-    trackWrite(collection.pushTasted(withTime)).then((r) => { if (r === 'unavailable') db.addLocalOnly(acctId, [withTime.id]); });
+    collection.pushTasted(withTime).then((r) => { if (r === 'unavailable') db.addLocalOnly(acctId, [withTime.id]); });
     track('register', { id: rec.id, cat: rec.cat, iso: rec.iso, cl: rec.cl });
     bus.emit('bu-data-updated');
     set((s) => ({ dataVersion: s.dataVersion + 1 }));
-  }, [set, trackWrite]);
+  }, [set]);
 
   // 시음 취소 — 로컬에서 빼고, 로그인 계정이면 서버에서도 지운다. 서버 삭제가 실패하면 삭제 대기로 남겨
   // 다음 동기화 때 재시도(그 사이 서버 목록에서 다시 받아오지 않음).
@@ -497,8 +500,9 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     undoneRef.current.add(id);
     const acctId = accountId(stRef.current.profile);
     db.removeTasted(acctId, id);
+    db.setLike(acctId, id, false);
     if (syncsFor(acctId) && collection.isSyncableId(id)) {
-      trackWrite(db.addRemoved(acctId, [id]).then(() => collection.removeTasted(id))).then((r) => {
+      db.addRemoved(acctId, [id]).then(() => collection.removeTasted(id)).then((r) => {
         if (r === 'ok') db.dropRemoved(acctId, [id]);
       });
     }
@@ -506,15 +510,15 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     bus.emit('bu-data-updated');
     set((s) => ({
       dataVersion: s.dataVersion + 1,
-      registered: s.registered.filter((x) => x !== id),
+      likes: Object.fromEntries(Object.entries(s.likes).filter(([x]) => x !== id)),
       sel: s.sel === id ? null : s.sel,
       focus: s.focus === id ? null : s.focus,
     }));
-  }, [set, trackWrite]);
+  }, [set]);
 
   // 서버 상품(보관함·스캔 기록)을 상세로 — 시드/시음 기록에 있으면 그대로, 없으면 도감 바틀 형태로 넘긴다
   const openProduct = useCallback((p: collection.ServerProduct, opts: { named?: boolean } = {}) => {
-    // 목록 화면(스캔 기록·내 리뷰 등)에서 열면 그 화면으로 돌아가고, 상세에서 다른 바틀로 넘어가면 원래 돌아갈 곳을 유지
+    // 스캔 기록에서 열면 그 화면으로 돌아가고, 상세에서 다른 바틀로 넘어가면 원래 돌아갈 곳을 유지
     set((s) => {
       const backTo = s.page === 'detail' ? s.backTo : isBackPage(s.page) ? s.page : null;
       return { detailId: p.id, detailBottle: BU.resolve(p.id) ? null : serverToDogam(p), detailNamed: opts.named ? p.id : null, page: 'detail', backTo };
@@ -581,7 +585,6 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       sel: rec.id, focus: rec.id, searchOn: false, q: '', hintOn: false, filterOn: false,
       cats: { ...s.cats, [rec.cat]: true }, flt: initial.flt,
       birth: fresh ? { id: rec.id, first, guide: opts.guide } : null,
-      registered: fresh && !s.registered.includes(rec.id) ? [...s.registered, rec.id] : s.registered,
     }));
     return true;
   }, [markTasted, set]);
@@ -1018,12 +1021,12 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<StoreValue>(
     () => ({
       st, set, startScan, cancelScan, pickCandidate, closeScanResult, discardScanPhoto, scanManualSearch, scanWebSearch, registerManual, registerTasting,
-      goBottle, setTastes, endWelcome, markTasted, unmarkTasted, openProduct, login, emailLogin, emailSignup, resendVerification, verifyEmailToken, dismissEmailVerify,
+      goBottle, setTastes, setLike, endWelcome, markTasted, unmarkTasted, openProduct, login, emailLogin, emailSignup, resendVerification, verifyEmailToken, dismissEmailVerify,
       socialLogin, submitSocialNickname, cancelSocialNickname, logout, deleteAccount, discardLocalAccountData, mode, dark,
     }),
     [
       st, set, startScan, cancelScan, pickCandidate, closeScanResult, discardScanPhoto, scanManualSearch, scanWebSearch, registerManual, registerTasting,
-      goBottle, setTastes, endWelcome, markTasted, unmarkTasted, openProduct, login, emailLogin, emailSignup, resendVerification, verifyEmailToken, dismissEmailVerify,
+      goBottle, setTastes, setLike, endWelcome, markTasted, unmarkTasted, openProduct, login, emailLogin, emailSignup, resendVerification, verifyEmailToken, dismissEmailVerify,
       socialLogin, submitSocialNickname, cancelSocialNickname, logout, deleteAccount, discardLocalAccountData, mode, dark,
     ],
   );

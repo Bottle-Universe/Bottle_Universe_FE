@@ -30,7 +30,7 @@ export function tasteLayout(L: WelcomeLayout): TasteLayout {
   return { spots, hit: { w: 74 * sx, h: 62 * sy }, note, horizon };
 }
 
-export const MEET_MS = { sky: 1450, list: 1050 }; // 다 모일 때까지 — 우주로 들어갈 때, 리스트로 돌아갈 때
+export const MEET_MS = { sky: 1450, list: 1050 }; // 다 모일 때까지 — 우주로 들어갈 때, 탐색 탭으로 돌아갈 때
 
 // 이어진 셋이 한 점(to)에 모이는 길 — 천천히 돌기 시작해, 작아지며 점점 빠르게 빨려 든다. 화면(너비 w) 밖으로 나가지 않는 쪽으로 돈다.
 // ks 는 길을 나눌 자리(0 제자리 ~ 1 한 점). 자리마다 셋이 놓이는 곳을 돌려준다

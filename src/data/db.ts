@@ -17,17 +17,22 @@ export interface Profile {
 const PROFILE_KEY = 'bu:profile';
 const tastedKey = (accountId: string) => `bu:tasted:${accountId}`;
 const recoFbKey = (accountId: string) => `bu:recofb:${accountId}`;
+const likesKey = (accountId: string) => `bu:likes:${accountId}`;
 const localOnlyKey = (accountId: string) => `bu:tasted-localonly:${accountId}`;
 const removedKey = (accountId: string) => `bu:tasted-removed:${accountId}`;
 const tastesKey = (accountId: string) => `bu:tastes:${accountId}`;
 const welcomeKey = (accountId: string) => `bu:welcome:${accountId}`;
 
-// 끝내지 못한 온보딩의 장면 — 첫 질문·맛 고르기(sea), 골라 둔 바틀이 있다고 길잡이가 말을 거는 하늘(guide), 첫 별이 뜬 하늘(sky)
-const WELCOMES = ['sea', 'guide', 'sky'] as const;
+// 끝내지 못한 온보딩의 장면 — 맛 고르기(sea), 골라 둔 바틀이 있다고 길잡이가 말을 거는 하늘(guide).
+// 예전 앱이 적어 둔 'sky'(첫 별이 뜬 하늘)는 다 끝낸 것으로 본다
+const WELCOMES = ['sea', 'guide'] as const;
 export type WelcomeAt = (typeof WELCOMES)[number];
 
-// 추천 카드 피드백 — 바틀 id → like | dislike. dislike 는 다음 추천부터 제외된다(analytics/reco.ts hidden).
-export type RecoFeedback = Record<string, 'like' | 'dislike'>;
+// 추천 카드 피드백 — 바틀 id → like | dislike. dislike 는 다음 추천부터 제외된다(data/bottleGuide.ts Known.hidden).
+export type Like = 'like' | 'dislike';
+export type RecoFeedback = Record<string, Like>;
+// 마신 술 가운데 좋아요한 술의 id. 비슷한 술을 고를 때 쓴다(data/alike.ts)
+export type Likes = Record<string, 'like'>;
 
 // 계정 식별자 — 소셜 계정은 UUID(sub) 우선(이메일이 없거나 바뀌어도 기록이 안정적),
 // 그다음 이메일, 이름, 고스트는 'ghost'.
@@ -63,7 +68,18 @@ async function editIds(key: string, add: string[], drop: string[]): Promise<void
   try { await storage.setItem(key, JSON.stringify([...cur])); } catch { /* noop */ }
 }
 
-// 시음 기록은 목록을 읽어 고친 뒤 통째로 다시 쓴다. 겹치면 늦게 끝난 쪽이 먼저 한 변경(새 기록·바뀐 이름)을 되돌리므로 차례로 한다.
+// 바틀마다의 답(바틀 id → like | dislike) 읽기
+async function readMarks(key: string): Promise<Record<string, Like>> {
+  try {
+    const o = JSON.parse((await storage.getItem(key)) || '{}');
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return {};
+    const out: Record<string, Like> = {};
+    for (const [k, v] of Object.entries(o)) if (v === 'like' || v === 'dislike') out[LEGACY_IDS[k] || k] = v;
+    return out;
+  } catch { return {}; }
+}
+
+// 시음 기록과 좋아요는 목록을 읽어 고친 뒤 통째로 다시 쓴다. 겹치면 늦게 끝난 쪽이 먼저 한 변경(새 기록·바뀐 이름)을 되돌리므로 차례로 한다.
 let tastedJob: Promise<unknown> = Promise.resolve();
 function inTurn(job: () => Promise<void>): Promise<void> {
   const run = tastedJob.then(job);
@@ -84,11 +100,11 @@ export const db = {
   async clearProfile(): Promise<void> {
     try { await storage.removeItem(PROFILE_KEY); } catch { /* noop */ }
   },
-  // 회원 탈퇴 시 해당 계정의 로컬 시음 기록·동기화 큐·추천 피드백·프로필을 모두 지운다.
+  // 회원 탈퇴 시 해당 계정의 로컬 시음 기록·동기화 큐·좋아요·추천 피드백·프로필을 모두 지운다.
   // 다른 계정으로 이미 전환된 경우 새 계정의 PROFILE_KEY 는 건드리지 않는다.
   // 저장소 삭제 실패를 삼키지 않고 전파해 미완료 탈퇴 정리가 다음 실행에서 재시도되게 한다.
   async clearAccountData(id: string): Promise<void> {
-    const keys = [tastedKey(id), recoFbKey(id), localOnlyKey(id), removedKey(id), tastesKey(id), welcomeKey(id)];
+    const keys = [tastedKey(id), recoFbKey(id), likesKey(id), localOnlyKey(id), removedKey(id), tastesKey(id), welcomeKey(id)];
     const storedProfile = await this.getProfile();
     if (!storedProfile || accountId(storedProfile) === id) {
       keys.unshift(PROFILE_KEY);
@@ -133,19 +149,17 @@ export const db = {
   dropRemoved: (id: string, ids: string[]) => editIds(removedKey(id), [], ids),
 
   // 추천 피드백 (계정별, 기기에만 저장 — 서버 전송 없음)
-  async getRecoFeedback(id: string): Promise<RecoFeedback> {
-    try {
-      const raw = await storage.getItem(recoFbKey(id));
-      const o = raw ? JSON.parse(raw) : {};
-      if (!o || typeof o !== 'object' || Array.isArray(o)) return {};
-      const out: RecoFeedback = {};
-      for (const [k, v] of Object.entries(o)) if (v === 'like' || v === 'dislike') out[LEGACY_IDS[k] || k] = v;
-      return out;
-    } catch { return {}; }
-  },
+  getRecoFeedback: (id: string): Promise<RecoFeedback> => readMarks(recoFbKey(id)),
   async setRecoFeedback(id: string, fb: RecoFeedback): Promise<void> {
     try { await storage.setItem(recoFbKey(id), JSON.stringify(fb)); } catch { /* noop */ }
   },
+
+  // 마신 술의 좋아요 (계정별, 기기에만 저장 — 서버에는 아직 담을 곳이 없다)
+  getLikes: async (id: string): Promise<Likes> => Object.fromEntries(Object.entries(await readMarks(likesKey(id))).filter((x): x is [string, 'like'] => x[1] === 'like')),
+  setLike: (id: string, productId: string, on: boolean) => inTurn(async () => {
+    const { [productId]: _, ...rest } = await db.getLikes(id);
+    try { await storage.setItem(likesKey(id), JSON.stringify(on ? { ...rest, [productId]: 'like' } : rest)); } catch { /* noop */ }
+  }),
 
   // 좋아하는 맛(data/tastes.ts). 저장해 둔 글자 그대로 돌려주고, 읽기는 readTastes 가 맡는다
   async getTastes(id: string): Promise<string | null> {

@@ -25,13 +25,14 @@ export function UniverseTabIcon({ size = 22, color }: IconProps) {
   );
 }
 
-export function QuestsTabIcon({ size = 22, color }: IconProps) {
+// 탐색 — 나침반. 우주 화면 오른쪽 위의 돋보기(내 별 검색)와 구별되게 한다
+export function FindTabIcon({ size = 22, color }: IconProps) {
+  const needle = 'M172 84L146 146L84 172L110 110Z';
   return (
     <Svg width={size} height={size} viewBox="0 0 256 256" fill="none">
-      <Path d="M88 48h80v56a40 40 0 0 1-80 0z" fill={color} opacity={0.3} />
-      <Path d="M88 48h80v56a40 40 0 0 1-80 0z" stroke={color} strokeWidth={14} />
-      <Path d="M88 64H60a12 12 0 0 0-12 12c0 24 18 42 42 45M168 64h28a12 12 0 0 1 12 12c0 24-18 42-42 45" stroke={color} strokeWidth={13} />
-      <Path d="M128 146v28M92 210h72" stroke={color} strokeWidth={13} strokeLinecap="round" />
+      <Circle cx={128} cy={128} r={92} stroke={color} strokeWidth={14} />
+      <Path d={needle} fill={color} opacity={0.3} />
+      <Path d={needle} stroke={color} strokeWidth={13} strokeLinejoin="round" />
     </Svg>
   );
 }
@@ -63,7 +64,34 @@ export function FilterIcon({ size = 16, color }: IconProps) {
   );
 }
 
-// FAB — 우주 모드에서 지구본 아이콘
+// 정렬 — 오르내리는 두 화살표
+export function SortIcon({ size = 16, color }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 256 256" fill="none">
+      <Path d="M88 208V48M48 88l40-40 40 40M168 48v160M208 168l-40 40-40-40" stroke={color} strokeWidth={16} strokeLinecap="round" strokeLinejoin="round" />
+    </Svg>
+  );
+}
+
+// 지난 기록 — 거꾸로 도는 시계
+export function HistoryIcon({ size = 16, color }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 256 256" fill="none">
+      <Path d="M48 128a80 80 0 1 0 24-57M48 56v36h36M128 84v46l32 20" stroke={color} strokeWidth={17} strokeLinecap="round" strokeLinejoin="round" />
+    </Svg>
+  );
+}
+
+// 공유 — 상자에서 위로 나가는 화살표
+export function ShareIcon({ size = 16, color }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 256 256" fill="none">
+      <Path d="M128 148V34M88 74l40-40 40 40M86 106H68a16 16 0 0 0-16 16v84a16 16 0 0 0 16 16h120a16 16 0 0 0 16-16v-84a16 16 0 0 0-16-16h-18" stroke={color} strokeWidth={18} strokeLinecap="round" strokeLinejoin="round" />
+    </Svg>
+  );
+}
+
+// 우주 화면 전환 — 지구본
 export function GlobeFabIcon({ size = 21, color }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 256 256" fill="none">
@@ -74,7 +102,7 @@ export function GlobeFabIcon({ size = 21, color }: IconProps) {
   );
 }
 
-// FAB — 지구본 모드에서 별 아이콘
+// 우주 화면 전환 — 별자리
 export function StarFabIcon({ size = 21, color }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 256 256" fill="none">
@@ -89,6 +117,15 @@ export function CheckIcon({ size = 14, color = '#0088b0' }: { size?: number; col
   return (
     <Svg width={size} height={size} viewBox="0 0 256 256" fill="none">
       <Path d="M216 72 104 184l-56-56" stroke={color} strokeWidth={26} strokeLinecap="round" strokeLinejoin="round" />
+    </Svg>
+  );
+}
+
+// 좋아요 — on 이면 속을 채운다
+export function HeartIcon({ size = 16, color, on }: IconProps & { on?: boolean }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 256 256" fill="none">
+      <Path d="M128 218C62 176 28 140 28 98A52 52 0 0 1 128 78A52 52 0 0 1 228 98C228 140 194 176 128 218Z" fill={on ? color : 'none'} stroke={color} strokeWidth={18} strokeLinejoin="round" />
     </Svg>
   );
 }
@@ -153,43 +190,7 @@ export function SettingsIcon({ size = 18, color }: IconProps) {
   );
 }
 
-// 추천 — 잔과 반짝임. 도감 탭 하단 전환(추천 | 도감)에 쓴다.
-export function RecoFabIcon({ size = 21, color }: IconProps) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 256 256" fill="none">
-      <Path d="M68 52h92c0 58-18 88-46 96-28-8-46-38-46-96z" stroke={color} strokeWidth={13} strokeLinejoin="round" />
-      <Path d="M114 148v56M82 212h64" stroke={color} strokeWidth={13} strokeLinecap="round" />
-      <Path d="M200 40l9 25 25 9-25 9-9 25-9-25-25-9 25-9z" fill={color} />
-    </Svg>
-  );
-}
-
-// 내 취향 — 이어진 세 맛. 바틀 길잡이의 탭에 쓴다.
-export function TasteTabIcon({ size = 22, color }: IconProps) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 256 256" fill="none">
-      <Path d="M58 92L200 66L142 196z" fill={color} opacity={0.28} />
-      <Path d="M58 92L200 66L142 196z" stroke={color} strokeWidth={12} strokeLinejoin="round" />
-      <Circle cx={58} cy={92} r={23} fill={color} />
-      <Circle cx={200} cy={66} r={23} fill={color} />
-      <Circle cx={142} cy={196} r={23} fill={color} />
-    </Svg>
-  );
-}
-
-// 입문 바틀 — 새싹
-export function SproutTabIcon({ size = 22, color }: IconProps) {
-  const leaves = 'M128 152C128 110 94 86 42 86C42 128 78 152 128 152zM128 124C128 76 162 46 216 46C216 96 182 124 128 124z';
-  return (
-    <Svg width={size} height={size} viewBox="0 0 256 256" fill="none">
-      <Path d={leaves} fill={color} opacity={0.3} />
-      <Path d={leaves} stroke={color} strokeWidth={14} strokeLinejoin="round" />
-      <Path d="M128 214v-90" stroke={color} strokeWidth={14} strokeLinecap="round" />
-    </Svg>
-  );
-}
-
-// 재생 — 우주 화면의 '영상으로 공유'와 영상 미리보기
+// 재생 — 영상 미리보기
 export function PlayIcon({ size = 14, color }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">

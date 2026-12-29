@@ -4,7 +4,7 @@ import { Animated, NativeScrollEvent, NativeSyntheticEvent, Platform, Pressable,
 import { BlurView } from 'expo-blur';
 import { C, font, ink, radius, type as typography } from '../theme/tokens';
 import { tr } from '../i18n';
-import { ease, motionReduced, useCountUp } from './Motion';
+import { ease, motionReduced } from './Motion';
 
 
 export function T({ sb, it, style, ...rest }: TextProps & { sb?: boolean; it?: boolean }) {
@@ -123,7 +123,17 @@ export function Btn({
   );
 }
 
-// 서브 화면(상세·추천·리포트·인사이트) 상단 "← Close" 바.
+// 제목 옆의 둥근 아이콘 버튼 — 도감의 정렬·검색, 스캔 기록, 설정. on 은 켜 둔 상태
+export function RoundBtn({ label, on, onPress, style, children }: { label: string; on?: boolean; onPress: () => void; style?: StyleProp<ViewStyle>; children: React.ReactNode }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: on }} hitSlop={4} onPress={onPress}
+      style={({ pressed }) => [{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? C.accent : C.elevated, transform: [{ scale: pressed ? 0.92 : 1 }] }, style]}>
+      {children}
+    </Pressable>
+  );
+}
+
+// 서브 화면(상세·리포트·인사이트) 상단 "← Close" 바.
 // 배경을 칠하지 않는다 — 화면마다 깔린 별 하늘(Cosmos)이 상태 표시줄까지 끊기지 않게 이어지도록.
 // scrolled 를 넘기면 화면 위에 떠 있는 막대가 된다. 내용(ScrollView, paddingTop CLOSE_BAR_H)이 밑으로 지나가고,
 // 조금이라도 내리면 흐림·얇은 선이 서서히 나타나 막대와 내용이 겹쳐 보이지 않게 한다(iOS 내비게이션 막대 방식).
@@ -164,15 +174,6 @@ export function useBarScroll() {
     setScrolled((prev) => (prev === next ? prev : next));
   }, []);
   return { scrolled, onScroll, scrollEventThrottle: 16 };
-}
-
-export function StatNumber({ value, size = 26 }: { value: string | number; size?: number }) {
-  return typeof value === 'number' ? <CountUp value={value} size={size} /> : <T sb style={{ fontSize: size, color: C.accent700 }}>{value}</T>;
-}
-
-function CountUp({ value, size }: { value: number; size: number }) {
-  const n = useCountUp(value);
-  return <T sb style={{ fontSize: size, color: C.accent700, fontVariant: ['tabular-nums'] }}>{n}</T>;
 }
 
 // 진행바 — 4~5px, 기본 시안
@@ -218,9 +219,9 @@ export function Card({ children, style, pad = 0 }: { children: React.ReactNode; 
 export function SectionHeader({ title, right, onRight, style }: { title: string; right?: string; onRight?: () => void; style?: StyleProp<ViewStyle> }) {
   return (
     <View style={[{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 10, marginTop: 34, marginBottom: 12, paddingHorizontal: 2 }, style]}>
-      <T sb style={{ fontSize: 18, letterSpacing: -0.3 }}>{title}</T>
+      <T sb accessibilityRole="header" style={{ fontSize: 18, letterSpacing: -0.3 }}>{title}</T>
       {right != null && (onRight ? (
-        <Pressable onPress={onRight} hitSlop={10} accessibilityRole="button">
+        <Pressable onPress={onRight} hitSlop={10} accessibilityRole="button" accessibilityLabel={right.replace(/ ›$/, '')}>
           {({ pressed }) => <T sb style={{ fontSize: 13, color: pressed ? C.text : C.accent700, opacity: pressed ? 0.7 : 1 }}>{right}</T>}
         </Pressable>
       ) : <T style={{ fontSize: 12.5, color: C.muted }}>{right}</T>)}

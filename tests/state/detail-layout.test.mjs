@@ -281,7 +281,7 @@ test('닫기 막대: 배경을 칠하지 않고 화면 위에 떠 있다. 내용
   assert.equal(bar().scrolled, false);
 });
 
-test('내 리뷰: 카드 대신 섹션 제목 + 수정 링크, 삭제는 ⋯ 메뉴의 리뷰 지우기 → 확인 → 지우면 다시 향미 버블', async () => {
+test('내 리뷰: 카드 대신 섹션 제목 + 수정 링크, 삭제는 ⋯ 메뉴의 리뷰 지우기 → 확인 → 지우면 다시 리뷰 쓰기 버튼', async () => {
   await setSession(loginBody());
   const scores = Object.fromEntries(FLAVOR_AXES.map((a) => [a, null]));
   FLAVOR_AXES.slice(0, 4).forEach((a, i) => { scores[a] = 3 + i; });
@@ -316,7 +316,9 @@ test('내 리뷰: 카드 대신 섹션 제목 + 수정 링크, 삭제는 ⋯ 메
   assert.equal(deleted, 1, 'DELETE 한 번');
   const after = text();
   assert.ok(!after.includes('리뷰 지우기'), '메뉴가 닫힘');
-  assert.ok(after.includes('어떤 맛이었나요?'), '리뷰가 없어져 향미 버블로');
+  assert.ok(after.includes('어떤 맛이었나요?') && !after.includes('글로 쓰기'), '리뷰가 없어져 다시 묻는다');
+  await act(async () => { findProps((p) => p?.label === '리뷰 쓰기' && p?.onPress).onPress(); });
+  assert.ok(text().includes('어떤 맛을 느꼈나요?'), '버튼을 누르면 작성 창이 열린다');
   assert.ok(BU.getTasted(ID), '시음 기록은 그대로');
 });
 

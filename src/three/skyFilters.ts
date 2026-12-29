@@ -16,6 +16,5 @@ export function skyFilters(records: readonly TastedRecord[], cats: Record<Cat, b
     onlyIds: fltActive ? matched.map(r => r.id).join(',') || 'none' : '',
     fltActive,
     visCount: visible.length,
-    canConnect: new Set(visible.map(r => r.cat)).size < visible.length,
   };
 }

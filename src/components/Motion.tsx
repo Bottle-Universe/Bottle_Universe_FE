@@ -1,5 +1,5 @@
 // 공용 모션 — 모두 RN Animated(네이티브 드라이버)로 처리해 3D 렌더링과 프레임을 다투지 않게 한다.
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, Pressable, PressableProps, StyleProp, View, ViewStyle } from 'react-native';
 
 export const ease = {
@@ -35,6 +35,19 @@ export function Reveal({ children, index = 0, delay = 0, dy = 14, style, guard }
   }, [v, index, delay]);
   const ty = reduceMotion ? 0 : v.interpolate({ inputRange: [0, 1], outputRange: [dy, 0] });
   return <Animated.View pointerEvents={asleep ? 'none' : guard ? 'box-none' : undefined} style={[style, { opacity: v, transform: [{ translateY: ty }] }]}>{children}</Animated.View>;
+}
+
+// 목록의 한 줄 — 목록을 바꾼 직후(since)에 놓이는 줄만 아래에서 차례로 떠오른다. 스크롤하다 새로 놓이는 줄은 그대로 나온다
+export function RowIn({ index, since, children }: { index: number; since: { current: number }; children: React.ReactNode }) {
+  const [v] = useState(() => (Date.now() - since.current < 400 ? new Animated.Value(0) : null));
+  useEffect(() => {
+    if (!v) return;
+    const a = Animated.timing(v, { toValue: 1, duration: reduceMotion ? 120 : 340, delay: reduceMotion ? 0 : Math.min(index, 6) * 35, easing: ease.out, useNativeDriver: true });
+    a.start();
+    return () => a.stop();
+  }, [v]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!v) return <View>{children}</View>;
+  return <Animated.View style={{ opacity: v, transform: [{ translateY: reduceMotion ? 0 : v.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }] }}>{children}</Animated.View>;
 }
 
 // 눌렀을 때 살짝 줄어들었다 스프링으로 돌아오는 Pressable.
@@ -90,46 +103,6 @@ export function SheetIn({ children, style }: { children: React.ReactNode; style?
   }, [v]);
   const ty = reduceMotion ? 0 : v.interpolate({ inputRange: [0, 1], outputRange: [36, 0] });
   return <Animated.View style={[style, { opacity: v, transform: [{ translateY: ty }] }]}>{children}</Animated.View>;
-}
-
-// 큰 화면이 놓이고 그려지는 동안에는 네이티브 애니메이션도 멈춘다. 바로 시작하면 첫머리를 건너뛰고 번쩍 나타나, 조금 기다렸다 시작한다
-export const SHEET_WAIT_MS = 40;
-const SHEET_OUT_MS = 240;
-// 나갈 때도 이어지는 풀스크린 페이지 — SheetIn 처럼 올라오고, 닫으면 살짝 내려앉으며 사라진다.
-// top 은 이 페이지가 맨 위에 보이는 동안 켠다. 위에 다른 페이지가 덮인 채 함께 닫힐 때는 바로 치워, 가려져 있던 화면이 비치지 않게 한다.
-export function SheetPresence({ show, top, children, style }: { show: boolean; top: boolean; children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
-  const [mounted, setMounted] = useState(show);
-  const v = useRef(new Animated.Value(0)).current, wasTop = useRef(top);
-  if (show && !mounted) setMounted(true);
-  useLayoutEffect(() => {
-    if (!show && !wasTop.current) { v.setValue(0); setMounted(false); return; }
-    const a = Animated.timing(v, { toValue: show ? 1 : 0, duration: reduceMotion ? 160 : show ? 420 : SHEET_OUT_MS, delay: show ? SHEET_WAIT_MS : 0, easing: show ? ease.out : ease.inOut, useNativeDriver: true });
-    a.start(({ finished }) => { if (finished && !show) setMounted(false); });
-    return () => a.stop();
-  }, [show, v]);
-  useLayoutEffect(() => { wasTop.current = top; }, [top]);
-  if (!mounted) return null;
-  const ty = reduceMotion ? 0 : v.interpolate({ inputRange: [0, 1], outputRange: [36, 0] });
-  return (
-    <View pointerEvents={show ? 'auto' : 'none'} style={style}>
-      <Animated.View style={{ flex: 1, opacity: v, transform: [{ translateY: ty }] }}>{children}</Animated.View>
-    </View>
-  );
-}
-
-// 0에서 목표값까지 숫자가 올라간다.
-export function useCountUp(target: number, duration = 900) {
-  const [n, setN] = useState(0);
-  const from = useRef(0);
-  useEffect(() => {
-    if (reduceMotion || target === from.current) { from.current = target; setN(target); return; }
-    const v = new Animated.Value(from.current);
-    const id = v.addListener(({ value }) => setN(Math.round(value)));
-    const a = Animated.timing(v, { toValue: target, duration, easing: ease.out, useNativeDriver: false });
-    a.start(() => { from.current = target; });
-    return () => { a.stop(); v.removeListener(id); from.current = target; };
-  }, [target, duration]);
-  return n;
 }
 
 // 0 → 1 로 한 번 차오르는 값(진행 바·링 공용).

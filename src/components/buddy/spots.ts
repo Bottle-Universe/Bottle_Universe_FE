@@ -1,4 +1,4 @@
-// 길잡이가 놓이는 자리와 옮겨 가는 길 — 별이 없는 하늘의 한가운데, 별이 생긴 하늘의 오른쪽 아래, 추천 리스트의 머리.
+// 길잡이가 놓이는 자리와 옮겨 가는 길 — 별이 없는 하늘의 한가운데, 별이 생긴 하늘의 오른쪽 아래, 탐색 탭의 머리.
 // x·y 는 몸 한가운데의 화면 좌표, u 는 길잡이의 크기(몸 반지름이 0.6u). 화면과 분리해 테스트한다.
 import type { BUState } from '../../state/store';
 import { clamp } from '../welcome/layout';
@@ -7,10 +7,13 @@ export interface Spot { x: number; y: number; u: number }
 export const TOP = 0.97, FOOT = 0.93, SIDE = 0.95; // 몸 한가운데에서 머리 끝·발끝·팔 끝까지(u)
 export const EDGE = 14; // 화면 옆 여백
 
+// 우주 화면 아래쪽의 한 줄(탭 바 바로 위) — 왼쪽에 별자리·지구본 전환(SkySwitch), 오른쪽 끝에 길잡이
+export const SKY_ROW = { left: 16, bottom: 82, width: 98, height: 44 };
+
 // 말풍선 두 줄과 꼬리, 이름표의 높이. 말풍선은 머리 위에, 이름표는 발밑에 둔다
 const BUBBLE = 88, NAME = 34, GAP = 5, NAME_GAP = 15;
 export const tip = (s: Spot) => s.y - TOP * s.u - GAP; // 말풍선 꼬리의 끝
-export const nameTop = (s: Spot, gap = NAME_GAP) => s.y + FOOT * s.u + gap;
+export const nameTop = (s: Spot) => s.y + FOOT * s.u + NAME_GAP;
 
 // 아직 별이 없는 하늘 — 제목 아래에서 별자리·지구본 전환 위까지의 한가운데
 export function skySpot(w: number, h: number, headerTop: number, bottom: number): Spot {
@@ -19,30 +22,33 @@ export function skySpot(w: number, h: number, headerTop: number, bottom: number)
   return { x: w / 2, y: top + (room - rest - (TOP + FOOT) * u) * 0.46 + BUBBLE + GAP + TOP * u, u };
 }
 
-// 별이 생긴 하늘 — 전환 버튼 오른쪽 위. 이름은 발밑에 작게 적는다
-export const LABEL = 17, LABEL_GAP = 3;
-export const HINT_STARS = 5; // 별이 이만큼 모이면 우주 화면은 조작 안내를 거두고 '영상으로 공유'만 남긴다
-// '영상으로 공유'가 있으면 전환 버튼 위에 쌓인 것이 안내 글 하나일 때보다 높다. 그만큼 올려 앉힌다
-export const raiseFor = (stars: number, video: boolean) => (!video ? 0 : stars < HINT_STARS ? 50 : 12);
-export function cornerSpot(w: number, h: number, bottom: number, raise = 0): Spot {
-  const u = 34;
-  return { x: w - EDGE - SIDE * u, y: h - bottom - 184 - raise - LABEL - LABEL_GAP - FOOT * u, u };
-}
+// 별이 생긴 하늘 — 전환 버튼과 같은 줄의 오른쪽 끝. 이름표 없이 작게 앉는다
+const SMALL = 34;
+export const cornerSpot = (w: number, h: number, bottom: number): Spot => ({ x: w - EDGE - SIDE * SMALL, y: h - bottom - SKY_ROW.bottom - FOOT * SMALL, u: SMALL });
 
-// 잡아 옮긴 길잡이가 머물 수 있는 범위(몸 한가운데). 머리 위의 말풍선과 발밑의 이름표까지 제목·필터·전환 버튼을 가리지 않는다
+// 잡아 옮긴 길잡이가 머물 수 있는 범위(몸 한가운데). 머리 위의 말풍선과 발밑의 이름표까지 제목·필터·전환 버튼을 가리지 않는다.
+// ledge 는 왼쪽 아래의 막힌 모서리 — 그 왼쪽에서는 거기까지만 내려간다(전환 버튼 위에 올라앉는다)
 export interface Point { x: number; y: number }
-export interface Area { left: number; right: number; top: number; bottom: number }
+export interface Area { left: number; right: number; top: number; bottom: number; ledge?: Point }
 const SMALL_BUBBLE = 70, FILTERS = 124; // 작은 말풍선 두 줄, 별이 있을 때 제목에서 필터까지의 높이
+const CLEAR = 8; // 전환 버튼과 떨어지는 거리
 export function roomFor(s: Spot, w: number, h: number, headerTop: number, bottom: number, empty: boolean): Area {
   const side = EDGE + SIDE * s.u, up = GAP + TOP * s.u;
-  const top = empty ? headerTop + 64 + BUBBLE + up : headerTop + FILTERS + SMALL_BUBBLE + up;
-  const low = empty ? h - bottom - 146 - NAME - NAME_GAP - FOOT * s.u : s.y;
-  return { left: side, right: w - side, top: Math.min(top, s.y), bottom: Math.max(low, s.y) };
+  if (empty) return { left: side, right: w - side, top: Math.min(headerTop + 64 + BUBBLE + up, s.y), bottom: Math.max(h - bottom - 146 - NAME - NAME_GAP - FOOT * s.u, s.y) };
+  const ledge = { x: SKY_ROW.left + SKY_ROW.width + CLEAR + SIDE * s.u, y: s.y - SKY_ROW.height - CLEAR };
+  return { left: side, right: w - side, top: Math.min(headerTop + FILTERS + SMALL_BUBBLE + up, ledge.y), bottom: s.y, ledge };
 }
-export const nearest = (p: Point, a: Area): Point => ({ x: clamp(p.x, a.left, a.right), y: clamp(p.y, a.top, a.bottom) });
+export const within = (p: Point, a: Area): Point => ({ x: clamp(p.x, a.left, a.right), y: clamp(p.y, a.top, a.bottom) }); // 막힌 모서리는 따지지 않는다
+export function nearest(p: Point, a: Area): Point {
+  const q = within(p, a), l = a.ledge;
+  if (!l || q.x >= l.x || q.y <= l.y) return q;
+  return Math.hypot(p.x - q.x, p.y - l.y) <= Math.hypot(p.x - l.x, p.y - q.y) ? { x: q.x, y: l.y } : { x: l.x, y: q.y }; // 위로 올라앉거나 옆으로 비켜난다
+}
 
-// 추천 리스트의 머리 — 왼쪽에 앉아 오른쪽의 말풍선으로 소개한다(ListHead). 목록이 맨 위에 있을 때의 화면 좌표
-export const SEAT: Spot = { x: 58, y: 162, u: 39 };
+// 탐색 탭의 머리 — 왼쪽에 앉아 오른쪽의 말풍선으로 소개한다(ListHead). 머리는 다른 탭의 제목보다 up 만큼 위에서 시작한다
+export const HEAD = { side: 20, up: 6 };
+export const SEAT: Spot = { x: 38, y: 44, u: 39 }; // 머리 안에서 앉는 자리
+export const seatOf = (headerTop: number): Spot => ({ x: HEAD.side + SEAT.x, y: headerTop - HEAD.up + SEAT.y, u: SEAT.u }); // 목록이 맨 위에 있을 때의 화면 좌표
 
 // 옮겨 가는 길. 네이티브 드라이버의 보간은 곡선을 받지 못해 여러 점으로 나눠 넘긴다
 const N = 40;
@@ -95,14 +101,15 @@ export function join(a: Path, b: Path): Path {
   return { at: [...a.at, ...b.at.slice(1).map((k) => k + 1)], x: both('x'), y: both('y'), u: both('u'), turn: both('turn') };
 }
 
-// 하늘과 추천 리스트를 오가는 길
+// 하늘과 탐색 탭을 오가는 길
 export const AWAY_MS = 720, HOME_MS = 860;
-export const wayAway = (sky: Spot) => hop(sky, SEAT, 30);
-export const wayHome = (sky: Spot) => glide(SEAT, sky, { high: 34 });
+export const wayAway = (sky: Spot, seat: Spot) => hop(sky, seat, 30);
+export const wayHome = (sky: Spot, seat: Spot) => glide(seat, sky, { high: 34 });
 
-// 길잡이가 지금 있는 곳 — 추천 리스트(list), 리스트를 닫아 하늘로 돌아오는 길(home), 하늘(sky).
-export function whereIs({ withGuide, page, backTo, sel, uniMode }: Pick<BUState, 'withGuide' | 'page' | 'backTo' | 'sel' | 'uniMode'>): 'list' | 'home' | 'sky' {
-  if (!withGuide) return 'sky';
-  if (page === 'bottleguide' || (page === 'detail' && backTo === 'bottleguide')) return 'list';
-  return !page && !sel && uniMode !== 'globe' ? 'home' : 'sky'; // 리스트에서 다른 곳으로 바로 갔으면 따라 나오지 않는다
+// 하늘에 길잡이가 나와 있는 때 — 우주 탭에서 별자리를 보고 있고, 별의 카드나 다른 것이 열려 있지 않다
+type Sky = Pick<BUState, 'tab' | 'page' | 'sel' | 'uniMode' | 'searchOn' | 'filterOn'>;
+export const inSky = (s: Sky): boolean => s.tab === 'universe' && !s.page && !s.sel && s.uniMode !== 'globe' && !s.searchOn && !s.filterOn;
+// 길잡이가 지금 있는 곳 — 탐색 탭의 머리(list), 거기서 하늘로 돌아오는 길(home), 하늘(sky). 다른 탭으로 갔으면 하늘에서 기다린다
+export function whereIs(s: Sky & Pick<BUState, 'homing'>): 'list' | 'home' | 'sky' {
+  return s.tab === 'find' ? 'list' : s.homing && inSky(s) ? 'home' : 'sky';
 }

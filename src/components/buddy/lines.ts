@@ -2,21 +2,25 @@
 // 마시라고 재촉하지 않는다. 별이 하나도 없어도 괜찮다고, 둘러보고 놀다 가라고 말을 건다.
 import { inline } from '../../data/tastes';
 import type { Taste } from '../../data/tastes';
+import type { WeekFind, WeekPick } from '../../data/quests';
 import { josa, tr } from '../../i18n';
 
-// 하늘에 나타나는 때 — meet 앱을 켜고 처음, born 온보딩에서 고른 맛 셋이 모여 태어남, home 함께 간 리스트에서 돌아옴, first 첫 별이 생긴 뒤, back 그 밖
+// 하늘에 나타나는 때 — meet 앱을 켜고 처음, born 온보딩에서 고른 맛 셋이 모여 태어남, home 탐색 탭에 함께 갔다가 돌아옴, first 첫 별이 생긴 뒤, back 그 밖
 export type Entry = 'meet' | 'born' | 'home' | 'first' | 'back';
 export type Held = 'held' | 'moved'; // 손에 잡혔을 때, 새 자리에 놓였을 때
 // text 가 null 이면 말풍선을 거두고 쉰다. ms 가 0 이면 그대로 띄워 둔다.
-// act 는 말하면서 하는 몸짓 — 폴짝(hop)은 입도 함께 오물거리고, 딸꾹(hic)과 놀라 외침(yelp)은 그 몸짓만 한다
-export interface Line { text: string | null; ms: number; act?: 'hic' | 'yelp' | 'hop' }
+// act 는 말하면서 하는 몸짓 — 폴짝(hop)은 입도 함께 오물거리고, 딸꾹(hic)과 놀라 외침(yelp)은 그 몸짓만 한다.
+// week 는 이번 주의 술을 권하는 말 — 이 말을 할 때 누르면 탐색 탭이 그 바틀부터 보여 준다
+export interface Line { text: string | null; ms: number; act?: 'hic' | 'yelp' | 'hop'; week?: WeekFind }
 export interface Script { first: Line[]; next: (() => Line) | null } // first 를 차례로 한 뒤 next 가 주는 말을 이어 간다. next 가 없으면 말풍선을 거둔다
-// 별이 없는 하늘인지, 고른 맛, 온보딩에서 막 골라 아직 추천을 보지 않았는지, 전에 만난 적이 있는지, 몇 시인지, 로그인하지 않았는지(기록과 스캔을 할 수 없다)
-export interface About { empty: boolean; picks: Taste[]; fresh: boolean; met: boolean; hour: number; guest: boolean }
+// 별이 없는 하늘인지, 고른 맛, 온보딩에서 막 골라 아직 추천을 보지 않았는지, 전에 만난 적이 있는지, 몇 시인지, 로그인하지 않았는지(기록과 스캔을 할 수 없다), 이번 주에 권할 술(quests.ts weekHint)
+export interface About { empty: boolean; picks: Taste[]; fresh: boolean; met: boolean; hour: number; guest: boolean; week?: WeekPick | null }
 
 // 지금 할 수 없는 말은 null
 type Say = (a: About) => string | null;
 const names = ({ picks }: Pick<About, 'picks'>) => picks.map((t) => inline(t)).join(', ');
+const mid = (name: string) => (/^(IPA|Belgian)/.test(name) ? name : name.toLowerCase()); // 영어 문장 가운데에 들어가는 이름
+const invite = (w: WeekPick) => tr(`This week,\nhow about ${mid(w.name)}?`, `이번 주엔\n${w.name} 어때요?`);
 const long = (text: string) => text.length > 26; // 영어는 맛 이름이 길면 두 줄을 넘어, 이름을 뺀 말로 바꾼다
 const clock = (h: number) => (h < 5 || h > 21 ? tr('Still up?\nMe too.', '아직 안 잤어요?\n저도요') : h < 11 ? tr('Good morning!', '좋은 아침이에요!') : h < 17 ? tr('Good afternoon!', '좋은 오후예요!') : tr('Good evening!', '좋은 저녁이에요!'));
 const SAYS = {
@@ -79,6 +83,7 @@ const SAYS = {
     () => tr('Every star here\nis your memory.', '별마다 기억이\n담겨 있어요'),
     () => tr('Press and hold\nto move me.', '저를 꾹 눌러서\n옮겨도 돼요'),
     (a) => (a.picks.length ? null : tr('What flavors\ndo you like?', '어떤 맛을\n좋아하세요?')),
+    (a) => (a.week ? invite(a.week) : null),
   ],
   grab: [() => tr('Whoa!', '우왓!'), () => tr('Huh?!', '어어?'), () => tr('Eek, you got me!', '앗, 깜짝이야!'), () => tr('Eep!', '꺅!'), () => tr('Waah!', '우와앗!')],
   ride: [
@@ -93,7 +98,7 @@ export type Topic = keyof typeof SAYS;
 export const says = (topic: Topic, about: About) => SAYS[topic].map((f: Say) => f(about)).filter((t) => t !== null);
 
 // 섞어 둔 주머니에서 한마디씩 꺼낸다 — 다 꺼낼 때까지 같은 말을 되풀이하지 않고, 새로 섞었을 때 방금 한 말이 바로 또 나오지도 않는다.
-// 자리를 옮기거나 리스트에 다녀와도 이어서 꺼내게 화면 밖에 둔다
+// 자리를 옮기거나 탐색 탭에 다녀와도 이어서 꺼내게 화면 밖에 둔다
 let dice = Math.random;
 const bags: Partial<Record<Topic, { left: number[]; last: number }>> = {};
 export function shake(random = Math.random) { dice = random; (Object.keys(bags) as Topic[]).forEach((t) => delete bags[t]); } // 테스트에서 정해진 순서로 꺼내게
@@ -114,18 +119,20 @@ const between = (a: number, b: number) => Math.round(a + (b - a) * dice());
 const rest = (a: number, b: number): Line => ({ text: null, ms: between(a, b) });
 
 export const liked = (a: Pick<About, 'picks'>): string => tr(long(names(a)) ? 'Lovely picks!\nI like them, too.' : `So you like\n${names(a)}!`, `${names(a)}${josa(names(a), '을', '를')}\n좋아하는군요!`);
-// 추천 리스트의 머리에서 하는 말 — 고른 맛의 목록, 맛을 아직 고르지 않았을 때, 입문 바틀
-export function intro(view: 'taste' | 'basic', picks: Taste[]): string {
+// 탐색 탭의 머리에서 하는 말. drunk 는 드신 술과 비슷한 술을 추천하는지, week 는 하늘에서 권한 이번 주의 술
+export function intro(view: 'pick' | 'basic', { picks, drunk, week }: { picks: Taste[]; drunk?: boolean; week?: string | null }): string {
   if (view === 'basic') return tr('Good ones to start with,\nwhatever your taste.', '처음 마시기 좋은\n바틀을 모아 뒀어요!');
+  if (week) return tr(`For ${mid(week)},\nI’d start with these!`, `${week}${josa(week, '이라면', '라면')}\n이런 바틀이 있어요!`);
   const all = names({ picks });
-  if (!all) return tr('Tell me what you like,\nI’ll pick your bottles.', '좋아하는 맛을 알려 주면\n바틀을 골라 드릴게요');
-  return tr(long(all) ? 'Here are bottles\nfor your taste!' : `Bottles that go with\n${all}!`, `${all}에\n어울리는 바틀이에요!`);
+  if (drunk) return all ? tr('Picked from your bottles\nand the flavors you like!', '드신 술과 고르신 맛을 보고\n골라 봤어요!') : tr('Picked from the bottles\nyou’ve tasted!', '드신 술과 비슷한 술을\n골라 봤어요!');
+  if (all) return tr(long(all) ? 'Here are bottles\nfor your taste!' : `Bottles that go with\n${all}!`, `${all}에\n어울리는 바틀이에요!`);
+  return tr('Tell me what you like,\nI’ll pick your bottles.', '좋아하는 맛을 알려 주면\n바틀을 골라 드릴게요');
 }
 
 // still = 동작 줄이기. 말을 번갈아 바꾸지 않고 한마디만 한다
 export function linesFor(part: Entry | Held, about: () => About, still = false): Script {
   const { empty, met } = about();
-  const say = (topic: Topic, ms: number): Line => ({ text: pick(topic, about()), ms });
+  const say = (topic: Topic, ms: number): Line => { const a = about(), text = pick(topic, a); return { text, ms, ...(a.week && text === invite(a.week) && { week: a.week.key }) }; };
   if (part === 'held') return { first: [{ ...say('grab', 950), act: 'yelp' }, rest(1300, 2100), say('ride', 1900)], next: null };
   const hello: Line[] = [
     { text: tr('Hi there!\nI’m your bottle guide.', '반가워요!\n저는 바틀 길잡이예요'), ms: 3000 },
@@ -141,7 +148,8 @@ export function linesFor(part: Entry | Held, about: () => About, still = false):
   if (!empty) {
     // 별이 생긴 하늘에서는 별이 주인공이라, 오래 쉬었다가 가끔 한마디만 한다
     let quiet = true;
-    const first = part === 'moved' || part === 'back' ? [] : part === 'first' ? [say('first', 4200)] : part === 'home' ? [say('home', 4200)] : met ? [say('greet', 4200)] : hello;
+    const { week } = about(), ask: Line[] = week ? [{ text: invite(week), ms: 5200, week: week.key }] : []; // 인사한 뒤에 이번 주의 술을 한 번 권한다
+    const first = part === 'moved' || part === 'back' ? [] : part === 'first' ? [say('first', 4200)] : part === 'home' ? [say('home', 4200)] : met ? [say('greet', week ? 2600 : 4200), ...ask] : hello;
     return { first, next: still ? null : () => { quiet = !quiet; return quiet ? say('stars', 4600) : rest(25000, 42000); } };
   }
   // 두 마디쯤 하고는 쉬고, 가끔 딸꾹한다

@@ -9,11 +9,13 @@ export type EventType =
   | 'scan_result'   // 인식 결과 { outcome, path, candidates, confidence } — 사용자가 취소하면 outcome=cancelled 만
   | 'register'      // 시음 등록 { id, cat, iso, cl }
   | 'unregister'    // 시음 취소 { id }
+  | 'like'          // 마신 술의 좋아요 { id, on, from: card|detail|atlas } — on = 켰는지 껐는지, card = 우주의 별 카드, atlas = 도감 사진
   | 'detail_view'   // 바틀 상세 열람 { id, cat, dataset }
   | 'country_open'  // 지구본 국가 도감 열람 { iso }
-  | 'reco'          // U2 추천 상호작용 { kind: impression|tap|like|dislike, id, cl } · 길잡이 별 { kind: guide_open|guide_tap|guide_detail|guide_tasted, id } · 바틀 길잡이 { kind: list_open|list_tab|list_tap, first?, view?, id? } (first = 온보딩 뒤 처음 엶)
+  | 'reco'          // U2 추천 상호작용 { kind: impression|tap|like|dislike, id, cl, by? } (like = 추천한 술을 관심에 담음, dislike = 추천에서 뺌, by = 어느 추천인지: 드신 술과 비슷해서 drunk·고른 맛이 나서 taste·아직 아무것도 몰라서 first·길잡이가 이번 주에 권해서 week) · 길잡이 별 { kind: guide_open|guide_tap|guide_detail|guide_tasted, id }
+                    // 탐색 탭 { kind: list_open|list_tab|list_more|list_tap, first?, view?, by?, id? } (list_open = 하늘의 길잡이를 눌러 엶, first = 온보딩 뒤 처음 엶, list_more = 묶음을 펼침, view = 추천 pick·입문 basic·이름 검색 name·길잡이가 권한 이번 주의 술 flavor|category)
   | 'onboarding'    // 가입 직후 온보딩 { step: ask|skip · 떠오르는 잔 pick|birth|near · 맛 고르기 taste, again? · 끝 done, from? } — 어디까지 갔는지. again = 나중에 맛을 다시 고름, done 의 from: 'taste' = 맛을 고르고 내 우주로 들어감
-  | 'search'        // 검색 { qlen }
+  | 'search'        // 검색 { qlen, found? } — found = 이름으로 찾기에서 나온 바틀 수
   | 'tab';          // 탭 전환 { tab }
 
 export interface AnalyticsEvent { t: EventType; at: number; [k: string]: unknown }

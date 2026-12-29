@@ -1,5 +1,5 @@
-// 우주 화면의 바틀 길잡이 — 별이 없는 하늘에서는 한가운데에서 말을 걸고, 별이 생기면 오른쪽 아래로 물러나 작게 떠 있다. 잡아서 다른 자리로 옮길 수 있다.
-// 누르면 추천 바틀 리스트가 열리고, 길잡이도 함께 뛰어가 그 머리에 앉는다. 떠나 있는 동안의 그림은 ListBuddy 와 ListHead 가 맡는다.
+// 우주 화면의 바틀 길잡이 — 별이 없는 하늘에서는 한가운데에서 말을 걸고, 별이 생기면 오른쪽 아래로 물러나 이름표 없이 작게 떠 있다. 잡아서 다른 자리로 옮길 수 있다.
+// 누르면 탐색 탭이 열리고, 길잡이도 함께 뛰어가 그 머리에 앉는다. 떠나 있는 동안의 그림은 ListBuddy 와 ListHead 가 맡는다.
 // 온보딩에서 맛 셋을 고르고 들어온 하늘에서는, 그 별들이 모인 자리에서 태어나 골라 둔 바틀이 있다고 말을 건다.
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
@@ -8,6 +8,8 @@ import * as Haptics from 'expo-haptics';
 import { C } from '../../theme/tokens';
 import { useScreenWidth } from '../../theme/useAtlasInsets';
 import { isMember, useBU } from '../../state/store';
+import { weekHint } from '../../data/quests';
+import type { WeekFind } from '../../data/quests';
 import { tr, useLang } from '../../i18n';
 import { ChevronIcon } from '../Icons';
 import { motionReduced } from '../Motion';
@@ -18,14 +20,15 @@ import { linesFor } from './lines';
 import type { Entry, Held, Line } from './lines';
 import { born, cheer, drop, duck, hiccup, land, leap, rise, speak, useLife, wave } from './motion';
 import { hasMet, meet, useSkySpot } from './place';
-import { FOOT, HOME_MS, LABEL, LABEL_GAP, SIDE, TOP, glide, nameTop, path, tip, whereIs } from './spots';
+import { perch } from './seat';
+import { FOOT, HOME_MS, SIDE, TOP, glide, nameTop, path, tip, whereIs } from './spots';
 import type { Path, Spot } from './spots';
 import { Trail } from './Trail';
 import { useHold } from './useHold';
 
 const title = () => tr('Bottle guide', '바틀 길잡이');
 
-// 나타나는 길과 걸리는 시간. 처음에는 별똥별처럼 내려온다. 리스트에서 돌아올 때(home)는 ListBuddy 가 이 자리까지 데려다준다
+// 나타나는 길과 걸리는 시간. 처음에는 별똥별처럼 내려온다. 탐색 탭에서 돌아올 때(home)는 ListBuddy 가 이 자리까지 데려다준다
 const ARRIVE: Record<Entry, number> = { meet: 980, born: 700, home: HOME_MS, first: 760, back: 360 };
 const LAND: Partial<Record<Entry, number>> = { meet: 0.72, born: 0.5, first: 0.72 }; // 그 길의 어디쯤에서 자세를 푸는지
 // 앱을 켠 직후에는 앞 화면이 걷히고 시음 기록을 다 읽기를 기다린다 — 별이 있는 하늘을 빈 하늘로 알고 말을 걸지 않게
@@ -41,19 +44,20 @@ function wayIn(entry: Entry, to: Spot, edge: number, empty: boolean): Path {
 // 보이는 정도는 늘 이렇게 이어서 바꾼다. 네이티브 값을 바로 고치면, 조금 늦게 놓이는 화면이 옛 투명도로 덮어쓴다
 const fade = (v: Animated.Value, toValue: number, duration: number, delay = 0) => Animated.timing(v, { toValue, duration, delay, useNativeDriver: true });
 
-// 말풍선 — 한마디씩 꺼내 말하고(lines.ts), 말할 때마다 길잡이가 입을 열거나 딸꾹한다. part 는 말을 거는 때
-function Talk({ on, part, empty, ...bubble }: { on: boolean; part: Entry | Held; empty: boolean; x: number; w: number; press: PressableProps }) {
+// 말풍선 — 한마디씩 꺼내 말하고(lines.ts), 말할 때마다 길잡이가 입을 열거나 딸꾹한다. part 는 말을 거는 때, asks 에는 지금 권하고 있는 이번 주의 술을 적어 둔다
+function Talk({ on, part, empty, asks, ...bubble }: { on: boolean; part: Entry | Held; empty: boolean; asks: { current?: WeekFind }; x: number; w: number; press: PressableProps }) {
   const { st } = useBU(), lang = useLang(), me = { picks: st.tastes, fresh: st.newcomer, guest: !isMember(st.profile) }, mine = useRef(me);
   mine.current = me;
   const [say, setSay] = useState<string | null>(null);
   useEffect(() => {
+    asks.current = undefined;
     if (!on) { setSay(null); return; }
     const still = motionReduced(), held = part === 'held' || part === 'moved';
     let timer: ReturnType<typeof setTimeout> = setTimeout(() => {
-      const { first, next } = linesFor(part, () => ({ empty, ...mine.current, met: hasMet(), hour: new Date().getHours() }), still);
+      const { first, next } = linesFor(part, () => ({ empty, ...mine.current, met: hasMet(), hour: new Date().getHours(), week: weekHint() }), still);
       const tell = (queue: Line[]) => {
         const [line = next?.(), ...rest] = queue;
-        setSay(line?.text ?? null);
+        setSay(line?.text ?? null); asks.current = line?.week;
         if (line?.act === 'hic') hiccup(); else if (line?.text && line.act !== 'yelp') speak();
         if (line?.act === 'hop') cheer();
         if (line?.ms) timer = setTimeout(() => tell(rest), line.ms);
@@ -62,12 +66,12 @@ function Talk({ on, part, empty, ...bubble }: { on: boolean; part: Entry | Held;
       if (!held) meet(true);
     }, held ? 0 : waitOf(part) + (still ? 0 : ARRIVE[part] * 0.8));
     return () => clearTimeout(timer);
-  }, [on, part, empty, lang]);
+  }, [on, part, empty, lang]); // eslint-disable-line react-hooks/exhaustive-deps
   return <Bubble say={say} small={!empty} {...bubble} />;
 }
 
-// show = 우주 화면이 맨 앞이고 다른 것이 열려 있지 않다. sky = 별자리를 보고 있다(지구본이면 false)
-export function SkyBuddy({ show, sky, empty, onOpen }: { show: boolean; sky: boolean; empty: boolean; onOpen: () => void }) {
+// show = 우주 화면이 맨 앞이고 다른 것이 열려 있지 않다. sky = 별자리를 보고 있다(지구본이면 false). onOpen 은 이번 주의 술을 권하던 중이면 그것을 받는다
+export function SkyBuddy({ show, sky, empty, onOpen }: { show: boolean; sky: boolean; empty: boolean; onOpen: (week?: WeekFind) => void }) {
   const { st } = useBU();
   useLang();
   const w = useScreenWidth(), { height: h } = useWindowDimensions();
@@ -76,23 +80,23 @@ export function SkyBuddy({ show, sky, empty, onOpen }: { show: boolean; sky: boo
 
   const [entry, setEntry] = useState<Entry>('meet'); // 다음에(또는 지금) 나타나는 방법
   const met = useRef<null | 'empty' | 'stars'>(null); // 마지막으로 만난 하늘
-  const here = useRef(false); // 다 나타나 제자리에 있다
   const go = useRef(new Animated.Value(0)).current; // 나타나는 길의 어디쯤
   const seen = useRef(new Animated.Value(0)).current, words = useRef(new Animated.Value(0)).current; // 전체가, 그중 말풍선과 이름이 보이는 정도
-  const from = useRef(spot);
+  const from = useRef(spot), asks = useRef<WeekFind | undefined>(undefined);
   if (!show) from.current = spot; // 나타난 뒤에 옮긴 것은 다음에 나타날 때부터
   const edge = w + 64 - (from.current.x - base.x);
   const way = useMemo(() => wayIn(entry, base, edge, empty), [entry, base, edge, empty]), ride = useMemo(() => onHead(base.u), [base.u]);
 
   // 숨어 있는 동안 다음에 나타날 방법을 정해 둔다. 빈 하늘에서 만난 뒤 첫 별이 생겼으면 함께 기뻐한다
-  const gathering = st.welcome === 'gather' && !st.page;
+  const gathering = st.welcome === 'gather' && st.tab === 'universe';
   useLayoutEffect(() => {
     if (show) return;
     if (gathering) setEntry('born');
     else if (met.current) setEntry(met.current === 'empty' && !empty ? 'first' : at === 'sky' ? 'back' : 'home');
   }, [show, at, empty, gathering]);
   useLayoutEffect(() => {
-    if (!show) { here.current = false; Animated.parallel([fade(seen, 0, 170), fade(words, 0, 170)]).start(); return; }
+    if (!show) { Animated.parallel([fade(seen, 0, 170), fade(words, 0, 170)]).start(); return; } // 다 나타나 있었는지(perch)는 남겨 둔다 — 탐색 탭으로 뛰어가도 되는지 ListBuddy 가 본다
+    perch.here = false;
     const wait = waitOf(entry), ms = ARRIVE[entry], still = motionReduced(), moves = !still && entry !== 'home', lands = moves && LAND[entry];
     go.setValue(moves ? 0 : 1);
     const run = Animated.parallel([
@@ -100,7 +104,7 @@ export function SkyBuddy({ show, sky, empty, onOpen }: { show: boolean; sky: boo
       ...(moves ? [Animated.timing(go, { toValue: 1, duration: ms, delay: wait, easing: Easing.linear, useNativeDriver: true })] : []),
     ]);
     run.start();
-    const timers = [setTimeout(() => { met.current = empty ? 'empty' : 'stars'; if (entry === 'born') born(); else if (lands) drop(); }, wait), setTimeout(() => { here.current = true; }, wait + ms)];
+    const timers = [setTimeout(() => { met.current = empty ? 'empty' : 'stars'; if (entry === 'born') born(); else if (lands) drop(); }, wait), setTimeout(() => { perch.here = true; }, wait + ms)];
     if (lands) timers.push(setTimeout(land, wait + ms * lands), setTimeout(wave, wait + ms + 160));
     return () => { run.stop(); timers.forEach(clearTimeout); };
   }, [show, empty]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -109,11 +113,12 @@ export function SkyBuddy({ show, sky, empty, onOpen }: { show: boolean; sky: boo
   useLife(show);
   const open = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    perch.here = true; // 나타나는 중에 눌러도 그 자리에서 뛰어간다
     leap();
-    fade(words, 0, 130).start(); // 리스트를 만드는 동안 말이 남아 있지 않게 먼저 거둔다
-    onOpen();
+    fade(words, 0, 130).start(); // 탐색 탭을 만드는 동안 말이 남아 있지 않게 먼저 거둔다
+    onOpen(asks.current);
   };
-  const hold = useHold({ base, spot, room, empty, show, ready: () => here.current && at === 'sky', onPress: open }), { held, off } = hold;
+  const hold = useHold({ base, spot, room, empty, show, ready: () => perch.here && at === 'sky', onPress: open }), { held, off } = hold;
   // 이름은 손에 들린 동안 거둔다
   const name = useRef(new Animated.Value(1)).current;
   useEffect(() => { fade(name, held === 'held' ? 0 : 1, 160, held === 'held' ? 0 : 120).start(); }, [held, name]);
@@ -128,17 +133,17 @@ export function SkyBuddy({ show, sky, empty, onOpen }: { show: boolean; sky: boo
           <View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: at === 'sky' ? 1 : 0 }]}><Buddy path={way} go={go} /></View>
           <Animated.View {...mute} style={[StyleSheet.absoluteFill, { opacity: words }]}>
             <Animated.View pointerEvents="box-none" style={{ position: 'absolute', left: base.x - spot.x, width: w, bottom: h - tip(base), transform: ride }}>
-              <Talk on={show} part={held ?? entry} empty={empty} x={spot.x} w={w} press={press} />
+              <Talk on={show} part={held ?? entry} empty={empty} asks={asks} x={spot.x} w={w} press={press} />
             </Animated.View>
-            <Animated.View pointerEvents="box-none" style={{ position: 'absolute', left: base.x - 90, width: 180, top: nameTop(base, empty ? undefined : LABEL_GAP), alignItems: 'center', opacity: name }}>
-              <Pressable {...press} hitSlop={6}>
-                {empty ? <NamePill /> : <T sb numberOfLines={1} style={{ fontSize: 12.5, lineHeight: LABEL, textShadowColor: C.night, textShadowRadius: 6, textShadowOffset: { width: 0, height: 0 } }}>{title()}</T>}
-              </Pressable>
-            </Animated.View>
+            {empty && (
+              <Animated.View pointerEvents="box-none" style={{ position: 'absolute', left: base.x - 90, width: 180, top: nameTop(base), alignItems: 'center', opacity: name }}>
+                <Pressable {...press} hitSlop={6}><NamePill /></Pressable>
+              </Animated.View>
+            )}
           </Animated.View>
           {show && (
             <View {...hold.pan} style={{ position: 'absolute', left: base.x - arm, width: arm * 2, top: base.y - TOP * base.u - 8, height: (TOP + FOOT) * base.u + 16 }}>
-              <Pressable accessibilityRole="button" accessibilityLabel={title()} accessibilityHint={tr('Opens recommended bottles', '추천 바틀을 보여 줘요')}
+              <Pressable accessibilityRole="button" accessibilityLabel={title()} accessibilityHint={tr('Opens Discover with bottles for you', '탐색 탭에서 추천 바틀을 보여 줘요')}
                 {...hold.press} pressRetentionOffset={FAR} style={StyleSheet.absoluteFill} />
             </View>
           )}

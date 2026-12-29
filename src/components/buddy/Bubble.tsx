@@ -1,6 +1,6 @@
 // 말풍선 — 말이 바뀔 때마다 꼬리 끝에서 작게 접혔다가 새 말로 톡 피어난다.
 //   Bubble  하늘에서 머리 위에 뜬다. 길잡이가 화면 가장자리에 있으면 말풍선만 안쪽으로 비켜난다
-//   Speech  추천 리스트의 머리에서 길잡이 옆에 놓인다. 피어나기 전에도 자리를 차지하고 있어 아래의 목록이 밀리지 않는다
+//   Speech  탐색 탭의 머리에서 길잡이 옆에 놓인다. 피어나기 전에도 자리를 차지하고 있어 아래의 목록이 밀리지 않는다
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Animated, Pressable, View } from 'react-native';
 import type { PressableProps } from 'react-native';

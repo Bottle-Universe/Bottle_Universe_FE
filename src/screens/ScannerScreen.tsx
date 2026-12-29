@@ -8,11 +8,11 @@ import type { AvailableLenses, LensInfo } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
 import { C, ink, paper, radius, shadow } from '../theme/tokens';
-import { Btn, Overline, T } from '../components/ui';
+import { Btn, Overline, RoundBtn, T } from '../components/ui';
 import { PhotoCropper } from '../components/PhotoCropper';
-import { CheckIcon } from '../components/Icons';
+import { CheckIcon, HistoryIcon } from '../components/Icons';
 import { useBU } from '../state/store';
-import { NO_PHOTO, openAuthPatch } from '../state/authNav';
+import { NO_PHOTO, isSignedIn, openAuthPatch } from '../state/authNav';
 import { canSync } from '../collection/api';
 import { BU } from '../data/bottles';
 import { accountId } from '../data/db';
@@ -235,7 +235,7 @@ export default function ScannerScreen() {
     }
   }, [st.tab]);
 
-  const goNameSearch = () => set({ tab: 'universe', uniMode: 'space', searchOn: true, q: '', filterOn: false, sel: null });
+  const goNameSearch = () => set({ tab: 'find', finding: 'name' }); // 탐색 탭의 이름 검색
   const goLogin = () => set(openAuthPatch);
 
   const lensOptions = useMemo(() => {
@@ -642,6 +642,12 @@ export default function ScannerScreen() {
         <T style={{ fontSize: 14, color: C.muted }}>
           {signedIn ? tr('Frame the label, then tap the shutter.', '라벨을 맞추고 촬영 버튼을 누르세요.') : tr('Take a photo of a label to find the bottle.', '라벨을 찍으면 어떤 바틀인지 찾아 줘요.')}
         </T>
+        {/* 스캔 기록은 서버 계정에 있어 로그인한 계정만 */}
+        {isSignedIn(st.profile) && (
+          <RoundBtn label={tr('Scan history', '스캔 기록')} onPress={() => set({ page: 'scans' })} style={{ position: 'absolute', right: 20 + insets.headerRight, top: insets.headerTop + 24 }}>
+            <HistoryIcon size={20} color={C.text} />
+          </RoundBtn>
+        )}
       </View>
       )}
 

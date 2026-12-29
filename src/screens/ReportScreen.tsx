@@ -117,7 +117,7 @@ export default function ReportScreen() {
         {tp.count < 3 ? (
           <View style={{ marginTop: 18 }}>
             <T style={{ fontSize: 12, color: ink(60), lineHeight: 18 }}>
-              {tr(`${tp.count} / 3 tastings · your taste report unlocks after 3. Scan a label or record a tasting from the atlas.`, `시음 ${tp.count} / 3 · 3개를 채우면 취향 리포트가 열려요. 라벨을 스캔하거나 도감에서 시음을 기록하세요.`)}
+              {tr(`${tp.count} / 3 tastings · your taste report unlocks after 3. Scan a label, or record a bottle from Discover.`, `시음 ${tp.count} / 3 · 3개를 채우면 취향 리포트가 열려요. 라벨을 스캔하거나 탐색 탭에서 시음을 기록하세요.`)}
             </T>
             <ProgressBar pct={Math.round((tp.count / 3) * 100)} style={{ marginTop: 12 }} />
             <Btn kind="primary" label={tr('Open scanner', '스캐너 열기')} onPress={() => set({ page: null, tab: 'scan' })} style={{ marginTop: 16, alignSelf: 'flex-start' }} textStyle={{ fontSize: 12.5 }} />
