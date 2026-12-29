@@ -10,7 +10,10 @@ async function read(mod: number): Promise<string> {
   const asset = Asset.fromModule(mod);
   if (!asset.downloaded) await asset.downloadAsync();
   const uri = asset.localUri || asset.uri;
-  return Platform.OS === 'web' ? (await fetch(uri)).text() : new File(uri).text();
+  if (Platform.OS !== 'web') return new File(uri).text();
+  const res = await fetch(uri);
+  if (!res.ok) throw new Error(`names ${res.status}`); // 오류 화면을 이름 목록으로 읽지 않게
+  return res.text();
 }
 
 export function loadNames(): Promise<string[]> {

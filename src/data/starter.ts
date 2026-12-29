@@ -125,5 +125,5 @@ export const FAMILIAR: Starter[] = [...byId.values(), ...BU.list.filter((b) => !
 
 // 기록한 술이 앱이 이름을 아는 술이면 그 술. 스캔이나 검색으로 기록하면 id 가 달라 이름으로도 견준다
 const known = new Map(FAMILIAR.flatMap((s) => [[s.id, s], [`${s.cat} ${nameKey(s.names)}`, s]])), wines = FAMILIAR.filter((s) => s.cat === 'wine');
-export const familiar = (r: TastedRecord): Starter | undefined =>
+export const familiar = (r: Pick<TastedRecord, 'id' | 'cat' | 'n' | 'nk' | 'ne'>): Starter | undefined =>
   known.get(r.id) ?? known.get(`${r.cat} ${nameKey(r)}`) ?? (r.cat === 'wine' ? wines.find((s) => sameDrink(s, r)) : undefined);

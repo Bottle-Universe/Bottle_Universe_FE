@@ -487,6 +487,23 @@ test('고른 맛과 별은 계정마다 따로다. 다시 켜도 남아 있고, 
   assert.deepEqual(get().st.tastes, []);
 });
 
+test('로그아웃한 채로 고른 맛과 추천에서 뺀 술은 앱을 다시 켜도 남는다. 새로 가입하면 이어받지 않는다', async () => {
+  let get = await mount(...ALL);
+  await toList(get, '밤산책');
+  await act(async () => { await get().logout(); });
+  await settle(40);
+  await act(async () => { get().setTastes(PICKS); });
+  await db.setHidden(accountId(get().st.profile), ['w_1'], true);
+  await unmount();
+  get = await mount(...ALL);
+  await settle(60);
+  const kept = async () => [get().st.tastes, Object.keys(await db.getRecoFeedback(accountId(get().st.profile)))];
+  assert.deepEqual(await kept(), [PICKS, ['w_1']]);
+  await signUp(get, '새벽별');
+  await settle(40);
+  assert.deepEqual(await kept(), [[], []]);
+});
+
 test('건너뛰면 바로 내 우주, 취소하면 가입 없이 로그인 화면으로', async () => {
   const get = await mount(WelcomeScreen);
   await signUp(get);

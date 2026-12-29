@@ -8,7 +8,7 @@ import { countryName, regionName } from '../data/dogam';
 import { getLang, locale, tr } from '../i18n';
 import { track } from '../analytics/events';
 import { accountId, db } from '../data/db';
-import type { RecoFeedback } from '../data/db';
+import { sameIn } from '../data/scores';
 import { useBU, isDrunk, isMember } from '../state/store';
 import { openAuthPatch, recordLabel } from '../state/authNav';
 import { C, ink, shadow } from '../theme/tokens';
@@ -72,13 +72,13 @@ export default function DetailScreen() {
   const col = useCollectionState(d && syncable ? d.id : null, !!d && syncable && signedIn && !isDrunk(d.id));
   // 이름을 보여 주고 권한 술(탐색 탭, 길잡이 별) 가운데 아직 마시지 않은 것 — ⋯ 메뉴에서 추천에서 뺄 수 있다. 계정별로 이 기기에만 저장한다
   const acct = accountId(st.profile), offered = !!d && !isDrunk(d.id) && st.detailNamed === d.id;
-  const [feedback, setFeedback] = useState<RecoFeedback | null>(null);
+  const [hidden, setHidden] = useState<{ by: string; on: boolean } | null>(null); // 그 계정이 추천에서 뺐는지. 읽기 전에는 null
   useEffect(() => {
     if (!offered) return;
     let live = true;
-    db.getRecoFeedback(acct).then((f) => { if (live) setFeedback(f); });
+    db.getRecoFeedback(acct).then((f) => { if (live) setHidden({ by: acct, on: f[st.detailId] === 'dislike' }); });
     return () => { live = false; };
-  }, [offered, acct]);
+  }, [offered, acct, st.detailId]);
   // ⋯ 메뉴 — 자주 쓰지 않는 동작(추천에서 빼기·리뷰 지우기·시음 기록에서 지우기)을 본문 대신 여기에 둔다
   const [menuOn, setMenuOn] = useState(false);
   const closeMenu = () => { setMenuOn(false); };
@@ -133,14 +133,15 @@ export default function DetailScreen() {
   const removeTasted = () => { unmarkTasted(d.id); closeMenu(); close(); };
   // ⋯ 메뉴 항목 — 추천한 술이면 '추천에서 빼기', 내 리뷰가 있으면 '리뷰 지우기', 시음했으면 '시음 기록에서 지우기'
   const menuItems: MenuItem[] = [];
-  if (offered && feedback) {
-    const out = feedback[d.id] === 'dislike';
+  if (offered && hidden?.by === acct) {
+    const out = hidden.on;
     menuItems.push({
       label: out ? tr('Suggest it again', '다시 추천받기') : tr('Don’t suggest this', '추천에서 빼기'),
       run: async () => {
-        const { [d.id]: _, ...rest } = feedback, next: RecoFeedback = out ? rest : { ...rest, [d.id]: 'dislike' };
-        await db.setRecoFeedback(acct, next); // 목록이 닫힌 뒤에 다시 읽으므로 먼저 적어 둔다
-        setFeedback(next); closeMenu();
+        // 추천은 점수표에서 고른다. 빈티지나 판본만 달라 표에 다른 id 로 든 같은 술도 함께 빼고 함께 되돌린다
+        const twin = sameIn({ id: d.id, cat: d.cat, ...d.names })?.id;
+        await db.setHidden(acct, twin && twin !== d.id ? [d.id, twin] : [d.id], !out); // 목록이 닫힌 뒤에 다시 읽으므로 먼저 적어 둔다
+        setHidden({ by: acct, on: !out }); closeMenu();
         if (out) return;
         track('reco', { kind: 'dislike', id: d.id, cl: d.cl });
         close(); // 빠진 목록을 바로 보여 준다

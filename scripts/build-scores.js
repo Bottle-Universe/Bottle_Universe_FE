@@ -46,6 +46,8 @@ for (const p of read(path.join(dir, 'products.csv'))) {
 }
 const lost = [...hand.keys()].filter((id) => !all.some((x) => x.id === id));
 if (lost.length) throw new Error(`서버 상품에 없는 id 가 scores-by-hand.csv 에 있습니다: ${lost.join(', ')}`);
+const bare = all.filter((x) => !x.h?.s && !x.f).map((x) => x.id);
+if (bare.length) throw new Error(`scores-by-hand.csv 에 점수가 비어 있는데 서버에도 점수가 없는 id 가 있습니다: ${bare.join(', ')}`);
 
 // ── 점수 ──
 const pull = (v, n, to) => (v * n + to * FEW) / (n + FEW);
@@ -71,7 +73,11 @@ const rare = (x) => !easy(x) && (x.cat === 'wine' ? x.vintage : x.cat === 'whisk
 const lead = (x) => (x.photo ? 8 : 0) + (easy(x) ? 3 : 0) - (rare(x) ? 10 : 0) - (/[가-힣]/.test(x.h?.name ?? x.b.nk ?? '') ? 0 : 8) - (!x.h?.s && x.f.n === 1 ? 8 : 0);
 
 // ── 쓰기 ── 점수는 0.2점 단위를 글자 하나로 적는다(1점 단위로 줄이면 추천 순서가 흔들린다). 읽는 법은 src/data/scores.ts
-const DIGIT = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz', code = (v) => v.map((x) => DIGIT[Math.round(x * 5)]).join('');
+const DIGIT = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+const code = (v) => {
+  if (v.length !== AXES.length || !v.every((x) => x >= 0 && x <= 10)) throw new Error(`점수는 항목마다 0~10 이어야 합니다: ${v.join(', ')}`); // 빈칸이나 글자가 섞이면 줄이 짧아져 앱이 다른 맛의 점수로 읽는다
+  return v.map((x) => DIGIT[Math.round(x * 5)]).join('');
+};
 const line = (x) => {
   const r = [x.id, code(x.v), lead(x), boldOf(style(x)) ?? '', x.b.cl, x.b.abv ?? '', x.b.iso ?? '', x.b.n, x.b.nk ?? '', x.b.ne === x.b.n ? '' : x.b.ne ?? ''];
   if (r.some((v) => String(v).includes('|'))) throw new Error(`칸을 나누는 | 가 값에 들어 있습니다: ${r}`);

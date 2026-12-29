@@ -19,7 +19,7 @@ const { BU } = await import('../../src/data/bottles.ts');
 const { basicSections, pickSections, weekRows } = await import('../../src/data/bottleGuide.ts');
 const { db, accountId } = await import('../../src/data/db.ts');
 const { displayName } = await import('../../src/data/names.ts');
-const { scoredOf } = await import('../../src/data/scores.ts');
+const { sameIn, scoredOf } = await import('../../src/data/scores.ts');
 const { weekPicks } = await import('../../src/data/quests.ts');
 const { useBU } = await import('../../src/state/store.tsx');
 const { backStep } = await import('../../src/state/useHardwareBack.ts');
@@ -229,6 +229,22 @@ test('상세의 ⋯ 메뉴에서 추천에서 빼면 바로 닫히고 목록에�
   assert.equal(get().st.page, 'detail');
   await back(get); await settle();
   assert.equal(ids()[0], first);
+});
+
+test('추천에서 빼면 점수표에 다른 id 로 든 같은 술도 함께 빠지고, 되돌리면 함께 돌아온다. 그 술만 고쳐 적어 다른 답은 그대로다', async () => {
+  const seen = { id: 'wine_031782', cat: 'wine', cl: 'white', abv: 13, n: 'Cloudy Bay 2016 Sauvignon Blanc (Marlborough)', nk: '클라우디 베이 소비뇽 블랑 2016', ne: 'Cloudy Bay Sauvignon Blanc 2016', iso: '554' }, twin = sameIn(seen);
+  assert.ok(!scoredOf(seen.id) && twin && twin.id !== seen.id, '빈티지만 다른 술이 표에 있다');
+  const get = await open(), acct = accountId(get().st.profile), saved = () => db.getRecoFeedback(acct);
+  const menu = async (item) => {
+    await act(async () => { get().set({ page: 'detail', detailId: seen.id, detailNamed: seen.id, detailBottle: { ...seen, rg: null }, backTo: null }); }); await settle();
+    await press('더 보기'); await press(item); await settle();
+  };
+  await db.setRecoFeedback(acct, { other: 'dislike' });
+  await menu('추천에서 빼기');
+  assert.deepEqual(await saved(), { other: 'dislike', [seen.id]: 'dislike', [twin.id]: 'dislike' });
+  await db.setHidden(acct, ['later'], true); // 그새 다른 곳에서 뺀 술
+  await menu('다시 추천받기');
+  assert.deepEqual(await saved(), { other: 'dislike', later: 'dislike' });
 });
 
 test('좋아요를 누르면 추천이 바로 바뀐다 — 좋아요한 술과 비슷한 술로. 여러 개는 도감에서 고른다', async () => {

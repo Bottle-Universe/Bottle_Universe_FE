@@ -71,3 +71,17 @@ test('한 글자를 쳐도 금방 답하고 쉰 병까지만 보여 준다', () 
     assert.ok(performance.now() - t < 400, `${q} ${performance.now() - t}ms`);
   }
 });
+
+test('이름이 꼭 그 글자인 술은 흔한 글자가 든 이름 수천 개에 묻히지 않고 맨 앞에 나온다', () => {
+  const exact = (d, q) => Object.values(d.names).some((n) => n && squash(n) === squash(q));
+  for (const q of ['Red', 'Rose', 'W']) assert.ok(exact(findNames(files, q)[0], q), `${q} → ${names(q).slice(0, 3).join()}`);
+  const row = (key, id, kind, n, ne = '') => [key, id, '840', kind, '13', n, '', ne].join('\t') + '\n';
+  const common = Array.from({ length: 3100 }, (_, i) => row(`redwood${i}`, `w${i}`, 'wine/red', `Redwood ${i}`)).join('');
+  const late = row('red', 'x1', 'wine/red', 'Red') + row('other|red', 'x2', 'beer/ale', 'Other', 'Red');
+  assert.deepEqual(findNames([common, late], 'red').slice(0, 2).map((d) => d.id), ['x1', 'x2'], '뒤 파일에 있거나 둘째 이름이어도');
+});
+
+test('줄바꿈 없이 끝나는 파일이나 이름 목록이 아닌 글이 들어와도 멈추지 않는다', () => {
+  assert.deepEqual(findNames(['glen|글렌\tw1\t826\twhisky/light\t40\tGlen\t글렌\tGlen'], '글렌').map((d) => d.id), ['w1']);
+  assert.deepEqual(findNames(['<!doctype html><title>glen</title>'], 'glen'), []);
+});
