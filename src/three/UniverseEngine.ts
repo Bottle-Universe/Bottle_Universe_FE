@@ -4,19 +4,24 @@ import { constellationSegments } from './constellation';
 import { birthDuration, birthFrame, FLIGHT_MS, flight, flightPoint, moveDust, moveTail } from './starBirth';
 import { GuideLayer, layoutGuides } from './guideStars';
 import type { GuideRequest } from './guideStars';
+import { NEAR_NAMES, nameWidth, nameX, pickNames } from './nearNames';
+import type { NameArea, StarAt } from './nearNames';
 import * as THREE from 'three';
 import { createRenderer } from './createRenderer';
 import { Platform } from 'react-native';
 import { coast, sampleVelocity } from './globeMotion';
 import { backdropScale, clampZoom, fogRange, START_R } from './zoom';
-import { ExpoWebGLRenderingContext } from 'expo-gl';
+import type { ExpoWebGLRenderingContext } from 'expo-gl';
 import { C, CAT_INK } from '../theme/tokens';
 import { BU } from '../data/bottles';
-import { bus, CountryInfo } from '../lib/events';
-import { countryEn, DogamBottle } from '../data/dogam';
+import { bus } from '../lib/events';
+import type { CountryInfo } from '../lib/events';
+import { countryEn } from '../data/dogam';
+import type { DogamBottle } from '../data/dogam';
 import { displayName } from '../data/names';
 import { atlasIndex, atlasTotal, countryPins } from '../data/atlas';
-import { dotTexture, glowTexture, ringTexture, MapTexture, Feature } from './textures';
+import { dotTexture, glowTexture, ringTexture, MapTexture } from './textures';
+import type { Feature } from './textures';
 import { countryFeatures, flavorPos, globePos, GLOBE_R, pointInRings } from './places';
 import { makeSky } from './sky';
 
@@ -38,9 +43,17 @@ interface PointB { id: string; cat: string; cl: string; pos: number[]; lbl: bool
 
 interface PointGroup {
   core: THREE.Points; glow: THREE.Points; geo: THREE.BufferGeometry;
-  bs: PointB[]; on: boolean; unk: boolean;
+  bs: PointB[]; unk: boolean;
   base: THREE.Color; neon: THREE.Color; sz: number;
+  shown: Float32Array; // 별마다 지금 보이는 정도(0~1). 조건에 들고 나는 별이 서서히 바뀐다(paint)
 }
+// 주종별 연결선 한 벌. 없어질 것(on = false)은 잦아든 뒤에 치운다
+interface CatLines { key: string; obj: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>; shown: number; on: boolean }
+
+const FADE_MS = 280; // 별·연결선·고른 표시가 나타나고 사라지는 데 걸리는 시간
+const LINE_INK = 0.45; // 연결선의 진하기
+const NAME_IN = 260, NAME_OUT = 200, NAME_PICK = 160; // 이름이 나타나고 사라지는 시간과, 이름을 띄울 별을 다시 고르는 간격(ms)
+const CLOSE_UP = 6; // 이보다 가까이 다가가면 보이는 별의 이름을 모두 띄운다
 
 type Bottle = (typeof BU.list)[number];
 
@@ -95,7 +108,7 @@ export class UniverseEngine {
   private _glowTex!: THREE.Texture;
   private _ringTex!: THREE.Texture;
   private _lines: THREE.Line[] = [];
-  private _catLines: THREE.LineSegments[] = [];
+  private _catLines: CatLines[] = [];
   private _ctryLines: THREE.Line[] = [];
   private birth: {
     lastFrame: number | null; elapsed: number; duration: number; dust: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
@@ -111,6 +124,10 @@ export class UniverseEngine {
   private lift = 0; // 아래쪽 카드에 가리지 않게 화면 중심을 위로 올린 높이(px)
   private liftGoal = 0;
   private dimKey = '';
+  private fading = false; // 별·선·고른 표시가 나타나거나 사라지는 중 — 이때는 화면을 60fps로 그린다
+  private marked = false; // 고른 별이 있다. 고른 표시와 이웃 별로 잇는 선은 markShown 만큼 보인다
+  private markShown = 0;
+  private borderShown = 0; // 고른 나라의 국경선이 보이는 정도
   private _fx: { s: THREE.Sprite; t0: number; dur: number }[] = [];
   private _ray!: THREE.Raycaster;
 
@@ -126,6 +143,13 @@ export class UniverseEngine {
   private _labels: { b: PointB; v: THREE.Vector3 }[] = [];
   private _labelKey = '';
   private _labelTick = 0;
+  // 별 이름 — 띄우기로 한 별과 그 진하기(wanted), 지금 떠 있는 이름의 진하기(lit)와 화면에서의 자리(named)
+  private area: NameArea | null = null;
+  private wanted = new Map<string, number>();
+  private lit = new Map<string, number>();
+  private named: { id: string; x: number; y: number; w: number }[] = [];
+  private pickedAt = 0;
+  private namedAt = 0;
 
   // 입력
   private _pts = new Map<number, [number, number]>();
@@ -286,7 +310,7 @@ export class UniverseEngine {
       return;
     }
     const now = this.now();
-    const idle = !this._pts.size && !this.birth && !this.guides?.busy && !this._fx.length && now - this._idleAt > 800;
+    const idle = !this._pts.size && !this.birth && !this.guides?.busy && !this._fx.length && !this.fading && now - this._idleAt > 800;
     if (!this.pendingPresentation && idle && now - this.lastFrame < 1000 / 30 - 1) return;
     try {
       // iOS EXGL은 제출과 표시가 비동기다. 오래된 회전 프레임을 쌓지 않는다.
@@ -362,9 +386,10 @@ export class UniverseEngine {
       this.clearCtryBorder();
       this.emitCountry(null);
     }
-    this._marker.visible = false;
+    this._marker.visible = this.marked = false;
     this._labelKey = '';
     this._labelTick = 0;
+    this.wanted.clear(); this.lit.clear(); this.named = [];
     this.cb.onLabels([], v === 'space');
     this._sph.r = this._goal.r = START_R[v];
     this._tgt = [0, 0, 0];
@@ -375,12 +400,14 @@ export class UniverseEngine {
     this._idleAt = this.now();
   }
   setFocus(id: string) { this._focusId = id || ''; if (this.ready) this.applyFocus(true); }
-  setCats(v: string) { if (!this.ready) { this._catsAttr = v; return; } this._catsAttr = v; if (this.mode === 'globe') this.buildPoints(); else this.applyCats(); }
+  setCats(v: string) { this._catsAttr = v; if (this.ready) this.applyCats(); }
   setHidden(v: string) { this._hiddenSet = this.parseCsv(v); if (this.ready) { this.buildPoints(); if (this._country) this.emitCountry(this._country); } }
-  setOnly(v: string) { this._onlySet = this.parseOnly(v); if (this.ready) { this.buildPoints(); this.applyFocus(false); } }
+  setOnly(v: string) { this._onlySet = this.parseOnly(v); if (this.ready) { this.applyCats(); this.applyFocus(false); } }
   setAutoRotate(v: boolean) { this._auto = v; if (!v) this.spin = 0; }
   setStill(v: boolean) { this.still = v; }
   setLift(px: number) { this.liftGoal = px; this._idleAt = this.now(); }
+  // 별 이름을 띄워도 되는 자리. null 이면 이름을 모두 거둔다(검색창·필터가 열려 있을 때)
+  setNames(area: NameArea | null) { this.area = area; this.pickedAt = 0; }
 
   // ── 길잡이 별 — 고른 별(anchor) 둘레에 추천을 펼친다. null 이면 접는다 ──
   setGuides(req: GuideRequest | null) { this.guideReq = req; if (this.ready) this.syncGuides(); }
@@ -395,7 +422,7 @@ export class UniverseEngine {
     const cam = this.goalCamera();
     const at = new THREE.Vector3().fromArray(star.fpos);
     const px = (p: THREE.Vector3): [number, number] => [(p.x + 1) * this.ptW / 2, (1 - p.y) * this.ptH / 2];
-    const others = Object.values(this._points).filter((e) => e.on).flatMap((e) => e.bs).filter((b) => b.id !== req.anchor)
+    const others = this.passing().filter((b) => b.id !== req.anchor)
       .map((b) => new THREE.Vector3().fromArray(b.pos).project(cam)).filter((p) => p.z < 1).map(px); // z≥1 은 카메라 뒤
     g.show(req, at, layoutGuides(req.items.map((x) => x.near), { w: this.ptW, h: this.ptH }, px(at.clone().project(cam)), others), now);
     this._idleAt = now;
@@ -413,24 +440,55 @@ export class UniverseEngine {
     if (px > 0) cam.setViewOffset(this.ptW, this.ptH, 0, px, this.ptW, this.ptH);
     else if (cam.view?.enabled) cam.clearViewOffset();
   }
-  // 추천이 펼쳐진 동안 다른 별을 가라앉히고, 날아오는 중인 새 별은 닿을 때까지 숨긴다
-  private dimStars() {
+  // 별·연결선·고른 표시를 지금 보일 만큼 칠한다 — 조건에 드는 별은 서서히 나타나고, 빠진 별과 없어진 선은 잦아든다.
+  // 추천이 펼쳐진 동안에는 다른 별을 가라앉히고, 날아오는 중인 새 별은 닿을 때까지 숨긴다
+  private paint(ms: number) {
     const hide = this.birth?.from && !this._marker.visible ? this.birth.id : '';
     const w = this.guides?.weight ?? 0;
     // 추천을 찾는 동안에는 이웃 별로 잇는 선을 그리지 않는다 — 추천이 뜨면서 바로 사라져 번쩍이는 것처럼 보인다
     const waiting = !!this.guideReq && !this.guideReq.items.length;
-    const key = `${w.toFixed(2)}|${this.guides?.shown ?? ''}|${hide}|${waiting}`;
-    if (key === this.dimKey) return;
+    // 태어나는 별은 빛이 퍼질 즈음부터 이웃 별과 이어진다. 추천에서 기록했으면 곧 추천이 펼쳐지므로 잇지 않는다
+    const joined = !this.birth ? 1 : this.birth.from ? 0 : Math.max(0, Math.min(1, (this.birth.elapsed / this.birth.duration - 0.5) / 0.3));
+    const key = `${w.toFixed(2)}|${this.guides?.shown ?? ''}|${hide}|${waiting}|${joined.toFixed(2)}`;
+    if (key === this.dimKey && !this.fading) return;
     this.dimKey = key;
+    this.fading = false;
+    const step = this.still ? 1 : ms / FADE_MS;
+    const toward = (v: number, goal: number) => {
+      const next = goal > v ? Math.min(goal, v + step) : Math.max(goal, v - step);
+      if (next !== goal) this.fading = true;
+      return next;
+    };
+    const catsOn = this.catsOn(), space = this.mode === 'space';
     for (const c in this._points) {
-      const { geo, bs } = this._points[c];
-      const col = geo.attributes.color as THREE.BufferAttribute;
-      bs.forEach((b, i) => { const v = this.guides?.isAnchor(b.id) ? 1 : 1 - 0.7 * w; col.setXYZW(i, v, v, v, b.id === hide ? 0 : 1); });
+      const e = this._points[c], col = e.geo.attributes.color as THREE.BufferAttribute;
+      let any = false;
+      e.bs.forEach((b, i) => {
+        const a = e.shown[i] = toward(e.shown[i], this.bVisible(b, catsOn) ? 1 : 0), v = this.guides?.isAnchor(b.id) ? 1 : 1 - 0.7 * w;
+        any ||= a > 0;
+        col.setXYZW(i, v, v, v, b.id === hide ? 0 : a);
+      });
       col.needsUpdate = true;
+      e.core.visible = any;
+      e.glow.visible = any && !e.unk && space;
     }
-    for (const l of this._catLines) (l.material as THREE.LineBasicMaterial).opacity = hide ? 0 : 0.45 * (1 - 0.86 * w);
-    (this._marker.material as THREE.SpriteMaterial).opacity = 0.95 * (1 - w);
-    if (!this.birth) for (const l of this._lines) l.visible = w < 0.3 && !waiting;
+    this._catLines = this._catLines.filter((l) => {
+      l.shown = toward(l.shown, l.on ? 1 : 0);
+      if (!l.on && !l.shown) { this.scene.remove(l.obj); l.obj.geometry.dispose(); l.obj.material.dispose(); return false; }
+      l.obj.material.opacity = hide ? 0 : LINE_INK * l.shown * (1 - 0.86 * w);
+      return true;
+    });
+    this.markShown = toward(this.markShown, this.marked ? 1 : 0);
+    if (!this.marked && !this.markShown && this._marker.visible) { this._marker.visible = false; this.clearLines(); }
+    (this._marker.material as THREE.SpriteMaterial).opacity = 0.95 * (1 - w) * this.markShown;
+    for (const l of this._lines) {
+      (l.material as THREE.LineBasicMaterial).opacity = l.userData.ink * this.markShown * joined;
+      l.visible = joined > 0 && w < 0.3 && !waiting;
+    }
+    if (this._ctryLines.length) {
+      this.borderShown = toward(this.borderShown, 1);
+      (this._ctryLines[0].material as THREE.LineBasicMaterial).opacity = 0.9 * this.borderShown;
+    }
   }
   // 우주 화면이 보일 때만 렌더 루프가 실제 렌더 수행. 방금 보이게 됐다면 즉시 한 프레임.
   setVisible(v: boolean) {
@@ -521,7 +579,8 @@ export class UniverseEngine {
     this.clearCtryBorder();
     if (!f) return;
     const GR = this._GR;
-    const mat = new THREE.LineBasicMaterial({ color: C.gold, transparent: true, opacity: 0.9 });
+    const mat = new THREE.LineBasicMaterial({ color: C.gold, transparent: true, opacity: 0 });
+    this.borderShown = 0; this.fading = true;
     f.polys.forEach((rings) => {
       rings.forEach((r) => {
         const step = Math.max(1, Math.floor(r.length / 400));
@@ -561,7 +620,7 @@ export class UniverseEngine {
     this._country = null;
     this._countryBottles = [];
     this._focusId = '';
-    if (this._marker) this._marker.visible = false;
+    this._marker.visible = this.marked = false;
     this.clearLines();
     this.clearCtryBorder();
     if (this.mode === 'globe') this.buildPoints();
@@ -646,8 +705,10 @@ export class UniverseEngine {
   private buildPoints() {
     if (!this.scene) return;
     const T = THREE;
+    const was = new Map<string, number>(); // 떠 있던 별은 보이던 만큼에서 이어 간다. 새로 놓이는 별은 서서히 나타난다
     for (const c in this._points) {
       const e = this._points[c];
+      e.bs.forEach((b, i) => was.set(b.id, e.shown[i]));
       this.scene.remove(e.core); this.scene.remove(e.glow);
       e.geo.dispose();
     }
@@ -657,11 +718,7 @@ export class UniverseEngine {
     const source = this.currentSource();
     source.forEach((b) => {
       if (this._hiddenSet.has(b.id)) return;
-      if (this._onlySet && !this._onlySet.has(b.id)) return;
-      // 지구본은 주종 필터로 아예 제외(핀 재빌드가 setCats마다 돎). 별자리는 모든 주종 그룹을 만들고
-      // 표시 여부는 applyCats가 토글 — 그래야 space 모드에서 껐던 주종을 다시 켜도 별이 살아난다
-      // (예전엔 off였던 주종은 그룹 자체가 없어 applyCats로 못 살렸음 → 지구본 재진입해야 보였음).
-      if (this.mode === 'globe' && catsOn && !catsOn.has(b.cat)) return;
+      // 필터에 걸리지 않는 별도 모두 만들어 둔다 — 보이는 정도는 paint 가 별마다 바꿔, 껐다 켜도 서서히 돌아온다
       // 지구본: 미시음→??? 은색, 시음→주종색 / 별자리: 주종별
       const key = this.mode === 'globe' && !BU.drunk.has(b.id) ? '__unk' : b.cat;
       (groups[key] = groups[key] || []).push(b);
@@ -675,7 +732,7 @@ export class UniverseEngine {
       bs.forEach((b, i) => pos.set(b.pos, i * 3));
       const geo = new T.BufferGeometry();
       geo.setAttribute('position', new T.BufferAttribute(pos, 3));
-      geo.setAttribute('color', new T.BufferAttribute(new Float32Array(bs.length * 4).fill(1), 4)); // 밝기·투명도(dimStars)
+      geo.setAttribute('color', new T.BufferAttribute(new Float32Array(bs.length * 4).fill(1), 4)); // 밝기·투명도(paint)
       const sz = this.mode === 'globe' ? 0.2 : 0.34;
       let materials = this.pointMaterials.get(key);
       if (!materials) {
@@ -690,7 +747,8 @@ export class UniverseEngine {
       glow.renderOrder = 1;
       core.userData = { cat: unk ? null : key, ids: bs.map((b) => b.id) };
       this.scene.add(glow); this.scene.add(core);
-      this._points[key] = { core, glow, geo, bs, on: true, unk, base: new T.Color(baseHex), neon: new T.Color(neonHex), sz };
+      const shown = Float32Array.from(bs, (b) => (this.pendingPresentation ? Number(this.bVisible(b, catsOn)) : was.get(b.id) ?? 0));
+      this._points[key] = { core, glow, geo, bs, unk, base: new T.Color(baseHex), neon: new T.Color(neonHex), sz, shown };
     });
     this._labels = source.map((b) => ({ b, v: new THREE.Vector3() }));
     this.dimKey = '';
@@ -705,7 +763,6 @@ export class UniverseEngine {
       cm.color.copy(space ? e.neon : e.base);
       cm.size = e.sz - (space ? 0.05 : 0);
       gm.opacity = space ? 0.85 : 0;
-      e.glow.visible = e.on && !e.unk && space;
     }
   }
 
@@ -722,7 +779,6 @@ export class UniverseEngine {
       halo.material.dispose();
       ring.material.dispose();
       this.birth = null;
-      for (const line of this._lines) line.visible = true;
     }
     if (!request || !this.ready || !this._byId[request.id]) return;
     this.setMode('space');
@@ -779,7 +835,6 @@ export class UniverseEngine {
       ring.scale.setScalar(0.32 + 2.2 * fly.release);
       ring.material.opacity = fly.release > 0 ? (1 - fly.release) ** 2 : 0;
       this._marker.visible = fly.along >= 1;
-      for (const line of this._lines) line.visible = false; // 곧 추천이 펼쳐지므로 이웃 별로 잇는 선은 그리지 않는다
       return 0;
     }
     const f = birthFrame(p);
@@ -790,7 +845,6 @@ export class UniverseEngine {
     halo.material.opacity = f.glow;
     ring.scale.setScalar(0.32 + 3 * f.ring);
     ring.material.opacity = f.ring > 0 ? f.opacity : 0;
-    for (const line of this._lines) line.visible = p > 0.55;
     return f.zoom;
   }
 
@@ -816,21 +870,14 @@ export class UniverseEngine {
     return p ? [p[0], p[1], p[2]] : [0, 0, 0];
   }
 
+  // 주종·필터가 바뀌면 — 보이고 안 보이고는 paint 가 별마다 서서히 바꾼다
   private applyCats() {
-    const on = this.catsOn();
-    for (const c in this._points) {
-      const e = this._points[c];
-      const vis = e.unk ? true : (on == null ? true : on.has(c));
-      e.on = vis;
-      e.core.visible = vis;
-      e.glow.visible = vis && !e.unk && this.mode === 'space';
-    }
-    const visible = Object.values(this._points).filter(group => group.on);
-    this.singleStar = this.mode === 'space' && visible.length === 1 && visible[0].bs.length === 1
-      ? visible[0].bs[0] : null;
+    this.fading = true;
+    const visible = this.passing();
+    this.singleStar = this.mode === 'space' && visible.length === 1 ? visible[0] : null;
     this.pairCenter = null;
-    if (this.mode === 'space' && visible.reduce((count, group) => count + group.bs.length, 0) === 2) {
-      const [a, b] = visible.flatMap(group => group.bs);
+    if (this.mode === 'space' && visible.length === 2) {
+      const [a, b] = visible;
       this.pairCenter = new THREE.Vector3().fromArray(a.pos).lerp(new THREE.Vector3().fromArray(b.pos), 0.5).toArray();
     }
     if (!this._focusId) {
@@ -852,47 +899,46 @@ export class UniverseEngine {
     if (this.ready) this.buildCategoryLines();
   }
 
+  // 같은 주종의 별을 잇는 선. 그대로인 선은 두고, 새 선은 나타나며 없어진 선은 잦아든다(paint)
   private buildCategoryLines() {
-    if (this.scene) {
-      this._catLines.forEach((l) => { this.scene.remove(l); l.geometry.dispose(); (l.material as THREE.Material).dispose(); });
+    const want = new Map<string, { bs: PointB[]; color: THREE.Color }>();
+    if (this.mode === 'space' && this._showCatLines) {
+      const catsOn = this.catsOn();
+      for (const cat in this._points) {
+        const bs = this._points[cat].bs.filter((b) => this.bVisible(b, catsOn));
+        if (bs.length > 1) want.set(cat + bs.map((b) => b.id + b.pos.map((v) => v.toFixed(2))).join(), { bs, color: this._points[cat].neon });
+      }
     }
-    this._catLines = [];
-    if (!this.scene || this.mode === 'globe' || !this._showCatLines) return;
-    const catsOn = this.catsOn();
-    for (const cat in this._points) {
-      const grp = this._points[cat];
-      if (!grp || !grp.on) continue;
-      if (catsOn && !catsOn.has(cat)) continue;
-      const bs = grp.bs;
-      if (bs.length < 2) continue;
-      const mat = new THREE.LineBasicMaterial({ color: grp.neon, transparent: true, opacity: 0.45, depthWrite: false, linewidth: 2 });
+    for (const l of this._catLines) { l.on = want.delete(l.key); if (!l.on && this.pendingPresentation) l.shown = 0; }
+    for (const [key, { bs, color }] of want) {
       const geometry = new THREE.BufferGeometry();
-      geometry.setAttribute('position', new THREE.BufferAttribute(constellationSegments(bs.map(b => b.pos)), 3));
-      const lines = new THREE.LineSegments(geometry, mat);
-      this.scene.add(lines);
-      this._catLines.push(lines);
+      geometry.setAttribute('position', new THREE.BufferAttribute(constellationSegments(bs.map((b) => b.pos)), 3));
+      const obj = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0, depthWrite: false, linewidth: 2 }));
+      this.scene.add(obj);
+      this._catLines.push({ key, obj, shown: this.pendingPresentation ? 1 : 0, on: true });
     }
+    this.fading = true;
   }
 
-  // 현재 실제로 렌더 중인 점(별/핀)의 id 집합 — 연결선을 여기 있는 것에만 긋기 위함
-  private renderedIds(): Set<string> {
-    const s = new Set<string>();
-    for (const c in this._points) if (this._points[c].core.visible) for (const b of this._points[c].bs) s.add(b.id);
-    return s;
+  // 지금 조건에 드는 별(핀) — 연결선·이웃·누르기·카메라의 중심은 이것만 본다
+  private passing(): PointB[] {
+    const catsOn = this.catsOn();
+    return Object.values(this._points).flatMap((e) => e.bs).filter((b) => this.bVisible(b, catsOn));
   }
 
   private applyFocus(tween: boolean) {
     const b = this._byId[this._focusId];
+    this.fading = true;
+    if (!b) { this.marked = false; this._tgtGoal = this.skyCenter(); return; } // 고른 표시와 선은 잦아든 뒤에 치운다
     this.clearLines();
-    this.dimKey = '';
-    if (!b) { this._marker.visible = false; this._tgtGoal = this.skyCenter(); return; }
     const space = this.mode === 'space';
     if (!space && b.country && this._featById[b.country] && (!this._country || this._country.id !== b.country)) {
       this.selectCountry(this._featById[b.country], true);
     }
-    const dp = this._dp(b);
-    this._marker.visible = true;
-    this._marker.position.set(dp[0], dp[1], dp[2]);
+    const dp = this._dp(b), at = this._marker.position;
+    if (!this.marked || at.x !== dp[0] || at.y !== dp[1] || at.z !== dp[2]) this.markShown = 0;
+    this._marker.visible = this.marked = true;
+    at.set(dp[0], dp[1], dp[2]);
     (this._marker.material as THREE.SpriteMaterial).color.set(this.pinInk(b));
     const RR = this._GR + 0.02; // 핀(표면+0.015) 바로 위 — 아크가 지도에 붙어 보이도록 (기존 +0.07은 떠 보였음)
     const catsOn = this.catsOn();
@@ -902,13 +948,15 @@ export class UniverseEngine {
       const pts: THREE.Vector3[] = [];
       for (let i = 0; i <= 24; i++) pts.push(na.clone().lerp(nc, i / 24).normalize().multiplyScalar(RR));
       const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), mat);
+      line.userData.ink = mat.opacity;
       this.scene.add(line); this._lines.push(line);
     };
     const mkLine = (a: number[], c: number[], mat: THREE.LineBasicMaterial) => {
       const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(a[0], a[1], a[2]), new THREE.Vector3(c[0], c[1], c[2])]), mat);
+      line.userData.ink = mat.opacity;
       this.scene.add(line); this._lines.push(line);
     };
-    const rendered = this.renderedIds();
+    const rendered = new Set(this.passing().map((v) => v.id));
     // The catalog's closest products may not be in this user's sky.
     const neighbors = space
       ? [...rendered].filter(id => id !== b.id && this._byId[id]).map(id => {
@@ -1040,21 +1088,12 @@ export class UniverseEngine {
     // 별자리 — 길잡이 별이 먼저, 그다음 시음한 별
     const guide = this.guides?.pick(px, py, this.cam, this.ptW, this.ptH);
     if (guide) { bus.emit('guide-select', { id: guide }); return; }
+    // 떠 있는 이름도 그 별과 같은 버튼으로 본다
+    const name = this.named.find((n) => Math.abs(px - n.x) <= n.w / 2 + 8 && py - n.y >= -40 && py - n.y <= -8);
+    if (name) { bus.emit('bottle-select', { id: name.id }); return; }
     (this._ray.params.Points as { threshold: number }).threshold = 0.3;
-    const objs: THREE.Points[] = [];
-    for (const c in this._points) if (this._points[c].core.visible) objs.push(this._points[c].core);
-    // 점 하나만 있을 때는 바로 위 이름도 같은 탭 영역에 포함한다.
-    if (this.singleStar) {
-      const projected = new THREE.Vector3().fromArray(this.singleStar.pos).project(this.cam);
-      const dx = px - (projected.x + 1) * this.ptW / 2;
-      const dy = py - (1 - projected.y) * this.ptH / 2;
-      if (Math.abs(dx) <= 76 && dy >= -40 && dy <= 22) {
-        bus.emit('bottle-select', { id: this.singleStar.id });
-        return;
-      }
-    }
-    const hits = this._ray.intersectObjects(objs, false);
-    const id: string | null = hits.length ? (hits[0].object.userData.ids as string[])[hits[0].index as number] : null;
+    const objs = Object.values(this._points).map((e) => e.core).filter((core) => core.visible), seen = new Set(this.passing().map((b) => b.id));
+    const id = this._ray.intersectObjects(objs, false).map((hit) => (hit.object.userData.ids as string[])[hit.index as number]).find((x) => seen.has(x)) ?? null;
     bus.emit('bottle-select', { id });
   }
 
@@ -1097,6 +1136,7 @@ export class UniverseEngine {
       this._tgt[2] + distance * sp * Math.cos(s.th),
     );
     this.cam.lookAt(this._tgt[0], this._tgt[1], this._tgt[2]);
+    this.cam.updateMatrixWorld(); // 이름을 이번에 그리는 별의 자리에 놓는다
     if (this.lift !== this.liftGoal) {
       this.lift += (this.liftGoal - this.lift) * rotate;
       if (Math.abs(this.liftGoal - this.lift) < 0.3) this.lift = this.liftGoal;
@@ -1116,7 +1156,7 @@ export class UniverseEngine {
       const psz = Math.max(0.05, Math.min(0.22, (0.055 * s.r) / 3.35)); // 국가 확대 시 핀이 더 잘 보이게 살짝 키움
       for (const pk in this._points) (this._points[pk].core.material as THREE.PointsMaterial).size = psz;
     }
-    if (this._marker.visible) { const k = (0.5 + 0.07 * Math.sin(t * 0.005)) * df; this._marker.scale.set(k, k, 1); }
+    if (this._marker.visible) { const k = (0.5 + 0.07 * Math.sin(t * 0.005)) * df * (1 + 0.7 * (1 - this.markShown) ** 2); this._marker.scale.set(k, k, 1); }
     if (this._fx.length) {
       const keep: typeof this._fx = [];
       for (const f of this._fx) {
@@ -1132,8 +1172,8 @@ export class UniverseEngine {
     }
 
     this.guides?.update(t, this.cam, this.ptH, this.still);
-    this.dimStars();
-    this.computeLabels(t);
+    this.paint(dt / 0.06);
+    if (this.mode === 'space') this.starNames(t); else this.pinNames();
     // Rebind the view framebuffer after the native drawable has been presented.
     this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
     if (this._globe.visible) this.updateOutline();
@@ -1149,59 +1189,81 @@ export class UniverseEngine {
     }
   }
 
-  // 라벨 위치 계산 → 변화 시 콜백 (2D 오버레이는 View가 그림).
-  // 2프레임마다(~30fps) 갱신 — 라벨이 별을 부드럽게 따라가도록(예전 8프레임=7.5fps는 뚝뚝 끊겼음). 줌 게이트로 라벨 수가 적어 부담 적음.
-  private computeLabels(_t: number) {
-    // 라벨 소스가 비면(국가 선택 해제·시음 0 등) 오버레이에 빈 목록을 통지해 이전 ??? 라벨을 지운다.
-    // (예전엔 그냥 return 해서 마지막에 그려진 ??? 라벨이 화면에 남는 버그가 있었음)
-    const guides = this.mode === 'space' ? this.guides?.labels(this.cam, this.ptW, this.ptH) ?? [] : [];
-    if (!this._labels.length && !guides.length) {
-      if (this._labelKey !== '') { this._labelKey = ''; this.cb.onLabels([], this.mode === 'space'); }
-      return;
-    }
-    if (this.mode === 'globe' && this._pts.size && this._moved >= 7) {
-      if (this._labelKey) { this._labelKey = ''; this.cb.onLabels([], false); }
-      return;
-    }
-    if (this._labelTick++ % 2 !== 0) return;
-    const w = this.ptW, h = this.ptH, cam = this.cam;
-    const spaceNow = this.mode === 'space', catsOn = this.catsOn();
-    if (spaceNow && !this.singleStar && this._sph.r >= 6 && !this._focusId && !guides.length && this._labelKey.length <= 1) return;
+  // 이름표는 2D 오버레이(UniverseView)가 그린다. 달라진 것이 있을 때만 알린다
+  private tell(out: LabelOut[], space: boolean) {
+    const key = out.map((l) => `${l.id}${l.text}${Math.round(l.x * 2)},${Math.round(l.y * 2)},${Math.round((l.o ?? 1) * 24)}${l.kind ?? ''}${l.on ? '+' : ''}`).join('|');
+    if (key === this._labelKey) return;
+    this._labelKey = key;
+    this.cb.onLabels(out, space);
+  }
+
+  // 별 이름 — 고른 별이 있으면 그 별만, 가까이 다가가면 보이는 별을 모두, 멀리서 볼 때는 바라보는 곳에 가까운 몇 개만.
+  // 고르기는 띄엄띄엄 하고 자리와 진하기는 그릴 때마다 맞춰, 이름이 별에 붙어 다니며 서서히 바뀐다
+  private starNames(t: number) {
+    const { cam, ptW: w, ptH: h } = this;
+    const guides = this.guides?.labels(cam, w, h) ?? [];
     // 추천이 펼쳐지면 고른 별의 이름만 남기고, 별 위에서 아래로 옮긴다(옮기는 사이에는 흐려졌다 다시 또렷해진다)
-    const anchor = (spaceNow && this.guides?.shown) || null, w0 = this.guides?.weight ?? 0;
-    const camN = cam.position.clone().normalize();
-    const placed: [number, number][] = [];
-    const out: LabelOut[] = [];
-    const CAP = 30; // 라벨 과밀 방지 (데이터셋 국가는 미시음 핀 다수)
-    for (const L of this._labels) {
-      if (out.length >= CAP) break;
-      const b = L.b; let show = false;
-      // 별자리는 가까이 확대(r<6.0)했거나 포커스된 별일 때만 라벨 표시 — 멀리서 항상 떠 있지 않도록
-      if (spaceNow) show = b.lbl && this.bVisible(b, catsOn) && (this.singleStar === b || this._sph.r < 6.0 || b.id === this._focusId);
-      else show = !!this._country && this.bVisible(b, catsOn);
-      if (anchor && b.id !== anchor) show = false;
-      if (!show) continue;
-      const dp = b.pos;
-      L.v.set(dp[0], dp[1], dp[2]);
-      if (!spaceNow && L.v.dot(camN) <= 0.06 * L.v.length()) continue;
-      L.v.project(cam);
-      if (L.v.z >= 1) continue;
-      const lx = (L.v.x * 0.5 + 0.5) * w, ly = (-L.v.y * 0.5 + 0.5) * h;
-      // 겹침 억제 (양 모드 공통)
-      let clash = false;
-      for (const p of placed) { if (Math.abs(p[0] - lx) < 52 && Math.abs(p[1] - ly) < 15) { clash = true; break; } }
-      if (clash) continue;
-      placed.push([lx, ly]);
-      const text = (!spaceNow && !BU.drunk.has(b.id)) ? '???' : displayName(BU.getTasted(b.id) ?? { n: b.ko });
-      if (b.id === anchor) out.push({ id: b.id, text, x: lx, y: ly, kind: w0 > 0.5 ? 'anchor' : undefined, o: Math.abs(w0 - 0.5) * 2 });
-      else out.push({ id: b.id, text, x: lx, y: ly });
+    const anchor = this.guides?.shown || null, w0 = this.guides?.weight ?? 0;
+    if (t - this.pickedAt >= NAME_PICK) { this.pickedAt = t; this.wanted = this.wantedNames(anchor); }
+    const ms = Math.min(100, t - this.namedAt), out: LabelOut[] = [];
+    this.namedAt = t;
+    this.named = [];
+    for (const id of new Set([...this.wanted.keys(), ...this.lit.keys()])) {
+      const b = this._byId[id], goal = this.wanted.get(id) ?? 0, was = this.lit.get(id) ?? 0;
+      const o = this.still ? goal : goal > was ? Math.min(goal, was + ms / NAME_IN) : Math.max(goal, was - ms / NAME_OUT);
+      if (!b || !o) { this.lit.delete(id); continue; }
+      this.lit.set(id, o);
+      const v = this.nameAt.fromArray(b.fpos).project(cam);
+      if (v.z >= 1) continue;
+      const text = displayName(BU.getTasted(id) ?? b.names), width = nameWidth(text), y = (1 - v.y) * h / 2, x = (v.x + 1) * w / 2;
+      if (id === anchor) { out.push({ id, text, x, y, kind: w0 > 0.5 ? 'anchor' : undefined, o: Math.abs(w0 - 0.5) * 2 * o }); continue; }
+      const at = { id, x: nameX(x, width, w), y, w: width };
+      if (goal && o > 0.4) this.named.push(at);
+      out.push({ id, text, x: at.x, y, o });
     }
     // 글자도 넣는다 — 별이 멈춰 있을 때 앱 언어를 바꿔도 라벨이 바뀌게
     for (const g of guides) out.push({ ...g, kind: 'guide' });
-    const key = (spaceNow ? 'S' : 'G') + out.map((o) => o.id + o.text + Math.round(o.x) + ',' + Math.round(o.y) + (o.kind ? o.kind + Math.round((o.o ?? 1) * 20) + (o.on ? '+' : '') : '')).join('|');
-    if (key !== this._labelKey) {
-      this._labelKey = key;
-      this.cb.onLabels(out, spaceNow);
+    if (out.length > 8 && this._labelTick++ % 2) return; // 이름이 많으면 두 번에 한 번만 옮긴다
+    this.tell(out, true);
+  }
+  private nameAt = new THREE.Vector3();
+  private viewProj = new THREE.Matrix4();
+  private wantedNames(anchor: string | null): Map<string, number> {
+    const out = new Map<string, number>(), catsOn = this.catsOn(), { ptW: w, ptH: h } = this;
+    const pinned = anchor ?? (this.singleStar?.id || this._focusId);
+    if (pinned && (anchor || this._labels.some(({ b }) => b.id === pinned && this.bVisible(b, catsOn)))) out.set(pinned, 1);
+    const close = this._sph.r < CLOSE_UP;
+    if (anchor || !this.area || (this._focusId && !close)) return out;
+    const m = this.viewProj.multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse).elements, stars: StarAt[] = [];
+    for (const { b } of this._labels) {
+      if (b.id === pinned || !this.bVisible(b, catsOn)) continue;
+      const [x, y, z] = b.pos, far = m[3] * x + m[7] * y + m[11] * z + m[15]; // 카메라가 보는 쪽으로 떨어진 거리
+      if (far < 0.5) continue;
+      stars.push({
+        id: b.id, far, text: displayName(BU.getTasted(b.id) ?? { n: b.ko }),
+        x: ((m[0] * x + m[4] * y + m[8] * z + m[12]) / far + 1) * w / 2, y: (1 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / far) * h / 2,
+      });
     }
+    for (const { id, o } of pickNames(stars, { w, h }, this.area, close ? 30 : NEAR_NAMES, new Set(this.lit.keys()))) out.set(id, close ? 1 : o);
+    return out;
+  }
+
+  // 고른 나라의 핀 이름. 마시지 않은 술은 ???
+  private pinNames() {
+    if (!this._country || (this._pts.size && this._moved >= 7)) { this.tell([], false); return; }
+    if (this._labelTick++ % 2) return;
+    const { cam, ptW: w, ptH: h } = this, catsOn = this.catsOn(), camN = cam.position.clone().normalize(), out: LabelOut[] = [];
+    for (const { b, v } of this._labels) {
+      if (out.length >= 30) break; // 핀이 많은 나라에서 이름이 너무 빽빽하지 않게
+      if (!this.bVisible(b, catsOn)) continue;
+      v.fromArray(b.pos);
+      if (v.dot(camN) <= 0.06 * v.length()) continue; // 지구 뒤편
+      v.project(cam);
+      if (v.z >= 1) continue;
+      const x = (v.x + 1) * w / 2, y = (1 - v.y) * h / 2;
+      if (out.some((p) => Math.abs(p.x - x) < 52 && Math.abs(p.y - y) < 15)) continue;
+      out.push({ id: b.id, text: BU.drunk.has(b.id) ? displayName(BU.getTasted(b.id) ?? { n: b.ko }) : '???', x, y });
+    }
+    this.tell(out, false);
   }
 }

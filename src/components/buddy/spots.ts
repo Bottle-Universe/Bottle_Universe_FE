@@ -8,7 +8,8 @@ export const TOP = 0.97, FOOT = 0.93, SIDE = 0.95; // 몸 한가운데에서 머
 export const EDGE = 14; // 화면 옆 여백
 
 // 우주 화면 아래쪽의 한 줄(탭 바 바로 위) — 왼쪽에 별자리·지구본 전환(SkySwitch), 오른쪽 끝에 길잡이
-export const SKY_ROW = { left: 16, bottom: 82, width: 98, height: 44 };
+export const SKY_ROW = { left: 16, bottom: 82, width: 138, height: 54 };
+const ABOVE = SKY_ROW.bottom + SKY_ROW.height + 20; // 이 줄 위로 비워 두는 높이(화면 아래 여백에서부터)
 
 // 말풍선 두 줄과 꼬리, 이름표의 높이. 말풍선은 머리 위에, 이름표는 발밑에 둔다
 const BUBBLE = 88, NAME = 34, GAP = 5, NAME_GAP = 15;
@@ -17,7 +18,7 @@ export const nameTop = (s: Spot) => s.y + FOOT * s.u + NAME_GAP;
 
 // 아직 별이 없는 하늘 — 제목 아래에서 별자리·지구본 전환 위까지의 한가운데
 export function skySpot(w: number, h: number, headerTop: number, bottom: number): Spot {
-  const top = headerTop + 64, room = h - bottom - 146 - top, rest = BUBBLE + GAP + NAME_GAP + NAME;
+  const top = headerTop + 64, room = h - bottom - ABOVE - top, rest = BUBBLE + GAP + NAME_GAP + NAME;
   const u = clamp((room - rest - 16) / (TOP + FOOT), 50, 72);
   return { x: w / 2, y: top + (room - rest - (TOP + FOOT) * u) * 0.46 + BUBBLE + GAP + TOP * u, u };
 }
@@ -30,11 +31,12 @@ export const cornerSpot = (w: number, h: number, bottom: number): Spot => ({ x: 
 // ledge 는 왼쪽 아래의 막힌 모서리 — 그 왼쪽에서는 거기까지만 내려간다(전환 버튼 위에 올라앉는다)
 export interface Point { x: number; y: number }
 export interface Area { left: number; right: number; top: number; bottom: number; ledge?: Point }
-const SMALL_BUBBLE = 70, FILTERS = 124; // 작은 말풍선 두 줄, 별이 있을 때 제목에서 필터까지의 높이
+const SMALL_BUBBLE = 70;
+export const FILTERS = 124; // 별이 있을 때 제목에서 주종 필터까지의 높이
 const CLEAR = 8; // 전환 버튼과 떨어지는 거리
 export function roomFor(s: Spot, w: number, h: number, headerTop: number, bottom: number, empty: boolean): Area {
   const side = EDGE + SIDE * s.u, up = GAP + TOP * s.u;
-  if (empty) return { left: side, right: w - side, top: Math.min(headerTop + 64 + BUBBLE + up, s.y), bottom: Math.max(h - bottom - 146 - NAME - NAME_GAP - FOOT * s.u, s.y) };
+  if (empty) return { left: side, right: w - side, top: Math.min(headerTop + 64 + BUBBLE + up, s.y), bottom: Math.max(h - bottom - ABOVE - NAME - NAME_GAP - FOOT * s.u, s.y) };
   const ledge = { x: SKY_ROW.left + SKY_ROW.width + CLEAR + SIDE * s.u, y: s.y - SKY_ROW.height - CLEAR };
   return { left: side, right: w - side, top: Math.min(headerTop + FILTERS + SMALL_BUBBLE + up, ledge.y), bottom: s.y, ledge };
 }

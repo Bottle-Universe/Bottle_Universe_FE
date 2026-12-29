@@ -34,7 +34,7 @@ test('별이 생기면 전환 버튼과 같은 줄의 오른쪽 끝에 작게 �
   for (const [w, h, top, bottom] of PHONES) {
     const s = cornerSpot(w, h, bottom), row = switchOf(h, bottom), at = `${w}×${h}`;
     near(s.x + SIDE * s.u, w - EDGE, `${at} 오른쪽 끝`); near(s.y + FOOT * s.u, row.bottom, `${at} 전환 버튼과 발 높이`);
-    assert.ok(s.x - SIDE * s.u - row.right > 100, `${at} 전환 버튼과 멀찍이`);
+    assert.ok(s.x - SIDE * s.u - row.right > 80, `${at} 전환 버튼과 멀찍이`);
     assert.ok(tip(s) - 70 > top + 110, `${at} 말풍선 두 줄이 필터에 닿지 않는다`);
     assert.ok(s.u < skySpot(w, h, top, bottom).u, `${at} 빈 하늘에서보다 작다`);
   }

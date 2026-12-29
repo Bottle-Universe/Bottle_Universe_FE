@@ -25,22 +25,24 @@ const sky = (n) => act(async () => { BU.resetTasted(stars(n)); get().set((s) => 
 beforeEach(async () => { setLang('ko'); asyncStore.__reset(); mockFetch(async () => reply(404, { error: { code: 'not_found' } })); get = await mount(UniverseScreen); });
 afterEach(async () => { await unmount(); await clearSession(); BU.resetTasted([]); setLang('en'); });
 
-test('위에는 공유·필터·연결선·검색. 공유는 맨 왼쪽이고, 누르면 영상 만들기가 열린다', async () => {
+// 화면에 놓인 차례대로의 버튼 이름
+const names = () => { const all = []; findProps((p) => { if (p.onPress && p.accessibilityLabel && !all.includes(p.accessibilityLabel)) all.push(p.accessibilityLabel); return false; }); return all; };
+
+test('위에는 공유·필터·연결선·검색. 공유는 이름이 함께 적힌 맨 왼쪽 버튼이고, 누르면 영상 만들기가 열린다', async () => {
   for (const n of [1, 40, 140]) {
     await sky(n);
     for (const name of [SHARE, '필터', '검색']) assert.ok(button(name), `별 ${n}개 ${name}`);
     assert.equal(!!button('연결선'), n > 1, `별 ${n}개 — 이을 별이 있을 때만`);
   }
-  assert.ok(!text().includes('공유'), '글자 없이 아이콘만');
-  const row = findProps((p) => Array.isArray(p.children) && p.children.flat().filter((c) => c?.props?.label).length > 2).children.flat().filter((c) => c?.props?.label).map((c) => c.props.label);
-  assert.deepEqual(row, [SHARE, '필터', '연결선', '검색'], '나머지는 있던 자리 그대로');
+  assert.ok(text().includes('공유') && !text().includes('필터'), '공유만 이름을 적는다');
+  assert.deepEqual(names().filter((n) => [SHARE, '필터', '연결선', '검색'].includes(n)), [SHARE, '필터', '연결선', '검색']);
   await press('필터');
   assert.ok(get().st.filterOn);
   await press(SHARE);
   assert.deepEqual([get().st.page, get().st.filterOn], ['recap', false]);
 });
 
-test('연결선은 처음에 켜져 있고 눌러서 끄고 켠다. 별이 백 개를 넘으면 꺼진 채로 시작한다', async () => {
+test('연결선은 별이 몇 개든 처음부터 켜져 있고, 눌러서 끄고 켠다', async () => {
   const drawn = () => findProps((p) => 'showCatLines' in p).showCatLines;
   await sky(40);
   assert.deepEqual([picked('연결선'), drawn()], [true, true]);
@@ -49,7 +51,7 @@ test('연결선은 처음에 켜져 있고 눌러서 끄고 켠다. 별이 백 �
   await press('연결선');
   assert.equal(drawn(), true);
   await unmount(); get = await mount(UniverseScreen); await sky(140);
-  assert.deepEqual([picked('연결선'), drawn()], [false, false]);
+  assert.deepEqual([picked('연결선'), drawn()], [true, true]);
 });
 
 test('필터에 걸리는 별이 없어도 버튼이 자리를 옮기지 않는다', async () => {
@@ -58,9 +60,9 @@ test('필터에 걸리는 별이 없어도 버튼이 자리를 옮기지 않는�
   assert.ok(text().includes('조건에 맞는 별이 없어요') && button(SHARE) && button('필터') && button('연결선'));
 });
 
-test('전환 버튼은 글자 없이 아이콘만 두고, 이름과 고른 쪽은 읽어 준다', async () => {
+test('전환 버튼에는 아이콘 아래 이름이 있고, 고른 쪽을 읽어 준다', async () => {
   await sky(40);
-  assert.ok(!text().includes('별자리') && !text().includes('지구본'), text());
+  assert.ok(text().includes('별자리') && text().includes('지구본'), text());
   assert.deepEqual([picked('별자리'), picked('지구본')], [true, false]);
   await press('지구본'); await settle(200);
   assert.equal(get().st.uniMode, 'globe');
@@ -69,6 +71,18 @@ test('전환 버튼은 글자 없이 아이콘만 두고, 이름과 고른 쪽�
   assert.ok(!HINT.test(text()));
   await press('별자리'); await settle(200);
   assert.ok(get().st.uniMode === 'space' && button(SHARE));
+});
+
+test('바라보는 곳의 이름은 별자리를 보고 있을 때만 띄운다 — 필터·검색·다른 화면에서는 거둔다', async () => {
+  const area = () => findProps((p) => 'showCatLines' in p).names;
+  await sky(40);
+  const { top, bottom, hole } = area();
+  assert.ok(top > 48 + 100 && bottom < 844 - 14 - 82 - 50 && bottom - top > 380, `제목 아래에서 전환 버튼 위까지 ${top}–${bottom}`);
+  assert.ok(hole.left > 390 / 2 && hole.right <= 390 && hole.bottom - hole.top > 50, '길잡이의 자리는 비켜 간다');
+  for (const [open, close] of [[{ filterOn: true }, { filterOn: false }], [{ searchOn: true }, { searchOn: false }], [{ page: 'settings' }, { page: null }], [{ tab: 'atlas' }, { tab: 'universe' }], [{ uniMode: 'globe' }, { uniMode: 'space' }]]) {
+    await act(async () => { get().set(open); }); assert.equal(area(), null, JSON.stringify(open));
+    await act(async () => { get().set(close); }); assert.ok(area(), JSON.stringify(close));
+  }
 });
 
 test('별이 생기면 길잡이는 이름표 없이 작게 앉아 있다. 조작 안내는 없다', async () => {

@@ -1,0 +1,165 @@
+// 우주 화면의 3D 엔진 — 그리기만 흉내 내는 GL 로 실제 장면을 돌려, 바라보는 곳의 이름과 서서히 바뀌는 별·연결선을 살핀다. 실행: npm run test:state
+import { test, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { fakeGL } from '../auth/stubs/expo-gl.mjs';
+
+globalThis.require = createRequire(new URL('../../src/three/places.ts', import.meta.url)); // 앱에서는 Metro 가 읽어 주는 지도 JSON
+let clock = 1000, queue = [];
+performance.now = () => clock;
+globalThis.requestAnimationFrame = (f) => queue.push(f);
+globalThis.cancelAnimationFrame = () => { queue = []; };
+console.log = () => {}; // 엔진이 남기는 첫 프레임 기록
+
+const { UniverseEngine } = await import('../../src/three/UniverseEngine.ts');
+const { nameBox, nameWidth } = await import('../../src/three/nearNames.ts');
+const { BU } = await import('../../src/data/bottles.ts');
+const { bus } = await import('../../src/lib/events.ts');
+
+const W = 402, H = 874, AREA = { top: 194, bottom: 690, hole: { left: 316, right: 402, top: 640, bottom: 760 } };
+const KINDS = [['whisky', 'peat'], ['whisky', 'sherry'], ['whisky', 'light'], ['sake', 'ginjo'], ['beer', 'lager'], ['wine', 'red']];
+const drinks = (n) => Array.from({ length: n }, (_, i) => { const [cat, cl] = KINDS[i % KINDS.length]; return { id: `${cat}_t${i}`, iso: '826', cat, cl, abv: 40, n: `Drink No ${i}`, at: i + 1 }; });
+
+let eng = null, shown = [];
+// 화면 주기 하나(60Hz)씩 시간을 넘긴다
+const run = (ms, each) => { for (let t = 0; t < ms; t += 1000 / 60) { clock += 1000 / 60; const q = queue; queue = []; q.forEach((f) => f(clock)); each?.(shown); } return shown; };
+function start(records, opts = {}) {
+  BU.resetTasted(records); shown = [];
+  eng = new UniverseEngine({ onPresented() {}, onBirthEnd() {}, onLabels: (l) => { shown = l; } }, { mode: 'space', focusId: '', cats: 'sake,whisky,wine,beer', hiddenIds: '', onlyIds: '', autoRotate: false, showCatLines: true, ...opts });
+  eng.init(Object.assign(fakeGL(), {}), W, H);
+  eng.setNames(AREA); eng.setVisible(true);
+  return eng;
+}
+afterEach(() => { eng?.dispose(); eng = null; queue = []; BU.resetTasted([]); });
+const star = (id) => { for (const g of Object.values(eng._points)) { const i = g.bs.findIndex((b) => b.id === id); if (i >= 0) return g.geo.attributes.color.array[i * 4 + 3]; } return null; };
+const lines = () => eng._catLines.map((l) => l.obj.material.opacity);
+const tap = (x, y) => { let got; const off = bus.on('bottle-select', ({ id }) => { got = id; }); eng.touchStart([{ id: 1, x, y }]); eng.touchEnd([], [{ id: 1, x, y }]); off(); return got; };
+
+test('바라보는 곳에 가까운 네다섯 병의 이름이 서서히 나타난다', () => {
+  start(drinks(42));
+  const seen = []; run(900, (l) => seen.push(Math.max(0, ...l.map((x) => x.o))));
+  assert.ok(shown.length >= 4 && shown.length <= 5, `${shown.length}개`);
+  assert.ok(seen.some((o) => o > 0.1 && o < 0.5), '갑자기 나타나지 않는다');
+  for (const l of shown) {
+    const box = nameBox(l, nameWidth(l.text), W);
+    assert.ok(box.top >= AREA.top && box.bottom <= AREA.bottom && box.left >= 9 && box.right <= W - 9, `${l.text} 제목과 전환 버튼 사이`);
+    assert.ok(l.o > 0.5 && l.o <= 1);
+  }
+});
+
+test('별이 적으면 있는 만큼, 하나면 그 이름이 늘 떠 있다', () => {
+  start(drinks(1)); run(600);
+  assert.deepEqual(shown.map((l) => [l.text, l.o]), [['Drink No 0', 1]]);
+  eng.dispose(); start(drinks(3)); run(600);
+  assert.ok(shown.length >= 2 && shown.length <= 3, `${shown.length}개`);
+});
+
+test('하늘이 저절로 도는 동안 이름은 별을 따라다니고, 하나씩 느긋하게 바뀐다', () => {
+  start(drinks(60), { autoRotate: true });
+  run(3000);
+  const before = new Set(shown.map((l) => l.id)); let swaps = 0, last = before, most = 0, jump = 0, at = new Map(shown.map((l) => [l.id, l]));
+  run(20000, (l) => {
+    const now = new Set(l.map((x) => x.id)); for (const id of now) if (!last.has(id)) swaps++;
+    most = Math.max(most, l.filter((x) => x.o > 0.55).length); last = now;
+    for (const x of l) { const p = at.get(x.id); if (p) jump = Math.max(jump, Math.hypot(p.x - x.x, p.y - x.y), Math.abs(p.o - x.o) * 10); } at = new Map(l.map((x) => [x.id, x]));
+  });
+  assert.ok(swaps >= 1 && swaps <= 24, `20초 동안 ${swaps}번 바뀐다`);
+  assert.ok(most <= 6, `또렷한 이름은 ${most}개`);
+  assert.ok(jump < 3, `한 번에 움직이는 만큼 ${jump.toFixed(2)}`);
+});
+
+test('가까이 다가가면 더 많은 이름이, 별을 고르면 그 이름만 남는다', () => {
+  start(drinks(160)); run(800);
+  const far = shown.length;
+  eng._goal.r = 5; eng._tgtGoal = [...eng._byId.whisky_t2.fpos]; run(2500); // 별이 모인 곳으로 두 손가락으로 다가간다
+  assert.ok(shown.length > far + 2 && shown.every((l) => l.o === 1), `${far} → ${shown.length}`);
+  eng.setFocus('whisky_t1'); eng._goal.r = 8.5; run(2500);
+  assert.deepEqual(shown.map((l) => l.id), ['whisky_t1']);
+  eng.setFocus(''); run(1500);
+  assert.ok(shown.length >= 3, '고르기를 풀면 다시 나타난다');
+});
+
+test('검색창이나 필터가 열려 있는 동안에는 이름을 거둔다', () => {
+  start(drinks(42)); run(800);
+  eng.setNames(null); run(60);
+  assert.ok(shown.length && shown.every((l) => l.o < 0.9), '서서히');
+  run(400); assert.deepEqual(shown, []);
+  eng.setNames(AREA); run(600); assert.ok(shown.length >= 4);
+});
+
+test('떠 있는 이름을 누르면 그 술이 골라진다', () => {
+  start(drinks(42)); run(800);
+  for (const l of shown) assert.equal(tap(l.x, l.y - 23), l.id, l.text);
+});
+
+test('주종을 끄면 그 별과 연결선이 서서히 사라지고, 켜면 돌아온다. 사라진 별은 눌리지 않는다', () => {
+  start(drinks(42)); run(800);
+  assert.equal(star('whisky_t0'), 1);
+  assert.deepEqual(lines().map((o) => o.toFixed(2)), Array(4).fill('0.45'), '주종마다 한 벌');
+  eng.setCats('sake,wine,beer'); run(100);
+  assert.ok(star('whisky_t0') > 0.1 && star('whisky_t0') < 0.95 && star('sake_t3') === 1, `${star('whisky_t0')}`);
+  assert.ok(lines().some((o) => o > 0.05 && o < 0.42), '선도 함께');
+  run(500);
+  assert.deepEqual([star('whisky_t0'), lines().length], [0, 3]);
+  assert.ok(shown.every((l) => !l.id.startsWith('whisky')), '이름도 거둔다');
+  const at = eng.nameAt.fromArray(eng._byId.whisky_t0.fpos).project(eng.cam);
+  assert.ok(!String(tap((at.x + 1) * W / 2, (1 - at.y) * H / 2)).startsWith('whisky'));
+  eng.setCats('sake,whisky,wine,beer'); run(500);
+  assert.deepEqual([star('whisky_t0'), lines().length], [1, 4]);
+});
+
+test('향미나 도수로 거른 별도 서서히 바뀌고, 한 병만 남으면 그 별이 한가운데에 온다', () => {
+  start(drinks(42)); run(800);
+  eng.setOnly('sake_t3'); run(100);
+  assert.ok(star('whisky_t0') > 0.1 && star('whisky_t0') < 0.95);
+  run(3000);
+  assert.deepEqual([star('whisky_t0'), star('sake_t3'), lines().length, shown.map((l) => l.id)], [0, 1, 0, ['sake_t3']]);
+  assert.ok(Math.abs(shown[0].x - W / 2) < 3, '한가운데');
+  eng.setOnly(''); run(500);
+  assert.equal(star('whisky_t0'), 1);
+});
+
+test('연결선은 끄면 잦아들고 켜면 서서히 나타난다. 처음에는 켜진 채로 나온다', () => {
+  start(drinks(42)); run(34);
+  assert.ok(lines().every((o) => o === 0.45), '첫 장면부터');
+  eng.setShowCatLines(false); run(100);
+  assert.ok(lines().every((o) => o > 0.05 && o < 0.42));
+  run(400); assert.equal(lines().length, 0);
+  eng.setShowCatLines(true); run(100);
+  assert.ok(lines().length === 4 && lines().every((o) => o > 0.05 && o < 0.42));
+  run(400); assert.ok(lines().every((o) => o === 0.45));
+});
+
+test('새로 기록한 별은 서서히 나타나고, 떠 있던 별은 그대로다', () => {
+  start(drinks(20)); run(800);
+  BU.addTastedRec({ id: 'sake_new', iso: '392', cat: 'sake', cl: 'ginjo', abv: 15, n: 'New Sake', at: 99 }); bus.emit('bu-data-updated');
+  run(80);
+  assert.ok(star('sake_new') > 0.05 && star('sake_new') < 0.9 && star('sake_t3') === 1);
+  run(500); assert.equal(star('sake_new'), 1);
+});
+
+test('고른 표시와 이웃 별로 잇는 선은 서서히 켜지고, 고르기를 풀면 잦아든 뒤 치운다', () => {
+  start(drinks(42)); run(800);
+  eng.setFocus('whisky_t1'); run(80);
+  const mark = () => [eng._marker.visible, eng._marker.material.opacity, eng._lines.length];
+  assert.ok(mark()[0] && mark()[1] > 0.05 && mark()[1] < 0.8 && mark()[2] === 3);
+  run(600); assert.ok(mark()[1] > 0.9);
+  eng.setFocus(''); run(80); assert.ok(mark()[0] && mark()[1] > 0.05 && mark()[1] < 0.9);
+  run(500); assert.deepEqual([mark()[0], mark()[2]], [false, 0]);
+});
+
+test('지구본으로 바꾸면 이름과 선을 바로 치우고, 돌아오면 다시 나타난다', () => {
+  start(drinks(42)); run(800);
+  eng.setMode('globe'); run(50);
+  assert.deepEqual([shown, lines().length], [[], 0]);
+  run(400);
+  eng.setMode('space'); run(700);
+  assert.ok(shown.length >= 4 && lines().length === 4);
+});
+
+test("'동작 줄이기'에서는 이름과 별이 바로 바뀐다", () => {
+  start(drinks(42)); eng.setStill(true); run(400);
+  assert.ok(shown.length >= 4);
+  eng.setCats('sake'); run(34);
+  assert.deepEqual([star('whisky_t0'), star('sake_t3')], [0, 1]);
+});
