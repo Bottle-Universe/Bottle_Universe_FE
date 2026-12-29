@@ -11,7 +11,7 @@ function makeEl(tag, doc) {
     appendChild(c) { this._text = ''; this.childNodes.push(c); c.parentNode = this; return c; },
     removeChild(c) { this.childNodes = this.childNodes.filter((x) => x !== c); c.parentNode = null; return c; },
     insertBefore(c, ref) { this._text = ''; const i = this.childNodes.indexOf(ref); this.childNodes.splice(i < 0 ? this.childNodes.length : i, 0, c); c.parentNode = this; return c; },
-    addEventListener() {}, removeEventListener() {}, setAttribute() {}, removeAttribute() {},
+    addEventListener() {}, removeEventListener() {}, setAttribute() {}, removeAttribute() {}, focus() {}, blur() {},
   });
   Object.defineProperty(el, 'textContent', { get() { return this._text; }, set(v) { this.childNodes = []; this._text = v == null ? '' : String(v); } });
   return el;

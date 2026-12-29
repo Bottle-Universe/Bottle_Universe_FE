@@ -1,12 +1,13 @@
 // UniverseView — GLView(expo-gl) + expo-three 렌더 루프 + 터치 제스처 + 3D 위 라벨 오버레이.
 // UniverseEngine을 감싸 UniverseScreen의 props 계약을 제공한다.
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Animated, AppState, Easing, PixelRatio, Platform, GestureResponderEvent, LayoutChangeEvent, Text, View } from 'react-native';
+import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Animated, AppState, Easing, PixelRatio, Platform, GestureResponderEvent, LayoutChangeEvent, StyleSheet, Text, View } from 'react-native';
 import { GLView, ExpoWebGLRenderingContext } from 'expo-gl';
 import { KEEP_WORDS } from '../components/ui';
 import { C, font } from '../theme/tokens';
 import { UniverseEngine, LabelOut } from './UniverseEngine';
 import type { GuideRequest } from './guideStars';
+import type { NameArea } from './nearNames';
 import { keepUnits, tr } from '../i18n';
 
 export interface UniverseViewProps {
@@ -15,6 +16,7 @@ export interface UniverseViewProps {
   birth: { id: string; first: boolean; guide?: boolean } | null;
   guides?: GuideRequest | null; // 고른 별 둘레의 추천(속 빈 별)
   lift?: number; // 아래쪽 카드에 가리지 않게 하늘을 위로 올릴 높이(px)
+  names: NameArea | null; // 바라보는 곳의 별 이름을 띄울 자리. null 이면 띄우지 않는다
   focusId: string;
   cats: string;
   hiddenIds: string;
@@ -40,7 +42,7 @@ function GuideName({ label: l, width }: { label: LabelOut; width: number }) {
         accessible accessibilityRole="button" accessibilityState={{ selected: !!l.on }} accessibilityLabel={tr(`Suggested: ${l.text}`, `추천: ${l.text}`)}
         numberOfLines={2} lineBreakStrategyIOS="hangul-word"
         style={[KEEP_WORDS, {
-          fontFamily: l.on ? font.semibold : font.regular, fontSize: 12.5, lineHeight: 16, textAlign: 'center', color: C.text,
+          fontFamily: /[가-힣]/.test(l.text) ? (l.on ? 'PretendardSemiBold' : 'PretendardRegular') : l.on ? font.semibold : font.regular, fontSize: 12.5, lineHeight: 16, textAlign: 'center', color: C.text,
           textShadowColor: C.night, textShadowRadius: 6, textShadowOffset: { width: 0, height: 0 },
         }]}
       >
@@ -49,6 +51,34 @@ function GuideName({ label: l, width }: { label: LabelOut; width: number }) {
     </View>
   );
 }
+
+// 3D 위의 이름표 — 별을 따라 그릴 때마다 움직이므로, 3D 화면까지 다시 그리지 않게 이름표만 따로 둔다. 터치는 통과한다
+interface Labels { list: LabelOut[]; dark: boolean }
+const px = PixelRatio.roundToNearestPixel;
+const NameLayer = memo(function NameLayer({ feed, width, hidden }: { feed: { current: ((labels: Labels) => void) | null }; width: number; hidden: boolean }) {
+  const [{ list, dark }, show] = useState<Labels>({ list: [], dark: true });
+  useLayoutEffect(() => { feed.current = show; return () => { feed.current = null; }; }, [feed]);
+  if (hidden) return null;
+  return (
+    <View style={StyleSheet.absoluteFill} pointerEvents="none">
+      {list.map((l) => (l.kind === 'guide' ? <GuideName key={'g' + l.id} label={l} width={width} /> : (
+        // 이름은 별 위 32pt 에 한 줄로, 추천이 펼쳐진 내 별은 아래에 두 줄까지. 자리는 옮기기만 해서 다시 배치하지 않는다
+        <View key={l.id} style={{ position: 'absolute', left: 0, top: 0, width: l.kind ? 220 : 152, alignItems: 'center', opacity: l.o ?? 1,
+          transform: [{ translateX: px(l.x - (l.kind ? 110 : 76)) }, { translateY: px(l.kind ? l.y + 15 : l.y - 32) }] }}>
+          <Text
+            numberOfLines={l.kind ? 2 : 1}
+            style={{
+              fontFamily: /[가-힣]/.test(l.text) ? (l.kind ? 'PretendardSemiBold' : 'PretendardRegular') : l.kind ? font.semibold : font.regular, fontSize: dark ? 13 : 11, letterSpacing: 0.2,
+              color: C.text, textShadowColor: C.night, textShadowRadius: 6, textShadowOffset: { width: 0, height: 0 },
+            }}
+          >
+            {l.text}
+          </Text>
+        </View>
+      )))}
+    </View>
+  );
+});
 
 export default function UniverseView(props: UniverseViewProps) {
   // iOS 3x에서도 3D 버퍼만 2x로 제한한다. 글자와 터치는 원래 좌표를 사용한다.
@@ -82,13 +112,8 @@ export default function UniverseView(props: UniverseViewProps) {
   }, []);
 
   const [size, setSize] = useState({ w: 0, h: 0 });
-  const [labels, setLabels] = useState<LabelOut[]>([]);
-  const [darkBg, setDarkBg] = useState(props.mode === 'space');
-
-  const onLabels = useCallback((out: LabelOut[], dark: boolean) => {
-    setLabels(out);
-    setDarkBg(dark);
-  }, []);
+  const feed = useRef<((labels: Labels) => void) | null>(null);
+  const onLabels = useCallback((list: LabelOut[], dark: boolean) => { feed.current?.({ list, dark }); }, []);
 
   const onContextCreate = useCallback((gl: ExpoWebGLRenderingContext) => {
     console.log('[BU] onContextCreate fired, drawingBufferWidth=', gl.drawingBufferWidth);
@@ -109,6 +134,7 @@ export default function UniverseView(props: UniverseViewProps) {
       eng.init(gl, w, h);
       eng.setStill(!p.motion);
       eng.setLift(p.lift ?? 0);
+      eng.setNames(p.names);
       eng.setGuides(p.guides ?? null);
       eng.setBirth(propsRef.current.birth);
       eng.setVisible(p.visible && AppState.currentState !== 'background' && AppState.currentState !== 'inactive'); // 초기 가시성 반영 (스캐너 탭이면 렌더 안 함)
@@ -134,6 +160,7 @@ export default function UniverseView(props: UniverseViewProps) {
   useLayoutEffect(() => { engineRef.current?.setFocus(props.focusId); }, [props.focusId, props.mode]);
   useEffect(() => { engineRef.current?.setStill(!props.motion); }, [props.motion]);
   useEffect(() => { engineRef.current?.setLift(props.lift ?? 0); }, [props.lift]);
+  useEffect(() => { engineRef.current?.setNames(props.names); }, [props.names]);
   useEffect(() => { engineRef.current?.setBirth(props.birth); }, [props.birth]);
   // 탄생 다음에 — 기록한 추천이 있던 자리를 엔진이 찾은 뒤에 접는다
   useEffect(() => { engineRef.current?.setGuides(props.guides ?? null); }, [props.guides, props.mode]);
@@ -172,27 +199,7 @@ export default function UniverseView(props: UniverseViewProps) {
         <View collapsable={false} style={{ width: side, height: side, transform: [{ scale }] }}>
           <GLView msaaSamples={0} style={{ flex: 1 }} onContextCreate={onContextCreate} />
         </View>
-        {/* 3D 위 바틀 라벨 — 터치 통과. translate(-50%,-170%) 근사: 152px 중앙정렬 + 위로 32px */}
-        <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} pointerEvents="none">
-          {!props.birth && labels.map((l) => (l.kind === 'guide' ? <GuideName key={'g' + l.id} label={l} width={size.w} /> : (
-            <View key={l.id} style={{ position: 'absolute', left: l.x - (l.kind ? 110 : 76), top: l.kind === 'anchor' ? l.y + 15 : l.y - 32, width: l.kind ? 220 : 152, alignItems: 'center', opacity: l.o ?? 1 }}>
-              <Text
-                numberOfLines={l.kind ? 2 : 1}
-                style={{
-                  fontFamily: l.kind === 'anchor' ? font.semibold : font.regular,
-                  fontSize: darkBg ? 13 : 11,
-                  letterSpacing: 0.2,
-                  color: C.text,
-                  textShadowColor: C.night,
-                  textShadowRadius: 6,
-                  textShadowOffset: { width: 0, height: 0 },
-                }}
-              >
-                {l.text}
-              </Text>
-            </View>
-          )))}
-        </View>
+        <NameLayer feed={feed} width={size.w} hidden={!!props.birth} />
       </Animated.View>
     </View>
   );

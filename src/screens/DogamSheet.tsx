@@ -2,7 +2,7 @@
 // 미시음은 ???로 마스킹(카테고리·도수·지역만 힌트), 시음한 것은 공개. 등록은 라벨 스캔으로만 이뤄진다.
 // 데이터는 서버 기준(data/atlas.ts): 이름순 50개씩 + 주종 필터, 검색은 서버 /lookup. 서버에 못 닿으면 앱에 든 데이터(오프라인 대비).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Easing, FlatList, Pressable, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, TextInput, View } from 'react-native';
 import { abvText } from '../data/abv';
 import { BU, Cat } from '../data/bottles';
 import { bus, CountryInfo } from '../lib/events';
@@ -12,6 +12,7 @@ import { isDrunk, useBU } from '../state/store';
 import { isFavorite } from '../collection/favorites';
 import { C, GINK, font, ink, shadow } from '../theme/tokens';
 import { BottleName } from '../components/BottleName';
+import { Press, Reveal, Tone } from '../components/Motion';
 import { ProgressBar, T, Tag } from '../components/ui';
 import { matchesName } from '../data/names';
 import { locale, tr, useLang } from '../i18n';
@@ -19,24 +20,9 @@ import { locale, tr, useLang } from '../i18n';
 const CAT_ORDER: Cat[] = ['whisky', 'wine', 'beer', 'sake'];
 const RENDER_CAP = 300; // 앱 데이터(오프라인) 목록 렌더 상한 (대국가 성능)
 
-function Rise({ children }: { children: React.ReactNode }) {
-  const v = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    Animated.timing(v, { toValue: 1, duration: 260, easing: Easing.out(Easing.ease), useNativeDriver: true }).start();
-  }, [v]);
-  return (
-    <Animated.View
-      style={{
-        // 화면을 덜 가려 국가·핀이 보이도록 낮게(40%) 두고, 지도 경계선이 목록 위로 비쳐 산만하지 않게 불투명하게 칠한다.
-        position: 'absolute', left: 12, right: 12, bottom: 92, zIndex: 3, maxHeight: '40%',
-        backgroundColor: C.sheet, borderRadius: 18, ...shadow.lg,
-        opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [16, 0] }) }],
-      }}
-    >
-      {children}
-    </Animated.View>
-  );
-}
+// 시트의 바탕. 떠오르고 물러나는 일과 놓이는 자리(화면 아래 40%까지 — 국가·핀이 보이게)는 우주 화면이 정한다.
+// 지도 경계선이 목록 위로 비쳐 산만하지 않게 불투명하게 칠한다
+const Sheet = ({ children }: { children: React.ReactNode }) => <View style={{ maxHeight: '100%', backgroundColor: C.sheet, borderRadius: 18, ...shadow.lg }}>{children}</View>;
 
 // 탭하면 상세로 접속. 시음=공개, 미시음=???(상세는 마스킹). 등록은 스캔으로만.
 function Row({ b, tasted, onOpen }: { b: DogamBottle; tasted: boolean; onOpen: () => void }) {
@@ -123,7 +109,7 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
   // 바틀 없는 나라(지도에서 회색) = 준비 중 — 빈 목록 대신 Coming soon 안내. 목록을 확인하는 중이면 기다린다.
   if (total === 0 && !(list?.loading) && !(list && list.rows.length)) {
     return (
-      <Rise>
+      <Sheet>
         <View style={{ paddingTop: 14, paddingHorizontal: 16, paddingBottom: 26 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <T sb numberOfLines={1} style={{ fontSize: 20, flexShrink: 1 }}>{cName}</T>
@@ -141,7 +127,7 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
             </T>
           </View>
         </View>
-      </Rise>
+      </Sheet>
     );
   }
 
@@ -175,7 +161,7 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
   };
 
   return (
-    <Rise>
+    <Sheet>
       <View style={{ paddingTop: 14, paddingHorizontal: 16, paddingBottom: 2 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <T sb numberOfLines={1} style={{ fontSize: 20, flexShrink: 1 }}>{cName}</T>
@@ -197,12 +183,15 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
             {[null, ...catList].map((c) => {
               const on = cat === c;
               return (
-                <Pressable key={c || 'all'} onPress={() => setCat(c)} hitSlop={4}
-                  style={{ paddingVertical: 3, paddingHorizontal: 9, borderRadius: 14, backgroundColor: on ? C.accent100 : 'transparent' }}>
-                  <T sb style={{ fontSize: 10.5, color: on ? C.accent800 : ink(65) }}>
-                    {c ? `${BU.cats[c].ko} ${num(cats[c] || 0)}` : tr('All', '전체')}
-                  </T>
-                </Pressable>
+                <Press key={c || 'all'} onPress={() => setCat(c)} hitSlop={4} accessibilityRole="button" accessibilityState={{ selected: on }}>
+                  <Tone on={on}>
+                    {(on) => (
+                      <View style={{ paddingVertical: 3, paddingHorizontal: 9, borderRadius: 14, backgroundColor: on ? C.accent100 : 'transparent' }}>
+                        <T sb style={{ fontSize: 10.5, color: on ? C.accent800 : ink(65) }}>{c ? `${BU.cats[c].ko} ${num(cats[c] || 0)}` : tr('All', '전체')}</T>
+                      </View>
+                    )}
+                  </Tone>
+                </Press>
               );
             })}
           </View>
@@ -228,6 +217,7 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
           <T style={{ fontSize: 11, color: ink(55), marginTop: 8 }}>{tr('Loading atlas…', '도감 불러오는 중…')}</T>
         </View>
       ) : (
+        <Reveal dy={8} style={{ flexShrink: 1 }}>
         <FlatList
           data={rows}
           extraData={st.dataVersion + lang}
@@ -253,7 +243,8 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
           }
           ListFooterComponent={footer() ?? undefined}
         />
+        </Reveal>
       )}
-    </Rise>
+    </Sheet>
   );
 }
