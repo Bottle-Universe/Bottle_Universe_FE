@@ -2,7 +2,7 @@
 // 미시음은 ???로 마스킹(카테고리·도수·지역만 힌트), 시음한 것은 공개. 등록은 라벨 스캔으로만 이뤄진다.
 // 데이터는 서버 기준(data/atlas.ts): 이름순 50개씩 + 주종 필터, 검색은 서버 /lookup. 서버에 못 닿으면 앱에 든 데이터(오프라인 대비).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Keyboard, Pressable, TextInput, View } from 'react-native';
 import { abvText } from '../data/abv';
 import { BU, Cat } from '../data/bottles';
 import { bus, CountryInfo } from '../lib/events';
@@ -19,6 +19,7 @@ import { locale, tr, useLang } from '../i18n';
 
 const CAT_ORDER: Cat[] = ['whisky', 'wine', 'beer', 'sake'];
 const RENDER_CAP = 300; // 앱 데이터(오프라인) 목록 렌더 상한 (대국가 성능)
+const ROW_H = 51; // 목록 한 줄의 높이
 
 // 시트의 바탕. 떠오르고 물러나는 일과 놓이는 자리(화면 아래 40%까지 — 국가·핀이 보이게)는 우주 화면이 정한다.
 // 지도 경계선이 목록 위로 비쳐 산만하지 않게 불투명하게 칠한다
@@ -105,6 +106,7 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
   const rows = [...tastedRows, ...baseRows.filter((b) => !tastedRows.some((t) => t.id === b.id))];
   const pct = total ? Math.round((country.drunk / total) * 100) : 0;
   const offline = list?.source === 'local' && !list.syncing;
+  const waiting = !searchMode && !tastedRows.length && (!list || (list.loading && !list.rows.length));
 
   // 바틀 없는 나라(지도에서 회색) = 준비 중 — 빈 목록 대신 Coming soon 안내. 목록을 확인하는 중이면 기다린다.
   if (total === 0 && !(list?.loading) && !(list && list.rows.length)) {
@@ -202,6 +204,7 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
           placeholder={tr('Search by name or region', '이름이나 지역으로 검색')}
           placeholderTextColor={C.neutral400}
           autoCorrect={false}
+          returnKeyType="search"
           underlineColorAndroid="transparent"
           style={{
             marginTop: 10, fontFamily: font.regular, fontSize: 13, color: C.text,
@@ -211,40 +214,44 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
         />
       </View>
 
-      {!searchMode && !tastedRows.length && (!list || (list.loading && !list.rows.length)) ? (
-        <View style={{ paddingVertical: 30, alignItems: 'center' }}>
-          <ActivityIndicator color={C.accent} />
-          <T style={{ fontSize: 11, color: ink(55), marginTop: 8 }}>{tr('Loading atlas…', '도감 불러오는 중…')}</T>
-        </View>
-      ) : (
-        <Reveal dy={8} style={{ flexShrink: 1 }}>
-        <FlatList
-          data={rows}
-          extraData={st.dataVersion + lang}
-          keyExtractor={(b) => b.id}
-          keyboardShouldPersistTaps="handled"
-          style={{ paddingHorizontal: 14 }}
-          contentContainerStyle={{ paddingBottom: 14 }}
-          initialNumToRender={12}
-          windowSize={7}
-          renderItem={({ item }) => (
-            <Row
-              b={item}
-              tasted={isDrunk(item.id)}
-              onOpen={() => set({ detailBottle: { ...item, iso }, detailId: item.id, detailNamed: null, page: 'detail', backTo: null })}
+      {/* 목록 자리는 다 채웠을 때의 높이로 처음부터 잡아 둔다 — 불러오거나 걸러 보는 동안 시트가 줄었다 늘어나지 않게. 시트의 상한을 넘으면 그만큼 줄어든다 */}
+      <View style={{ height: Math.min(Math.max(total, 2), 8) * ROW_H + 14, flexShrink: 1 }}>
+        {waiting ? (
+          // 금방 오면 보이지 않는다
+          <Reveal dy={0} delay={300} style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+            <ActivityIndicator color={C.accent} />
+            <T style={{ fontSize: 11, color: ink(55), marginTop: 8 }}>{tr('Loading atlas…', '도감 불러오는 중…')}</T>
+          </Reveal>
+        ) : (
+          <Reveal key={`${iso}|${cat}|${dq}`} dy={8} style={{ flex: 1 }}>
+            <FlatList
+              data={rows}
+              extraData={st.dataVersion + lang}
+              keyExtractor={(b) => b.id}
+              keyboardShouldPersistTaps="handled"
+              style={{ paddingHorizontal: 14 }}
+              contentContainerStyle={{ paddingBottom: 14 }}
+              initialNumToRender={12}
+              windowSize={7}
+              renderItem={({ item }) => (
+                <Row
+                  b={item}
+                  tasted={isDrunk(item.id)}
+                  onOpen={() => { Keyboard.dismiss(); set({ detailBottle: { ...item, iso }, detailId: item.id, detailNamed: null, page: 'detail', backTo: null }); }}
+                />
+              )}
+              ListEmptyComponent={
+                list?.loading ? undefined : (
+                  <T style={{ fontSize: 11.5, color: ink(55), paddingVertical: 16, textAlign: 'center' }}>
+                    {searchMode ? tr('No matching bottles', '맞는 바틀이 없어요') : list?.failed ? tr('Couldn’t load this country’s bottles', '이 나라의 바틀을 불러오지 못했어요') : tr('No bottles', '바틀이 없어요')}
+                  </T>
+                )
+              }
+              ListFooterComponent={footer() ?? undefined}
             />
-          )}
-          ListEmptyComponent={
-            list?.loading ? undefined : (
-              <T style={{ fontSize: 11.5, color: ink(55), paddingVertical: 16, textAlign: 'center' }}>
-                {searchMode ? tr('No matching bottles', '맞는 바틀이 없어요') : list?.failed ? tr('Couldn’t load this country’s bottles', '이 나라의 바틀을 불러오지 못했어요') : tr('No bottles', '바틀이 없어요')}
-              </T>
-            )
-          }
-          ListFooterComponent={footer() ?? undefined}
-        />
-        </Reveal>
-      )}
+          </Reveal>
+        )}
+      </View>
     </Sheet>
   );
 }

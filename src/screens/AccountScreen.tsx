@@ -2,13 +2,13 @@
 // 로그인·로그아웃·탈퇴, 언어, 개인정보처리방침과 문의는 톱니 버튼으로 여는 설정 화면(SettingsScreen)에 있다.
 import React, { useMemo, useRef } from 'react';
 import { ScrollView, View } from 'react-native';
-import type { ScrollViewInstance } from 'react-native';
+import type { NativeScrollEvent, NativeSyntheticEvent, ScrollViewInstance } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { topLabel } from '../analytics/taste';
 import { Badges } from '../components/Badges';
 import { SettingsIcon } from '../components/Icons';
 import { Reveal } from '../components/Motion';
-import { Btn, Card, Divider, RoundBtn, SectionHeader, T } from '../components/ui';
+import { Btn, Card, Divider, ProgressBar, RoundBtn, SectionHeader, T } from '../components/ui';
 import { UnconfirmedDeletionBanner } from '../components/UnconfirmedDeletionBanner';
 import { averageAbv } from '../data/abv';
 import { BU } from '../data/bottles';
@@ -31,9 +31,12 @@ export default function AccountScreen() {
     [tr('Top flavor', '가장 많은 향미'), topLabel(clCnt, (cl) => BU.clusters[cl]?.ko ?? cl)],
     [tr('Avg. ABV', '평균 도수'), averageAbv(drunkArr)],
   ];
-  const scroll = useRef<ScrollViewInstance>(null);
+  const scroll = useRef<ScrollViewInstance>(null), at = useRef({ y: 0, end: 0 }); // 지금 자리와 맨 끝
+  const onScroll = ({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) => { at.current = { y: e.contentOffset.y, end: e.contentSize.height - e.layoutMeasurement.height }; };
+  // 배지 설명이 접히면 화면이 짧아진다 — 뚝 끌려 올라가지 않게 설명이 흐려지는 동안 먼저 올라간다
+  const onFold = (h: number) => { const { y, end } = at.current; if (y > end - h) scroll.current?.scrollTo({ y: Math.max(0, end - h), animated: true }); };
   return (
-    <ScrollView ref={scroll} style={{ flex: 1 }} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: insets.headerTop + 6, paddingHorizontal: SIDE, paddingBottom: insets.bottom + 90 }}>
+    <ScrollView ref={scroll} onScroll={onScroll} scrollEventThrottle={32} style={{ flex: 1 }} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: insets.headerTop + 6, paddingHorizontal: SIDE, paddingBottom: insets.bottom + 90 }}>
       {st.unconfirmedDeletionUserId && <View style={{ marginBottom: 16 }}><UnconfirmedDeletionBanner onSignInToCheck={() => set(openAuthPatch)} /></View>}
       <Reveal index={0} style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
         <Avatar initial={name ? name[0] : '✦'} />
@@ -41,7 +44,7 @@ export default function AccountScreen() {
           <T sb accessibilityRole="header" numberOfLines={1} style={{ fontSize: 24, letterSpacing: -0.6 }}>{name ?? tr('Guest', '게스트')}</T>
           <T style={{ ...typography.sub, color: C.muted, marginTop: 1 }}>{tr(`${n} tasted · ${countries} ${countries === 1 ? 'country' : 'countries'}`, `시음 ${n}개 · ${countries}개국`)}</T>
         </View>
-        <RoundBtn label={tr('Settings', '설정')} onPress={() => set({ page: 'settings' })} style={{ marginRight: insets.headerRight }}><SettingsIcon size={20} color={C.text} /></RoundBtn>
+        <RoundBtn label={tr('Settings', '설정')} onPress={() => set({ page: 'settings' })} style={{ marginRight: insets.headerRight }}>{() => <SettingsIcon size={20} color={C.text} />}</RoundBtn>
       </Reveal>
 
       {!name && (
@@ -78,7 +81,7 @@ export default function AccountScreen() {
 
       <Reveal index={3}>
         <SectionHeader title={tr('Badges', '배지')} right={`${questDone} / ${quests.length}`} style={{ marginTop: 28 }} />
-        <Badges quests={quests} width={width - SIDE * 2} onReveal={() => scroll.current?.scrollToEnd({ animated: true })} />
+        <Badges quests={quests} width={width - SIDE * 2} onReveal={() => scroll.current?.scrollToEnd({ animated: true })} onFold={onFold} />
       </Reveal>
     </ScrollView>
   );
@@ -94,14 +97,14 @@ function Avatar({ initial }: { initial: string }) {
   );
 }
 
-// 주종 비율 막대 — 시음 기록의 주종 분포
+// 주종 비율 막대 — 시음 기록의 주종 분포. 왼쪽부터 차오른다
 function CategoryBar({ catCnt, total }: { catCnt: Partial<Record<Cat, number>>; total: number }) {
   const cats = (Object.keys(CAT_INK) as Cat[]).filter((c) => catCnt[c]);
   return (
     <View style={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 14 }}>
-      <View style={{ flexDirection: 'row', height: 8, borderRadius: 4, overflow: 'hidden', gap: 2 }}>
-        {cats.map((c) => <View key={c} style={{ flex: catCnt[c], backgroundColor: CAT_INK[c] }} />)}
-      </View>
+      <ProgressBar pct={100} height={8} delay={260} style={{ backgroundColor: 'transparent' }}>
+        <View style={{ flex: 1, flexDirection: 'row', gap: 2 }}>{cats.map((c) => <View key={c} style={{ flex: catCnt[c], backgroundColor: CAT_INK[c] }} />)}</View>
+      </ProgressBar>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 11, rowGap: 6, marginTop: 11 }}>
         {cats.map((c) => (
           <View key={c} style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>

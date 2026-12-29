@@ -70,6 +70,8 @@ export class GuideLayer {
   get anchor(): string | null { return this.live?.anchor ?? null; }
   // 접히는 중인 묶음까지 — 이름표와 밝기가 다 접힌 뒤에 원래대로 돌아오게
   get shown(): string { return this.sets[this.sets.length - 1]?.anchor ?? ''; }
+  // 그 묶음이 펼쳐진 정도(0~1)
+  get open(): number { return this.sets[this.sets.length - 1]?.w ?? 0; }
   isAnchor(id: string): boolean { return this.sets.some((s) => s.anchor === id); }
   // 다른 별을 얼마나 가라앉힐지(0~1). 접히는 묶음에서 새 묶음으로 넘어갈 때 깜빡이지 않게 큰 쪽을 쓴다
   get weight(): number { return this.sets.reduce((m, s) => Math.max(m, s.w), 0); }

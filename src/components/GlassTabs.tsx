@@ -1,13 +1,13 @@
 // 유리 탭 바 — 화면 아래에 떠 있는 탭. 가운데 하나(round)는 이름 없이 둥근 버튼으로 돋보이게 둔다.
 import { useAtlasInsets } from '../theme/useAtlasInsets';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Pressable, StyleSheet, View } from 'react-native';
+import { Animated, StyleSheet, View } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import { C } from '../theme/tokens';
 import { T } from './ui';
 import type { ScanTabIcon } from './Icons';
-import { FadePresence, ease, motionReduced } from './Motion';
+import { FadePresence, PressScale, ease, motionReduced } from './Motion';
 
 // 유리 바탕 — 뒤로 지나가는 화면을 실제로 흐리게 하고 옅은 광택만 더한다. 모서리는 부모가 자른다(overflow: 'hidden')
 export const Glass = () => (
@@ -61,7 +61,7 @@ export default function GlassTabs<K extends string>({ tabs, value, onChange }: {
         {tabs.map(({ key, label, Icon, round }, i) => {
           const on = value === key;
           const button = { accessibilityLabel: label, accessibilityRole: 'tab', accessibilityState: { selected: on }, onPress: () => onChange(key) } as const;
-          if (round) return <Pressable key={key} {...button} style={{ flex: 1, alignItems: 'center' }}>{({ pressed }) => <Round Icon={Icon} on={on} pressed={pressed} />}</Pressable>;
+          if (round) return <PressScale key={key} {...button} hold={{ flex: 1, alignItems: 'center' }} scaleTo={0.92}><Round Icon={Icon} on={on} /></PressScale>;
           // 선택 표시가 이 탭 위에 있을수록 고른 색의 아이콘이 드러난다.
           const dark = pos.interpolate({ inputRange: [i - 1, i, i + 1], outputRange: [0, 1, 0], extrapolate: 'clamp' });
           const light = Animated.subtract(1, dark);
@@ -72,14 +72,10 @@ export default function GlassTabs<K extends string>({ tabs, value, onChange }: {
             </>
           );
           return (
-            <Pressable key={key} {...button} style={{ flex: 1, paddingVertical: 7, borderRadius: 30 }}>
-              {({ pressed }) => (
-                <View style={{ transform: [{ scale: pressed ? 0.92 : 1 }] }}>
-                  <Animated.View style={{ alignItems: 'center', gap: 3, opacity: light }}>{content(C.text)}</Animated.View>
-                  <Animated.View style={[StyleSheet.absoluteFill, { alignItems: 'center', gap: 3, opacity: dark }]}>{content(C.night)}</Animated.View>
-                </View>
-              )}
-            </Pressable>
+            <PressScale key={key} {...button} hold={{ flex: 1, paddingVertical: 7, borderRadius: 30 }} scaleTo={0.9}>
+              <Animated.View style={{ alignItems: 'center', gap: 3, opacity: light }}>{content(C.text)}</Animated.View>
+              <Animated.View style={[StyleSheet.absoluteFill, { alignItems: 'center', gap: 3, opacity: dark }]}>{content(C.night)}</Animated.View>
+            </PressScale>
           );
         })}
       </View>
@@ -88,9 +84,9 @@ export default function GlassTabs<K extends string>({ tabs, value, onChange }: {
 }
 
 // 살구빛 둥근 버튼 — 고르면 둘레에 얇은 고리가 켜진다
-function Round({ Icon, on, pressed }: { Icon: typeof ScanTabIcon; on: boolean; pressed: boolean }) {
+function Round({ Icon, on }: { Icon: typeof ScanTabIcon; on: boolean }) {
   return (
-    <View style={{ width: ROUND, height: ROUND, borderRadius: ROUND / 2, shadowColor: WARM[1], shadowOpacity: 0.32, shadowRadius: 11, shadowOffset: { width: 0, height: 0 }, transform: [{ scale: pressed ? 0.94 : 1 }] }}>
+    <View style={{ width: ROUND, height: ROUND, borderRadius: ROUND / 2, shadowColor: WARM[1], shadowOpacity: 0.32, shadowRadius: 11, shadowOffset: { width: 0, height: 0 } }}>
       <LinearGradient colors={WARM} start={{ x: 0.1, y: 0 }} end={{ x: 0.9, y: 1 }} style={{ flex: 1, borderRadius: ROUND / 2, alignItems: 'center', justifyContent: 'center' }}>
         <Icon size={ROUND * 0.43} color={C.night} />
       </LinearGradient>

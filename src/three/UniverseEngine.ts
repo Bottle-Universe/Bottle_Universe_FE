@@ -1203,7 +1203,7 @@ export class UniverseEngine {
     const { cam, ptW: w, ptH: h } = this;
     const guides = this.guides?.labels(cam, w, h) ?? [];
     // 추천이 펼쳐지면 고른 별의 이름만 남기고, 별 위에서 아래로 옮긴다(옮기는 사이에는 흐려졌다 다시 또렷해진다)
-    const anchor = this.guides?.shown || null, w0 = this.guides?.weight ?? 0;
+    const anchor = this.guides?.shown || null, w0 = this.guides?.open ?? 0;
     if (t - this.pickedAt >= NAME_PICK) { this.pickedAt = t; this.wanted = this.wantedNames(anchor); }
     const ms = Math.min(100, t - this.namedAt), out: LabelOut[] = [];
     this.namedAt = t;
@@ -1231,7 +1231,9 @@ export class UniverseEngine {
   private wantedNames(anchor: string | null): Map<string, number> {
     const out = new Map<string, number>(), catsOn = this.catsOn(), { ptW: w, ptH: h } = this;
     const pinned = anchor ?? (this.singleStar?.id || this._focusId);
-    if (pinned && (anchor || this._labels.some(({ b }) => b.id === pinned && this.bVisible(b, catsOn)))) out.set(pinned, 1);
+    // 새 별이 태어나는 동안과 추천을 찾아 펼치는 동안에는 없던 이름을 새로 띄우지 않는다 — 곧 별 아래에 놓일 이름이라, 별 위에 떴다가 바로 내려가는 것처럼 보인다
+    const soon = !this.lit.has(pinned) && (!this.area || (!!this.guideReq && (this.guides?.open ?? 0) <= 0.5));
+    if (pinned && !soon && (anchor || this._labels.some(({ b }) => b.id === pinned && this.bVisible(b, catsOn)))) out.set(pinned, 1);
     const close = this._sph.r < CLOSE_UP;
     if (anchor || !this.area || (this._focusId && !close)) return out;
     const m = this.viewProj.multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse).elements, stars: StarAt[] = [];

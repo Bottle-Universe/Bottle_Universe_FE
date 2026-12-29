@@ -2,7 +2,7 @@
 // 모두 로그인 없이 된다. 서버 상품이 아니거나 실패하면 앱이 가진 데이터만 보여 준다.
 // 서버 한국어 문구는 쓰지 않는다 — 축은 AXIS_INFO 영어 이름, 주종은 앱 표기.
 import React, { useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BU, Cat } from '../data/bottles';
 import { C, ink } from '../theme/tokens';
@@ -10,8 +10,9 @@ import { BottleThumb } from '../components/BottleDisplay';
 import { BottleName } from '../components/BottleName';
 import { displayName } from '../data/names';
 import type { Names } from '../data/names';
+import { Press, Reveal, smoothNext } from '../components/Motion';
 import RadarChart from '../components/RadarChart';
-import { Card, Divider, SectionHeader, T, Tag } from '../components/ui';
+import { Card, Divider, ProgressBar, SectionHeader, T, Tag } from '../components/ui';
 import { AXIS_INFO, FLAVOR_AXES } from '../reviews/axes';
 import type { FlavorAxis, FlavorScores } from '../reviews/axes';
 import { intensityWord } from '../reviews/focus';
@@ -79,7 +80,7 @@ export function ProductInfo({ remote, country = '', region = '', about = '', sou
   );
 }
 
-// 향미 한 줄 — 금색 막대(평균 또는 내 평가)와 흰 눈금(내 평가). 오른쪽은 세기 표현(리뷰 시트와 같은 말).
+// 향미 한 줄 — 금색 막대(평균 또는 내 평가)와 흰 눈금(내 평가). 오른쪽은 세기 표현(리뷰 시트와 같은 말). 막대가 차오른 다음에 눈금이 떠오른다.
 function FlavorRow({ ax, fill, tick, wordOf }: { ax: FlavorAxis; fill: number | null; tick: number | null; wordOf: number }) {
   const pct = (v: number) => `${Math.max(0, Math.min(10, v)) * 10}%` as const;
   const word = intensityWord(ax, Math.round(wordOf));
@@ -92,15 +93,11 @@ function FlavorRow({ ax, fill, tick, wordOf }: { ax: FlavorAxis; fill: number | 
     <View accessible accessibilityLabel={`${AXIS_INFO[ax].label}, ${word}, ${a11y}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
       <T style={{ width: 96, fontSize: 13, color: ink(82) }} numberOfLines={1}>{AXIS_INFO[ax].label}</T>
       <View style={{ flex: 1, height: 12, justifyContent: 'center' }}>
-        <View style={{ height: 6, borderRadius: 3, backgroundColor: ink(10), overflow: 'hidden' }}>
-          {fill != null && (
-            <View style={{ width: pct(fill), height: 6, borderRadius: 3, overflow: 'hidden' }}>
-              <LinearGradient colors={[C.goldSoft, C.gold]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={{ flex: 1 }} />
-            </View>
-          )}
-        </View>
+        <ProgressBar pct={(fill ?? 0) * 10} height={6} style={{ backgroundColor: ink(10) }}>
+          <LinearGradient colors={[C.goldSoft, C.gold]} locations={[Math.max(0, Math.min(0.99, 1 - (fill ?? 0) / 10)), 1]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={{ flex: 1 }} />
+        </ProgressBar>
         {tick != null && (
-          <View style={{ position: 'absolute', left: pct(tick), marginLeft: -1.5, top: 0, width: 3, height: 12, borderRadius: 1.5, backgroundColor: C.accent }} />
+          <Reveal dy={0} delay={fill != null ? 620 : 140} style={{ position: 'absolute', left: pct(tick), marginLeft: -1.5, top: 0, width: 3, height: 12, borderRadius: 1.5, backgroundColor: C.accent }}>{null}</Reveal>
         )}
       </View>
       <T numberOfLines={1} style={{ width: 70, textAlign: 'right', fontSize: 12, color: C.gold }}>{word}</T>
@@ -140,7 +137,7 @@ export function FlavorSection({ remote, requested, radar, notes, mine = null }: 
       <SectionHeader
         title={tr('Flavor', '향미')}
         right={more ? (open ? tr('Show less', '접기') : tr('Show all', '전체 보기')) : undefined}
-        onRight={more ? () => setOpen((v) => !v) : undefined}
+        onRight={more ? () => { smoothNext(); setOpen((v) => !v); } : undefined}
       />
       {notes.length > 0 && (
         <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
@@ -216,12 +213,12 @@ export function SimilarBottles({ remote, neighbors, neighborsTitle, onOpen, onOp
       {/* 화면 양옆 여백(22)까지 넘겨 보이게 바깥으로 넓힌다 */}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -22 }} contentContainerStyle={{ paddingHorizontal: 22, gap: 10 }}>
         {rows.map((r) => (
-          <Pressable
+          <Press
             key={r.id}
             accessibilityRole="button"
             accessibilityLabel={[displayName(r.names), r.sub, r.cross ? tr('different category', '다른 주종') : '', r.right].filter(Boolean).join(', ')}
             onPress={r.go}
-            style={({ pressed }) => ({ width: 136, padding: 10, borderRadius: 18, backgroundColor: C.card, opacity: pressed ? 0.6 : 1 })}
+            style={{ width: 136, padding: 10, borderRadius: 18, backgroundColor: C.card }}
           >
             <View>
               <BottleThumb cat={r.cat} uri={r.uri} name={displayName(r.names)} height={96} />
@@ -234,7 +231,7 @@ export function SimilarBottles({ remote, neighbors, neighborsTitle, onOpen, onOp
             <BottleName of={r.names} numberOfLines={2} style={{ fontSize: 13.5, lineHeight: 18, marginTop: 8 }} />
             <T numberOfLines={1} style={{ fontSize: 11.5, color: C.muted, marginTop: 2 }}>{r.sub}</T>
             {r.cross && <T sb style={{ fontSize: 11, color: C.accent2_700, marginTop: 4 }}>{tr('Different category', '다른 주종')}</T>}
-          </Pressable>
+          </Press>
         ))}
       </ScrollView>
     </View>

@@ -51,7 +51,7 @@ async function open({ signedIn = false, tasted = TASTED } = {}) {
 }
 const rows = () => findProps((p) => p.data && p.keyExtractor).data;
 const cells = () => rows().map((r) => r.cells.map((c) => c.id).join(' '));
-const picked = (label) => { const p = findProps((p) => p.accessibilityState && 'selected' in p.accessibilityState && p.children?.at?.(-1)?.props?.children === label); return p && p.accessibilityState.selected; };
+const picked = (label) => findProps((p) => p.accessibilityLabel === label && p.accessibilityState && 'selected' in p.accessibilityState)?.accessibilityState.selected;
 
 test('마신 술을 최근 것부터 한 줄에 셋씩 놓는다. 사진을 누르면 상세', async () => {
   const get = await open();
@@ -123,7 +123,7 @@ test('관심 — 전체 바로 옆에서 마셔 보고 싶은 술을 개수와 �
   favorites = (cursor) => (cursor ? saved(4) : { ...saved(1, 2, 3), next_cursor: 'n2' });
   const get = await open({ signedIn: true });
   await settle(60);
-  const names = findProps((p) => p.horizontal && p.children).children.map((c) => c.props.children.at(-1).props.children);
+  const names = findProps((p) => p.horizontal && p.children).children.map((c) => c.props.label);
   assert.deepEqual(names.slice(0, 3), ['전체', '관심 4', '리뷰'], '고르는 칸의 차례');
   await press('관심 4'); await settle();
   assert.deepEqual([cells(), picked('관심 4'), picked('전체')], [['srv_1 srv_2 srv_3'], true, false]);

@@ -79,6 +79,34 @@ test('가까이 다가가면 더 많은 이름이, 별을 고르면 그 이름�
   assert.ok(shown.length >= 3, '고르기를 풀면 다시 나타난다');
 });
 
+test('고른 별의 이름은 추천을 찾는 동안 새로 뜨지 않고, 추천이 펼쳐지면 별 아래에만 나타난다', () => {
+  start(drinks(42)); run(800);
+  const lit = new Set(shown.map((l) => l.id)), quiet = drinks(42).map((d) => d.id).find((id) => !lit.has(id)), [named] = lit;
+  const of = (id, seen) => (l) => { const x = l.find((v) => v.id === id && v.o > 0.02); if (x) seen.push(x.kind ?? '위'); };
+  const items = ['a', 'b', 'c'].map((id) => ({ id, text: id, color: '#ffffff', near: 0.5 }));
+  let seen = [];
+  eng.setFocus(quiet); eng.setGuides({ anchor: quiet, items: [], selected: null }); run(600, of(quiet, seen));
+  assert.deepEqual(seen, [], '찾는 동안');
+  eng.setGuides({ anchor: quiet, items, selected: null }); run(1500, of(quiet, seen));
+  assert.deepEqual([...new Set(seen)], ['anchor']);
+  assert.equal(shown.find((l) => l.id === quiet).o, 1);
+  eng.setFocus(''); eng.setGuides(null); run(1500);
+  // 이미 떠 있던 이름은 그대로 두었다가 옮긴다
+  seen = []; const kept = shown.find((l) => l.id === named) ? named : shown[0].id;
+  eng.setFocus(kept); eng.setGuides({ anchor: kept, items: [], selected: null }); run(500, of(kept, seen));
+  assert.deepEqual([...new Set(seen)], ['위']);
+  // 새로 기록한 별도 빛이 멎고 추천이 펼쳐질 때 처음 나타난다
+  seen = [];
+  BU.addTastedRec({ id: 'sake_new', iso: '392', cat: 'sake', cl: 'ginjo', abv: 15, n: 'New Sake', at: 99 }); bus.emit('bu-data-updated');
+  eng.setNames(null); eng.setGuides(null); eng.setFocus('sake_new'); eng.setBirth({ id: 'sake_new', first: false }); run(4000, of('sake_new', seen));
+  eng.setNames(AREA); eng.setGuides({ anchor: 'sake_new', items: [], selected: null }); run(400, of('sake_new', seen));
+  eng.setGuides({ anchor: 'sake_new', items, selected: null }); run(1500, of('sake_new', seen));
+  assert.deepEqual([...new Set(seen)], ['anchor']);
+  // 추천이 없으면 별 위에 뜬다
+  eng.setFocus(quiet); eng.setGuides({ anchor: quiet, items: [], selected: null }); run(400); eng.setGuides(null); run(900);
+  assert.deepEqual(shown.map((l) => [l.id, l.kind, l.o]), [[quiet, undefined, 1]]);
+});
+
 test('검색창이나 필터가 열려 있는 동안에는 이름을 거둔다', () => {
   start(drinks(42)); run(800);
   eng.setNames(null); run(60);

@@ -6,6 +6,7 @@ import { getProduct } from './api';
 // 사진까지 받아 둔 뒤에 주소를 넘겨, 그 전에는 빈 흰 칸 대신 병 그림이 보이게 한다.
 const photos = new Map<string, Promise<string | null>>();
 const ready = new Map<string, string | null>(); // 받아 둔 주소 — 다시 볼 때 병 그림이 스치지 않게
+export const knownPhoto = (id: string): string | null => ready.get(id) ?? null; // 이미 받아 둔 사진의 주소
 export function photoOf(id: string): Promise<string | null> {
   let p = photos.get(id);
   if (!p) {
@@ -20,7 +21,7 @@ export function photoOf(id: string): Promise<string | null> {
 }
 // given 은 목록과 함께 받아 이미 아는 주소 — 있으면 따로 물어보지 않는다
 export function usePhoto(id: string, given?: string | null): string | null {
-  const [uri, setUri] = useState<string | null>(ready.get(id) ?? null);
+  const [uri, setUri] = useState(knownPhoto(id));
   useEffect(() => {
     if (given) return;
     let live = true;

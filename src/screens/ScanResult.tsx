@@ -1,7 +1,7 @@
 // ScanResult — 스캔 후 인식 결과 팝업. AI가 읽은 라벨 + 후보 목록에서 사용자가 확정.
 // 못 찾으면 인식된 국가 안에서 이름으로 재검색(폴백). "아무거나 자동 등록"을 대체한다.
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Keyboard, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Image, Keyboard, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
 import { abvText } from '../data/abv';
 import { BU } from '../data/bottles';
 import { BUState, useBU, isDrunk, isMember } from '../state/store';
@@ -11,6 +11,7 @@ import { countryName, regionName } from '../data/dogam';
 import { C, font, ink, shadow } from '../theme/tokens';
 import { BottleName } from '../components/BottleName';
 import { Btn, T, Tag } from '../components/ui';
+import { Panel, Press, PressScale, Reveal, Sprout, Veil } from '../components/Motion';
 import { FLAVOR_AXES } from '../reviews/axes';
 import { getLang, tr } from '../i18n';
 
@@ -23,14 +24,14 @@ function FlavorBars({ flavor, color }: { flavor: { scores: Record<string, number
   const scores = flavor.scores || {};
   return (
     <View style={{ marginTop: 6 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 2, height: 22 }}>
+      <Sprout h={22} delay={260} style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 2 }}>
         {AXES_ORDER.map((ax) => {
           const v = scores[ax];
           const known = typeof v === 'number';
           const h = Math.max(2, ((known ? (v as number) : 0) / 10) * 20);
           return <View key={ax} style={{ flex: 1, height: h, borderRadius: 1, backgroundColor: known ? color : ink(10) }} />;
         })}
-      </View>
+      </Sprout>
       <T style={{ fontSize: 9, color: ink(45), marginTop: 3 }}>
         {tr('Flavor profile', '향미 프로필') + (flavor.coverage != null ? tr(` · ${Math.round(flavor.coverage * 100)}% mentioned`, ` · ${Math.round(flavor.coverage * 100)}% 언급`) : '')}
       </T>
@@ -92,13 +93,7 @@ function CandRow({ c, member, onPick }: { c: Candidate; member: boolean; onPick:
   const meta = [BU.cats[c.cat].ko, abvText(c), regionName(c.rg)].filter(Boolean).join(' · ');
   return (
     <View style={{ borderTopWidth: 1, borderTopColor: ink(7) }}>
-      <Pressable
-        accessibilityRole="button" onPress={onPick}
-        style={({ pressed }) => [
-          { flexDirection: 'row', alignItems: 'center', gap: 10, paddingTop: 10, paddingBottom: 4 },
-          pressed && { opacity: 0.6 },
-        ]}
-      >
+      <PressScale accessibilityRole="button" onPress={onPick} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingTop: 10, paddingBottom: 4 }}>
         <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: BU.cats[c.cat].color }} />
         <View style={{ flex: 1, minWidth: 0 }}>
           <BottleName of={c} style={{ fontSize: 16 }} numberOfLines={1} />
@@ -110,7 +105,7 @@ function CandRow({ c, member, onPick }: { c: Candidate; member: boolean; onPick:
               <T style={{ fontSize: 11, color: C.accent700 }}>{tr('View →', '보기 →')}</T>
             </View>)
           : <T style={{ fontSize: 11, color: C.accent700 }}>{recordLabel(member, tr('Log', '기록하기'))} →</T>}
-      </Pressable>
+      </PressScale>
       {/* 등록 전 향미 미리보기 (백엔드 좌표계 fit + 좌표 부착 시에만 flavor가 옴) */}
       {c.flavor ? <View style={{ paddingBottom: 10 }}><FlavorBars flavor={c.flavor} color={BU.cats[c.cat].color} /></View> : null}
     </View>
@@ -219,15 +214,16 @@ export default function ScanResult() {
   const askLogin = !has && !member && (!r.error || r.error === 'LOGIN_REQUIRED');
 
   return (
-    <View style={{ flex: 1, backgroundColor: 'rgba(4,6,12,0.78)', alignItems: 'center', justifyContent: 'flex-end' }}>
-      <View style={{ width: '100%', maxWidth: SHEET_MAX_W, maxHeight: '88%', backgroundColor: C.sheet, borderTopLeftRadius: 26, borderTopRightRadius: 26, paddingBottom: 24, ...shadow.lg }}>
+    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'flex-end' }}>
+      <Veil color="rgba(4,6,12,0.78)" />
+      <Panel style={{ width: '100%', maxWidth: SHEET_MAX_W, maxHeight: '88%', backgroundColor: C.sheet, borderTopLeftRadius: 26, borderTopRightRadius: 26, paddingBottom: 24, ...shadow.lg }}>
         <View style={{ width: 38, height: 4, backgroundColor: C.neutral400, borderRadius: 4, alignSelf: 'center', marginTop: 12 }} />
         <ScrollView automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: SHEET_PAD }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <Tag kind={has ? 'accent' : 'neutral'}>{has ? tr('Identified', '인식됨') : tr('Check needed', '확인 필요')}</Tag>
             {exRead && ex!.confidence > 0 && <T style={{ fontSize: 12, color: C.muted }}>{tr('Label match · ', '라벨 인식 · ') + tr(Math.round(ex!.confidence * 100) + '% confidence', '신뢰도 ' + Math.round(ex!.confidence * 100) + '%')}</T>}
             <View style={{ flex: 1 }} />
-            <Pressable onPress={closeScanResult} hitSlop={10}><T style={{ fontSize: 16, color: C.text }}>×</T></Pressable>
+            <Press accessibilityRole="button" accessibilityLabel={tr('Close', '닫기')} onPress={closeScanResult} hitSlop={10} scaleTo={0.85}><T style={{ fontSize: 16, color: C.text }}>×</T></Press>
           </View>
 
           {/* 촬영한 병 확인 — 테두리 라벨링 + 병만 부각 */}
@@ -246,7 +242,7 @@ export default function ScanResult() {
 
           {/* 후보 목록 */}
           {single ? (
-            <View style={{ marginTop: 18, gap: 10 }}>
+            <Reveal key={single.id} delay={80} style={{ marginTop: 18, gap: 10 }}>
               <T style={{ fontSize: 14, color: C.accent700 }}>{tr('Is this your bottle?', '이 바틀이 맞나요?')}</T>
               <BottleName of={single} style={{ fontSize: 23, lineHeight: 30 }} />
               <T style={{ fontSize: 14, color: C.muted }}>
@@ -254,12 +250,12 @@ export default function ScanResult() {
               </T>
               {single.flavor && <FlavorBars flavor={single.flavor} color={BU.cats[single.cat].color} />}
               <Btn block label={isDrunk(single.id) ? tr('View in my universe', '내 우주에서 보기') : recordLabel(member, tr('Add to my universe', '내 우주에 기록하기'))} onPress={() => pickCandidate(single)} />
-            </View>
+            </Reveal>
           ) : has ? (
             <View style={{ marginTop: 14 }}>
               <T style={{ fontSize: 18, color: C.text, marginBottom: 8 }}>{tr('Which bottle did you taste?', '어떤 바틀을 시음하셨나요?')}</T>
-              {r.candidates.map((c) => (
-                <CandRow key={c.id} c={c} member={member} onPick={() => pickCandidate(c)} />
+              {r.candidates.map((c, i) => (
+                <Reveal key={c.id} index={i} delay={80} dy={10}><CandRow c={c} member={member} onPick={() => pickCandidate(c)} /></Reveal>
               ))}
             </View>
           ) : (
@@ -331,7 +327,7 @@ export default function ScanResult() {
             </View>
           )}
         </ScrollView>
-      </View>
+      </Panel>
     </View>
   );
 }

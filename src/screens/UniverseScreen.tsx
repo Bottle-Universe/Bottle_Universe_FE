@@ -47,7 +47,7 @@ import type { WeekFind } from '../data/quests';
 import { C, GINK, NEON, font, ink, paper, shadow } from '../theme/tokens';
 import { BottleName } from '../components/BottleName';
 import { Btn, KEEP_WORDS, Overline, T } from '../components/ui';
-import { FadePresence, Press, Reveal, Swap, Tone } from '../components/Motion';
+import { FadePresence, Press, Reveal, Swap, Tone, useKeyboardLift } from '../components/Motion';
 import { FilterIcon, SearchIcon, ShareIcon } from '../components/Icons';
 import SkySwitch from '../components/SkySwitch';
 import DogamSheet from './DogamSheet';
@@ -141,9 +141,9 @@ function SelReviewButton({ review, onIntent, onSignIn }: { review: MyReviewState
   if (!review.signedIn) return <Btn kind="ghost" label={tr('Sign in to review', '로그인하고 리뷰 쓰기')} textStyle={{ fontSize: 14 }} onPress={onSignIn} />;
   if (review.loading && !review.review) return null;
   if (selReviewUnavailable(review)) return null;
-  if (review.review) return <Btn kind="secondary" label={tr('My review', '내 리뷰')} textStyle={{ fontSize: 12.5 }} style={style} onPress={() => onIntent('view')} />;
-  // 작성 전이거나 조회 오류(서버 미배포 등) — 상세에서 다시 불러오고 상태를 보여 준다
-  return <Btn kind="secondary" label={review.error ? tr('Review', '리뷰') : tr('+ Add a review', '+ 리뷰 쓰기')} textStyle={{ fontSize: 12.5 }} style={style} onPress={() => onIntent(review.error ? 'view' : 'add')} />;
+  // 작성 전이거나 조회 오류(서버 미배포 등)면 상세에서 다시 불러오고 상태를 보여 준다. 리뷰를 확인한 다음에 놓이므로 서서히 나타난다
+  const mine = !!review.review, label = mine ? tr('My review', '내 리뷰') : review.error ? tr('Review', '리뷰') : tr('+ Add a review', '+ 리뷰 쓰기');
+  return <Reveal dy={0}><Btn kind="secondary" label={label} textStyle={{ fontSize: 12.5 }} style={style} onPress={() => onIntent(mine || review.error ? 'view' : 'add')} /></Reveal>;
 }
 
 // 버튼 아래 한 줄 상태 — 내 리뷰가 있을 때만(종류·분석 상태)
@@ -157,7 +157,7 @@ function SelReviewStatus({ review }: { review: MyReviewState }) {
       : s === 'no_flavor' ? tr('Written review · no flavor notes found', '글 리뷰 · 향미 표현을 찾지 못함')
         : s === 'failed' ? tr('Written review · analysis failed', '글 리뷰 · 분석 실패')
           : tr('Written review · analyzing flavor…', '글 리뷰 · 향미 분석 중…');
-  return <T style={{ fontSize: 12, color: C.muted, marginTop: 8 }}>{detail}</T>;
+  return <Reveal dy={0}><T style={{ fontSize: 12, color: C.muted, marginTop: 8 }}>{detail}</T></Reveal>;
 }
 
 // 고른 별의 사진 — 카드 오른쪽에. 길잡이 별의 카드(GuideCard)와 같은 자리다
@@ -397,7 +397,10 @@ export default function UniverseScreen() {
   const mySky = calm && sb && isDrunk(sb.id) ? sb : null;
   const guides = useGuides(mySky, accountId(st.profile), st.dataVersion, front);
 
-  const ctry = !dark && st.country ? st.country : null;
+  const ctry = !dark && st.country ? st.country : null, iso = ctry?.id;
+  // 나라 시트에서 검색하는 동안에는 시트가 키보드 위에 있고, 시트를 닫거나 다른 나라를 고르면 키보드도 함께 내려간다
+  const { lift: sheetLift, onLayout: onSheetRoom } = useKeyboardLift(insets.bottom + 78, 10, !!ctry);
+  useEffect(() => (iso ? () => Keyboard.dismiss() : undefined), [iso]);
   const showHint = !sb && !guides.picked && !st.searchOn && !st.filterOn && !ctry && !presenting && !gathering;
   // 국가를 고르거나 검색 중이면 헤더를 걷어 내 한 가지에 집중하게 한다(국가 이름·진행률은 시트가 보여 준다).
   const headerFade = useRef(new Animated.Value(ctry ? 0 : 1)).current, arrived = useRef(true);
@@ -739,9 +742,11 @@ export default function UniverseScreen() {
       </Swap>
 
       {/* 도감 시트 — 지구본에서 국가 선택 시 그 나라 바틀 열람 */}
-      <Swap id={ctry ? 'sheet' : null} sink={18} style={{ position: 'absolute', left: 12, right: 12, bottom: 92, zIndex: 3, maxHeight: '40%' }}>
-        {ctry && <DogamSheet country={ctry} />}
-      </Swap>
+      <Animated.View pointerEvents="box-none" onLayout={onSheetRoom} style={[StyleSheet.absoluteFill, { zIndex: 3, transform: [{ translateY: sheetLift }] }]}>
+        <Swap id={ctry ? 'sheet' : null} sink={18} style={{ position: 'absolute', left: 12, right: 12, bottom: insets.bottom + 78, maxHeight: '40%' }}>
+          {ctry && <DogamSheet country={ctry} />}
+        </Swap>
+      </Animated.View>
     </View>
   );
 }

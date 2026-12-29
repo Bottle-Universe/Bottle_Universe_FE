@@ -94,7 +94,7 @@ const RADAR = [3, 2, 1, 3, 0, 2];
 let root = null; let container = null; let paths = [];
 const mount = async (patch) => {
   let ctx = null;
-  const Host = () => { ctx = useBU(); return ctx.st.page === 'detail' ? React.createElement(DetailScreen) : null; };
+  const Host = () => { ctx = useBU(); return ctx.st.page === 'detail' ? React.createElement(DetailScreen, { key: ctx.st.detailId }) : null; }; // 앱(Pages)처럼 바틀마다 새 화면
   container = fakeDoc.createElement('div');
   root = createRoot(container);
   await act(async () => { root.render(React.createElement(BUProvider, null, React.createElement(Host))); });
