@@ -3,7 +3,7 @@
 import { inline } from '../../data/tastes';
 import type { Taste } from '../../data/tastes';
 import type { WeekFind, WeekPick } from '../../data/quests';
-import { josa, tr } from '../../i18n';
+import { getLang, josa, tr } from '../../i18n';
 
 // 하늘에 나타나는 때 — meet 앱을 켜고 처음, born 온보딩에서 고른 맛 셋이 모여 태어남, home 탐색 탭에 함께 갔다가 돌아옴, first 첫 별이 생긴 뒤, back 그 밖
 export type Entry = 'meet' | 'born' | 'home' | 'first' | 'back';
@@ -21,7 +21,8 @@ type Say = (a: About) => string | null;
 const names = ({ picks }: Pick<About, 'picks'>) => picks.map((t) => inline(t)).join(', ');
 const mid = (name: string) => (/^(IPA|Belgian)/.test(name) ? name : name.toLowerCase()); // 영어 문장 가운데에 들어가는 이름
 const invite = (w: WeekPick) => tr(`This week,\nhow about ${mid(w.name)}?`, `이번 주엔\n${w.name} 어때요?`);
-const long = (text: string) => text.length > 26; // 영어는 맛 이름이 길면 두 줄을 넘어, 이름을 뺀 말로 바꾼다
+// 맛 이름 셋이 길면 두 줄을 넘어, 이름을 뺀 말로 바꾼다. ko = 말풍선에 들어가는 한국어 글자 수(탐색 탭의 말풍선이 더 좁다)
+const long = (text: string, ko = 21) => text.length > (getLang() === 'ko' ? ko : 26);
 const clock = (h: number) => (h < 5 || h > 21 ? tr('Still up?\nMe too.', '아직 안 잤어요?\n저도요') : h < 11 ? tr('Good morning!', '좋은 아침이에요!') : h < 17 ? tr('Good afternoon!', '좋은 오후예요!') : tr('Good evening!', '좋은 저녁이에요!'));
 const SAYS = {
   greet: [
@@ -33,7 +34,7 @@ const SAYS = {
   // 별이 없는 하늘에서 — 무엇을 할 수 있는지, 그리고 실없는 소리
   chat: [
     (a) => (names(a)
-      ? tr(long(names(a)) ? 'I picked some bottles\nfor your taste.' : `I picked bottles with\n${names(a)}.`, `${names(a)}에\n어울리는 바틀을 골라 뒀어요`)
+      ? long(names(a)) ? tr('I picked some bottles\nfor your taste.', '고르신 맛에\n어울리는 바틀을 골라 뒀어요') : tr(`I picked bottles with\n${names(a)}.`, `${names(a)}에\n어울리는 바틀을 골라 뒀어요`)
       : tr('Tell me what you like,\nI’ll pick your bottles.', '좋아하는 맛을 알려 주면\n바틀을 골라 드릴게요')),
     () => tr('No rush at all.\nHave a look around.', '급하지 않아요,\n천천히 둘러봐요'),
     ({ guest }) => (guest
@@ -118,14 +119,14 @@ function pick(topic: Topic, about: About): string {
 const between = (a: number, b: number) => Math.round(a + (b - a) * dice());
 const rest = (a: number, b: number): Line => ({ text: null, ms: between(a, b) });
 
-export const liked = (a: Pick<About, 'picks'>): string => tr(long(names(a)) ? 'Lovely picks!\nI like them, too.' : `So you like\n${names(a)}!`, `${names(a)}${josa(names(a), '을', '를')}\n좋아하는군요!`);
+export const liked = (a: Pick<About, 'picks'>): string => (long(names(a)) ? tr('Lovely picks!\nI like them, too.', '좋은 취향이네요!\n저도 좋아해요') : tr(`So you like\n${names(a)}!`, `${names(a)}${josa(names(a), '을', '를')}\n좋아하는군요!`));
 // 탐색 탭의 머리에서 하는 말. drunk 는 드신 술과 비슷한 술을 추천하는지, week 는 하늘에서 권한 이번 주의 술
 export function intro(view: 'pick' | 'basic', { picks, drunk, week }: { picks: Taste[]; drunk?: boolean; week?: string | null }): string {
   if (view === 'basic') return tr('Good ones to start with,\nwhatever your taste.', '처음 마시기 좋은\n바틀을 모아 뒀어요!');
   if (week) return tr(`For ${mid(week)},\nI’d start with these!`, `${week}${josa(week, '이라면', '라면')}\n이런 바틀이 있어요!`);
   const all = names({ picks });
   if (drunk) return all ? tr('Picked from your bottles\nand the flavors you like!', '드신 술과 고르신 맛을 보고\n골라 봤어요!') : tr('Picked from the bottles\nyou’ve tasted!', '드신 술과 비슷한 술을\n골라 봤어요!');
-  if (all) return tr(long(all) ? 'Here are bottles\nfor your taste!' : `Bottles that go with\n${all}!`, `${all}에\n어울리는 바틀이에요!`);
+  if (all) return long(all, 17) ? tr('Here are bottles\nfor your taste!', '고르신 맛에\n어울리는 바틀이에요!') : tr(`Bottles that go with\n${all}!`, `${all}에\n어울리는 바틀이에요!`);
   return tr('Tell me what you like,\nI’ll pick your bottles.', '좋아하는 맛을 알려 주면\n바틀을 골라 드릴게요');
 }
 

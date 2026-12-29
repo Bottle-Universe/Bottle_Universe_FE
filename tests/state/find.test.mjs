@@ -19,6 +19,7 @@ const { BU } = await import('../../src/data/bottles.ts');
 const { basicSections, pickSections, weekRows } = await import('../../src/data/bottleGuide.ts');
 const { db, accountId } = await import('../../src/data/db.ts');
 const { displayName } = await import('../../src/data/names.ts');
+const { scoredOf } = await import('../../src/data/scores.ts');
 const { weekPicks } = await import('../../src/data/quests.ts');
 const { useBU } = await import('../../src/state/store.tsx');
 const { backStep } = await import('../../src/state/useHardwareBack.ts');
@@ -26,7 +27,7 @@ const { clearSession, setSession } = await import('../../src/auth/session.ts');
 const { clearEvents, readEvents } = await import('../../src/analytics/events.ts');
 const { josa, setLang } = await import('../../src/i18n/index.ts');
 
-const NEW = { hidden: new Set(), tasted: [] }, PICKS = ['honey', 'nuts', 'caramel'], FIELD = '17만 종에서 이름으로 찾기';
+const NEW = { hidden: new Set(), tasted: [] }, PICKS = ['sweet', 'fruity', 'floral_herbal'], FIELD = '17만 종에서 이름으로 찾기';
 const product = (i, over = {}) => ({ id: `srv_${i}`, name: `Bottle ${i}`, name_ko: `바틀 ${i}`, name_en: `Bottle ${i}`, brand: '', category: '위스키', country: '영국', region: '', abv: 43, image_url: `https://x/${i}.jpg`, is_active: true, ...over });
 function serve(over) {
   return mockFetch(async (req) => {
@@ -66,9 +67,9 @@ test('추천 — 내 취향 맞춤 추천과 좋아하는 맛으로 찾은 술�
   assert.deepEqual(titles(), ['내 취향 맞춤 추천', '좋아하는 맛으로 찾은 술']);
   assert.deepEqual(shown(), want.map((x) => row(x).slice(0, 3)));
   assert.ok(text().includes('드신 술과 고르신 맛을 보고\n골라 봤어요!') && button('맛 바꾸기') && !button('맛 고르기'));
-  assert.ok(text().includes('좋아요를 누르면 그 술을 기반으로 추천해요') && text().includes('고른 맛 · 꿀, 견과, 캐러멜'), '무엇으로 골랐는지 제목 아래에');
+  assert.ok(text().includes('좋아요를 누르면 그 술을 기반으로 추천해요') && text().includes('고른 맛 · 단맛, 과일향, 꽃·허브'), '무엇으로 골랐는지 제목 아래에');
   assert.ok(!text().includes('과제') && !button('관심'), '이번 주 과제 카드는 없고, 관심은 도감에 있다');
-  assert.ok(text().includes('라가불린 16') && text().includes('비슷해요'));
+  assert.ok(text().includes('라가불린 16년') && /처럼 .*스모키/.test(text()), '무엇이 닮았는지 적는다');
   await press('좋아하는 맛으로 찾은 술 7개 더 보기');
   assert.deepEqual(shown(), [row(want[0]).slice(0, 3), row(want[1])], '누른 묶음만 펼친다');
   assert.ok(!button('좋아하는 맛으로 찾은 술 7개 더 보기'), '다 펼치면 버튼은 사라진다');
@@ -81,7 +82,7 @@ test('추천 — 내 취향 맞춤 추천과 좋아하는 맛으로 찾은 술�
 test('한쪽만 알면 그 묶음을 다 펼쳐 둔다. 드신 술만 알면 그 아래에서 맛을 묻고, 아무것도 모르면 길잡이가 묻는다', async () => {
   const get = await open({ tastes: PICKS });
   assert.deepEqual([titles(), shown()], [['좋아하는 맛으로 찾은 술'], pickSections(PICKS, NEW).map(row)]);
-  assert.ok(text().includes('꿀, 견과, 캐러멜에\n어울리는 바틀이에요!') && !text().includes('더 보기'));
+  assert.ok(text().includes('단맛, 과일향, 꽃·허브에\n어울리는 바틀이에요!') && !text().includes('더 보기'));
 
   const know = (tasted, tastes) => act(async () => { BU.resetTasted(tasted); get().setTastes(tastes); get().set((s) => ({ dataVersion: s.dataVersion + 1 })); });
   await know([lagavulin], []);
@@ -238,6 +239,17 @@ test('좋아요를 누르면 추천이 바로 바뀐다 — 좋아요한 술과 
   assert.ok(why().every((x) => x === '라가불린 16년') && text().includes('좋아요를 누른 술을 기반으로 추천해요'));
   await press('좋아요 고르기');
   assert.deepEqual([get().st.tab, get().st.liking, !!button('탐색')], ['atlas', true, false], '고르는 동안에는 탭 바가 없다');
+});
+
+test('로그인하면 내 리뷰를 받아, 좋아요한 술을 내가 매긴 점수로 본다', async () => {
+  serve((req) => (req.path === '/v1/users/me/reviews' ? reply(200, { items: [{ id: 'r1', product_id: lagavulin.id, type: 'short', scores: { peat_smoky: 0, fruity: 9, floral_herbal: 8, sweet: 8 } }], next_cursor: null }) : null));
+  const smoky = () => shown()[0].filter((id) => scoredOf(id).v[14] >= 3.5).length;
+  const see = async (signedIn) => { const get = await open({ signedIn, tasted: [lagavulin] }); await settle(60); await act(async () => { BU.resetTasted([lagavulin]); get().set((s) => ({ dataVersion: s.dataVersion + 1 })); }); };
+  await see(false);
+  assert.equal(smoky(), 3);
+  await unmount();
+  await see(true);
+  assert.equal(smoky(), 0, '스모키하지 않고 과일향이 난다고 적었다');
 });
 
 test('상세의 같은 자리에 안 마신 술은 ☆ 관심, 마신 술은 ♡ 좋아요. 마신 술은 관심을 묻지도 않는다', async () => {

@@ -1,63 +1,76 @@
 // 탐색 탭의 목록 — 내 취향 맞춤 추천과 좋아하는 맛으로 찾은 술을 무엇으로, 왜 추천하는지, 길잡이가 이번 주에 권하는 술, 입문 바틀에 무엇이 있는지.
-// 무엇을 비슷하다고 하는지는 alike.test.mjs. 실행: npm run test:state
+// 무엇을 닮았다고 하는지는 alike.test.mjs, 점수표는 scores.test.mjs. 실행: npm run test:state
 import { test, afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { nameKey } from '../../src/data/localNames.ts';
 import { displayName } from '../../src/data/names.ts';
 import { BASIC_CATS, SHOW, basicSections, pickSections, tasteRows, weekRows } from '../../src/data/bottleGuide.ts';
 import { WEEK_FAMILIES } from '../../src/data/quests.ts';
+import { brandOf } from '../../src/data/alike.ts';
+import { CLEAR, meets, scored, scoredOf, startling } from '../../src/data/scores.ts';
 import { FAMILIAR } from '../../src/data/starter.ts';
-import { GLASSES, TASTES, plain, shared } from '../../src/data/tastes.ts';
-import { setLang } from '../../src/i18n/index.ts';
+import { TASTES, plain, tasteName } from '../../src/data/tastes.ts';
+import { FLAVOR_AXES } from '../../src/reviews/axes.ts';
+import { josa, setLang } from '../../src/i18n/index.ts';
 
 beforeEach(() => setLang('ko'));
 afterEach(() => setLang('en'));
 
 const TRIPLES = TASTES.flatMap((a, i) => TASTES.slice(i + 1).flatMap((b, j) => TASTES.slice(i + j + 2).map((c) => [a, b, c])));
 const NEW = { hidden: new Set(), tasted: [] }; // 기록도 숨긴 술도 없는 사람
-const PICKS = ['honey', 'nuts', 'caramel'];
-const glass = new Map(GLASSES.map((g) => [g.id, g])), drinks = new Map(FAMILIAR.map((d) => [d.id, d]));
+const PICKS = ['sweet', 'fruity', 'floral_herbal'];
+const drinks = new Map(FAMILIAR.map((d) => [d.id, d])), clear = (id, t) => scoredOf(id).v[FLAVOR_AXES.indexOf(t)] >= CLEAR;
 const idsOf = (sections) => sections.flatMap((s) => s.rows.map((r) => r.drink.id));
 const record = (d, id = d.id, at = 1) => ({ id, ...d.names, cat: d.cat, cl: d.cl, abv: d.abv, iso: d.iso, at });
 const after = (...ids) => ({ hidden: new Set(), tasted: ids.map((id, i) => record(drinks.get(id), id, 100 - i)) }); // 앞에 적은 술을 가장 최근에 마셨다
 const LAGAVULIN = 'whisky_wp_0293', HEINEKEN = 'beer_1185', MAKERS = 'whisky_wp_0329';
 
 // ── 좋아하는 맛으로 찾은 술 ──
-test('어떤 셋을 골라도 고른 맛이 나는 술 열 병 — 많이 만나는 술부터, 한 주종이나 한 가지 맛으로 쏠리지 않게', () => {
+test('어떤 셋을 골라도 고른 맛이 둘은 뚜렷한 술 열 병 — 고른 맛은 저마다 접힌 세 줄 안에 나오고, 한 주종이나 한 브랜드로 쏠리지 않고, 놀랄 술은 없다', () => {
   assert.equal(TRIPLES.length, 220);
+  let easy = 0;
   for (const picks of TRIPLES) {
-    const rows = tasteRows(picks), at = picks.join(), mine = rows.map((r) => shared(glass.get(r.drink.id), picks));
+    const rows = tasteRows(picks), at = picks.join(), top = rows.slice(0, SHOW);
     assert.equal(new Set(rows.map((r) => r.drink.id)).size, 10, at);
-    mine.forEach((m, i) => assert.ok(m.length >= 1 && (!i || m.length <= mine[i - 1].length), `${at} ${i}`));
-    assert.ok(mine.filter((m) => m.length > 1).length <= 8, `${at} 맛 하나만 만나는 술도 섞는다`);
-    assert.ok(new Set(rows.map((r) => r.drink.cat)).size >= 3, `${at} 주종`);
-    assert.ok(new Set(mine.flat()).size === 3 && new Set(mine.slice(0, SHOW).flat()).size >= 2, `${at} 고른 맛이 고루 나온다`);
+    assert.equal(new Set(rows.map((r) => brandOf(r.drink.names))).size, 10, `${at} 브랜드`);
+    for (const r of rows) assert.ok(meets(scoredOf(r.drink.id), picks).count >= 2 && !startling(scoredOf(r.drink.id), picks), `${at} ${displayName(r.drink.names)}`);
+    assert.ok(new Set(rows.map((r) => r.drink.cat)).size >= 2, `${at} 주종`);
+    for (const t of picks) assert.ok(top.some((r) => clear(r.drink.id, t)), `${at} 에서 ${t}`);
+    easy += top.filter((r) => scoredOf(r.drink.id).lead >= 3).length;
   }
+  assert.ok(easy >= TRIPLES.length * SHOW * 0.9, `접힌 세 줄은 대개 구하기 쉬운 술 ${easy}`);
+  // 고른 맛이 나는 이름난 술을 이미 마셨어도
+  const picks = ['sweet', 'nutty_roasted', 'peat_smoky'], had = new Set(tasteRows(picks).map((r) => r.drink.id)), next = tasteRows(picks, (d) => had.has(d.id));
+  assert.ok(next.length === 10 && picks.every((t) => next.slice(0, SHOW).some((r) => clear(r.drink.id, t))), next.map((r) => displayName(r.drink.names)).join());
 });
 
-test('까닭 — 나는 맛을 적되 고른 맛을 앞에 두고 그 맛만 색을 입힌다', () => {
-  const why = () => tasteRows(PICKS).find((r) => r.drink.id === 'wine_037440').why;
-  assert.equal(plain(why()), '꿀, 견과, 캐러멜, 건포도');
-  assert.deepEqual(why().filter((w) => typeof w !== 'string').map((w) => w.taste), PICKS);
+test('까닭 — 뚜렷한 맛을 넷까지 적되 고른 맛을 앞에 두고 그 맛만 색을 입힌다', () => {
+  for (const picks of TRIPLES.filter((_, i) => i % 5 === 0)) for (const { drink, why } of tasteRows(picks)) {
+    const said = plain(why).split(', '), mine = why.filter((w) => typeof w !== 'string').map((w) => w.taste);
+    assert.ok(said.length >= 2 && said.length <= 4, plain(why));
+    assert.deepEqual([...mine].sort(), picks.filter((t) => clear(drink.id, t)).sort(), `${displayName(drink.names)} ${plain(why)}`);
+    assert.deepEqual(said.slice(0, mine.length), mine.map(tasteName), '고른 맛이 앞에');
+  }
   setLang('en');
-  assert.equal(plain(why()), 'Honey, nuts, caramel, raisins');
+  const [{ why }] = tasteRows(PICKS);
+  assert.match(plain(why), /^[A-Z][a-z &]+(, [a-z &]+)+$/);
 });
 
 // ── 두 묶음 ──
 test('기록과 고른 맛이 있으면 두 묶음 — 내 취향 맞춤 추천, 좋아하는 맛으로 찾은 술. 저마다 열 병까지, 같은 술은 한 번만', () => {
   const list = pickSections(PICKS, after(LAGAVULIN, HEINEKEN)), [drunk, taste] = list;
-  assert.deepEqual(list.map((s) => [s.key, s.title, s.note]), [['drunk', '내 취향 맞춤 추천', '좋아요를 누르면 그 술을 기반으로 추천해요'], ['taste', '좋아하는 맛으로 찾은 술', '고른 맛 · 꿀, 견과, 캐러멜']]);
-  assert.deepEqual(drunk.rows.slice(0, 2).map((r) => plain(r.why)), ['라가불린 16년과 비슷해요', '하이네켄과 비슷해요'], '드신 술마다 하나씩, 최근에 드신 술부터');
-  assert.deepEqual(drunk.rows[0].why[0], { drank: '라가불린 16년' }, '드신 술의 이름만 색을 입힌다');
-  assert.ok(taste.rows.every((r) => shared(glass.get(r.drink.id), PICKS).length && plain(r.why)));
+  assert.deepEqual(list.map((s) => [s.key, s.title, s.note]), [['drunk', '내 취향 맞춤 추천', '좋아요를 누르면 그 술을 기반으로 추천해요'], ['taste', '좋아하는 맛으로 찾은 술', '고른 맛 · 단맛, 과일향, 꽃·허브']]);
+  assert.deepEqual(drunk.rows.slice(0, 2).map((r) => r.why[0]), [{ drank: '라가불린 16년' }, { drank: '하이네켄' }], '드신 술마다 하나씩, 최근에 드신 술부터. 그 이름만 색을 입힌다');
+  assert.match(plain(drunk.rows[0].why), /^라가불린 16년처럼 .*스모키(하고|해요)/, '무엇이 닮았는지');
+  assert.ok(drunk.rows.every((r) => /(처럼 .+요|[과와] 비슷해요)$/.test(plain(r.why))), drunk.rows.map((r) => plain(r.why)).join());
   const ids = idsOf(list);
   assert.equal(new Set(ids).size, ids.length, `${ids}`);
-  assert.ok(drunk.rows.length >= SHOW && drunk.rows.length <= 10 && taste.rows.length === 10);
+  assert.deepEqual([drunk.rows.length, taste.rows.length], [10, 10]);
   assert.ok(!ids.includes(LAGAVULIN) && !ids.includes(HEINEKEN), '이미 드신 술은 권하지 않는다');
   setLang('en');
   const en = pickSections(PICKS, after(MAKERS));
-  assert.deepEqual(en.map((s) => [s.title, s.note]), [['Picked for your taste', 'Like a bottle and I’ll base these on it'], ['Found by flavor', 'Your flavors · Honey, nuts, caramel']]);
-  assert.match(plain(en[0].rows[0].why), /^Similar to Maker[’']s Mark/);
+  assert.deepEqual(en.map((s) => [s.title, s.note]), [['Picked for your taste', 'Like a bottle and I’ll base these on it'], ['Found by flavor', 'Your flavors · Sweetness, fruit, flowers & herbs']]);
+  assert.match(plain(en[0].rows[0].why), /^[A-Z][a-z-]+( and [a-z-]+)?, like Maker[’']s Mark$/);
   assert.ok(en.flatMap((s) => s.rows).every((r) => !/[가-힣]/.test(displayName(r.drink.names) + plain(r.why))));
 });
 
@@ -70,8 +83,8 @@ test('내 취향 맞춤 추천은 좋아요한 술로만 고르고, 부제목에
   assert.deepEqual([note, [...from]], ['좋아요를 누른 술을 기반으로 추천해요', ['라가불린 16년']], '가장 오래전에 드셨어도');
   assert.ok(many >= SHOW);
   assert.deepEqual([...see({ ...all, likes: like(LAGAVULIN, HEINEKEN) })[1]].sort(), ['라가불린 16년', '하이네켄']);
-  // 좋아요한 술과 비슷한 술이 셋보다 적게 남으면
-  const near = pickSections([], { ...all, likes: like(LAGAVULIN) })[0].rows.map((r) => r.drink.id), hidden = new Set(FAMILIAR.filter((d) => d.cat === 'whisky' && d.id !== near[0]).map((d) => d.id));
+  // 좋아요한 술과 닮은 술이 셋보다 적게 남으면
+  const smoky = scored().filter((s) => s.v[FLAVOR_AXES.indexOf('peat_smoky')] >= 3.5), hidden = new Set(smoky.slice(1).map((s) => s.id));
   const [both, mixed] = see({ ...all, hidden, likes: like(LAGAVULIN) });
   assert.equal(both, '좋아요를 누른 술과 드신 술을 기반으로 추천해요');
   assert.ok(mixed.has('라가불린 16년') && mixed.has('하이네켄'), `${[...mixed]}`);
@@ -82,7 +95,7 @@ test('내 취향 맞춤 추천은 좋아요한 술로만 고르고, 부제목에
 test('하나만 알면 그 묶음만. 아직 아무것도 모르거나 앱이 모르는 술만 드셨으면 두루 좋은 술을 까닭과 함께', () => {
   const keys = (picks, known) => pickSections(picks, known).map((s) => [s.key, s.rows.length]);
   assert.deepEqual(keys(PICKS, NEW), [['taste', 10]]);
-  assert.deepEqual(keys([], after(LAGAVULIN)), [['drunk', 5]]);
+  assert.deepEqual(keys([], after(LAGAVULIN)), [['drunk', 10]]);
   const odd = { hidden: new Set(), tasted: [{ id: 'x', n: 'Mystery Spirit', nk: null, ne: null, cat: 'whisky', cl: 'light', abv: 40, iso: null, at: 1 }] };
   assert.deepEqual(keys(PICKS, odd), [['taste', 10]], '비슷하다고 말할 수 없으면 묶음을 만들지 않는다');
   for (const known of [NEW, odd]) {
@@ -93,15 +106,18 @@ test('하나만 알면 그 묶음만. 아직 아무것도 모르거나 앱이 �
   }
 });
 
-test('까닭에 적는 이름 — 산지와 빈티지는 빼고, 너무 길면 줄이고, 조사는 읽는 소리에 맞춘다', () => {
-  const said = (r) => plain(pickSections([], { hidden: new Set(), tasted: [{ nk: null, ne: null, iso: null, at: 1, sub: '', abv: 13, ...r }] })[0].rows[0].why);
+test('까닭에 적는 이름 — 산지와 빈티지는 빼고, 너무 길면 줄인다. 닮은 맛을 짚을 수 없으면 비슷하다고만 하고, 조사는 읽는 소리에 맞춘다', () => {
+  const rows = (r) => pickSections([], { hidden: new Set(), tasted: [{ nk: null, ne: null, iso: null, at: 1, sub: '', abv: 13, ...r }] })[0].rows, said = (r) => rows(r)[0].why[0].drank;
   const wine = (n, sub, nk = null) => said({ id: 'w', n, nk, sub, cat: 'wine', cl: 'red' });
-  assert.equal(wine('Achaval-Ferrer 2015 Malbec (Mendoza)', 'Malbec'), 'Achaval-Ferrer Malbec과 비슷해요');
-  assert.equal(said({ id: 'b', n: 'Stone IPA', sub: 'American IPA', cat: 'beer', cl: 'hoppy', abv: 6.9 }), 'Stone IPA와 비슷해요');
-  assert.equal(said({ id: 's', n: 'x', nk: '포로지스 싱글 배럴 (한정판)', sub: 'Bourbon', cat: 'whisky', cl: 'light', abv: 50 }), '포로지스 싱글 배럴과 비슷해요');
+  assert.equal(wine('Achaval-Ferrer 2015 Malbec (Mendoza)', 'Malbec'), 'Achaval-Ferrer Malbec');
+  assert.equal(said({ id: 'b', n: 'Stone IPA', sub: 'American IPA', cat: 'beer', cl: 'hoppy', abv: 6.9 }), 'Stone IPA');
+  assert.equal(said({ id: 's', n: 'x', nk: '포로지스 싱글 배럴 (한정판)', sub: 'Bourbon', cat: 'whisky', cl: 'light', abv: 50 }), '포로지스 싱글 배럴');
   const long = wine('A 2012 Cabernet Sauvignon (Napa Valley)', 'Cabernet Sauvignon', '샤토 무엇이든 아주 긴 이름의 그랑 크뤼 카베르네 소비뇽 2012');
-  assert.match(long, /^샤토 무엇이든 아주 긴 이름의 [가-힣 ]*…[과와] 비슷해요$/);
-  assert.ok(long.length <= 24 + 8, long);
+  assert.match(long, /^샤토 무엇이든 아주 긴 이름의 [가-힣 ]*…$/);
+  assert.ok(long.length <= 25, long);
+  const all = FAMILIAR.flatMap((d) => rows(record(d))), vague = all.filter((r) => plain(r.why).endsWith('비슷해요'));
+  for (const { why: [{ drank }, rest] } of vague) assert.equal(rest, `${josa(drank, '과', '와')} 비슷해요`, drank);
+  assert.ok(vague.length > 5 && vague.length < all.length * 0.15, `까닭을 짚지 못한 줄 ${vague.length}/${all.length}`);
 });
 
 test('추천에서 뺀 술과 이미 드신 술은 두 묶음 어디에도 없다 — 도감의 id 가 달라도. 빈자리는 다른 술로 채운다', () => {
@@ -110,7 +126,7 @@ test('추천에서 뺀 술과 이미 드신 술은 두 묶음 어디에도 없�
   assert.ok(![a.id, b.id, LAGAVULIN].some((id) => idsOf(next).includes(id)), `${idsOf(next)}`);
   assert.equal(next[1].rows.length, 10);
   assert.ok(next.flatMap((s) => s.rows).every((r) => !r.had));
-  for (const picks of [PICKS, []]) assert.deepEqual(pickSections(picks, { hidden: new Set(drinks.keys()), tasted: after(LAGAVULIN).tasted }), [], '모두 빼도 오류 없이 빈 목록');
+  for (const picks of [PICKS, []]) assert.deepEqual(pickSections(picks, { hidden: new Set(scored().map((x) => x.id)), tasted: after(LAGAVULIN).tasted }), [], '모두 빼도 오류 없이 빈 목록');
 });
 
 test('접힌 채로 보이는 맨 앞 셋 — 비슷한 술 셋은 언제나 가장 가까운 술이고, 나머지 줄 때문에 고른 맛의 좋은 술이 밀려나지 않는다', () => {
@@ -122,8 +138,8 @@ test('접힌 채로 보이는 맨 앞 셋 — 비슷한 술 셋은 언제나 가
   }
 });
 
-test('앱이 고른 목록의 술은 모두 앱이 이름을 아는 술이다', () => {
-  const ids = [...GLASSES.map((g) => g.id), ...idsOf(basicSections(NEW)), ...idsOf(pickSections([], NEW))];
+test('입문 바틀과 아무것도 모를 때 권하는 술은 모두 앱이 이름을 아는 술이다', () => {
+  const ids = [...idsOf(basicSections(NEW)), ...idsOf(pickSections([], NEW))];
   assert.deepEqual(ids.filter((id) => !drinks.has(id)), []);
 });
 
@@ -165,7 +181,7 @@ test('이번 주에 권하는 술 — 그 향미나 주종만, 고른 맛이 나
     assert.equal(new Set(rows.map((r) => r.drink.id)).size, rows.length, at);
     assert.ok(rows.every((r) => /[가-힣]/.test(displayName(r.drink.names))), `${at} 이름을 아는 술만`);
   }
-  const picks = ['berry', 'chocolate', 'vanilla'], fit = (r) => (glass.has(r.drink.id) ? shared(glass.get(r.drink.id), picks).length : 0), rows = weekRows({ cat: 'wine' }, picks, NEW);
+  const picks = ['fruity', 'nutty_roasted', 'oak_vanilla'], fit = (r) => meets(scoredOf(r.drink.id), picks).count, rows = weekRows({ cat: 'wine' }, picks, NEW);
   rows.slice(1).forEach((r, i) => assert.ok(fit(rows[i]) >= fit(r), `${r.drink.id}`));
   const [first, second] = rows.map((r) => r.drink), next = weekRows({ cat: 'wine' }, picks, { hidden: new Set([second.id]), tasted: [record(first)] });
   assert.ok(!next.some((r) => r.drink.id === second.id));
@@ -173,7 +189,7 @@ test('이번 주에 권하는 술 — 그 향미나 주종만, 고른 맛이 나
   assert.ok(at < 0 || next.slice(at).every((r) => r.had), '마셔 본 술 뒤에 새로운 술이 오지 않는다');
   // 고른 맛이 셰리·포트에 더 잘 맞아도 화이트·레드 와인을 먼저
   for (const cl of ['white', 'red']) {
-    const kinds = weekRows({ cl }, ['honey', 'vanilla', 'caramel'], NEW).map((r) => r.drink.kind), sweet = kinds.indexOf('dessert');
+    const kinds = weekRows({ cl }, ['sweet', 'oak_vanilla', 'nutty_roasted'], NEW).map((r) => r.drink.kind), sweet = kinds.indexOf('dessert');
     assert.ok(kinds[0] !== 'dessert' && (sweet < 0 || kinds.slice(sweet).every((k) => k === 'dessert')), `${cl} ${kinds}`);
   }
 });

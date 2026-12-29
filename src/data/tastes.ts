@@ -1,83 +1,68 @@
-// tastes.ts — 좋아하는 맛. 술을 몰라도 답할 수 있는 맛 세 가지와, 술마다 어떤 맛이 나는지 적은 표.
+// tastes.ts — 좋아하는 맛. 리뷰와 같은 향미 항목(reviews/axes.ts) 가운데, 술을 몰라도 답할 수 있는 열둘에서 세 가지를 고른다.
 // 고른 맛으로 무엇을 추천할지는 bottleGuide.ts 가 정한다. 화면과 분리해 테스트한다.
 import { abvOf } from './abv';
 import type { HasAbv } from './abv';
 import { BU } from './bottles';
-import type { Cat } from './bottles';
-import { drinkOf } from './starter';
-import type { Starter } from './starter';
+import { AXIS_INFO } from '../reviews/axes';
+import type { FlavorAxis } from '../reviews/axes';
 import { getLang, tr } from '../i18n';
 
-// ── 맛 ──
+// ── 맛 ── 타닌·알코올감·여운은 뺐다. 처음 온 사람이 좋아한다고 답하기 어렵다
+// [별의 색, 영어 문장에 넣는 이름, 쉬운 예] — 항목의 이름만 보고는 어떤 맛인지 떠올리기 어려워, 맛을 누르면 예를 보여 준다
 const TASTE = {
-  honey: ['Honey', '꿀', '#f4bc5c'],
-  citrus: ['Citrus', '레몬·자몽', '#f2e270'],
-  coffee: ['Coffee', '커피', '#c49874'],
-  orchard: ['Apple & pear', '사과·배', '#b0d67c'],
-  vanilla: ['Vanilla', '바닐라', '#fae4b4'],
-  chocolate: ['Chocolate', '초콜릿', '#d08e64'],
-  peach: ['Peach', '복숭아', '#f8ac96'],
-  caramel: ['Caramel', '캐러멜', '#e6a058'],
-  campfire: ['Campfire', '모닥불', '#f27e48'],
-  berry: ['Berries', '베리', '#e87898'],
-  nuts: ['Nuts', '견과', '#d6b68c'],
-  raisin: ['Raisins', '건포도', '#b486ce'],
-} as const;
+  sweet: ['#f4bc5c', 'sweetness', 'Like honey or caramel', '꿀이나 캐러멜 같은 단맛'],
+  carbonation: ['#9fd6ea', 'bubbles', 'A lively, tingly fizz', '입안에서 톡톡 터지는 거품'],
+  nutty_roasted: ['#c49874', 'nuts & roast', 'Like coffee, chocolate or nuts', '커피나 초콜릿 같은 고소한 향'],
+  floral_herbal: ['#b0d67c', 'flowers & herbs', 'Like blossoms or fresh herbs', '꽃이나 풀잎 같은 향긋함'],
+  body: ['#b9a0dc', 'full body', 'Rich and heavy in the mouth', '입안을 채우는 묵직한 느낌'],
+  oak_vanilla: ['#fae4b4', 'oak & vanilla', 'Vanilla from oak barrels', '나무통에서 배어든 바닐라 향'],
+  fruity: ['#f08ca0', 'fruit', 'Like apple, peach or berries', '사과나 복숭아, 베리 같은 향'],
+  umami: ['#f8ac96', 'umami', 'Savory, like a good broth', '진한 국물처럼 깊은 맛'],
+  peat_smoky: ['#f27e48', 'peat & smoke', 'Like the smoke of a campfire', '모닥불처럼 피어나는 연기 향'],
+  acidity: ['#f2e270', 'acidity', 'Tart, like lemon', '레몬처럼 새콤한 맛'],
+  yeast_earthy: ['#d6b68c', 'yeast & earth', 'Like fresh bread or damp earth', '갓 구운 빵이나 흙 같은 향'],
+  spicy: ['#e2705c', 'spice', 'Like pepper or cinnamon', '후추나 계피 같은 알싸한 향'],
+} as const satisfies Partial<Record<FlavorAxis, readonly [string, string, string, string]>>;
 export type Taste = keyof typeof TASTE;
 export const TASTES = Object.keys(TASTE) as Taste[];
-export const tasteName = (t: Taste): string => tr(TASTE[t][0], TASTE[t][1]);
-export const tasteColor = (t: Taste): string => TASTE[t][2];
+// 리뷰와 같은 이름. 한국어는 좁은 자리에서도 한 덩어리로 읽히게 가운뎃점에 붙여 쓴다("꽃·허브")
+export const tasteName = (t: Taste): string => (getLang() === 'ko' ? AXIS_INFO[t].label.replace(/ · /g, '·') : AXIS_INFO[t].label);
+export const tasteColor = (t: Taste): string => TASTE[t][0];
+export const tasteHint = (t: Taste): string => tr(TASTE[t][2], TASTE[t][3]);
 export const PICKS = 3; // 고르는 맛의 수
 const isTaste = (v: unknown): v is Taste => TASTES.includes(v as Taste);
 
-// 기기에 저장해 둔 맛 읽기 — 깨졌거나 이제 없는 맛이 섞여 있으면 고르기 전으로
-export function readTastes(raw: string | null): Taste[] {
-  try {
-    const v: unknown = JSON.parse(raw ?? 'null');
-    const picks = Array.isArray(v) ? [...new Set<unknown>(v)].filter(isTaste) : [];
-    return picks.length === PICKS ? picks : [];
-  } catch { return []; }
+// 맛을 꿀·커피 같은 낱말로 고르던 때에 저장한 답 → 지금 항목. 앞의 것일수록 가깝다
+const WORDS: Record<string, Taste[]> = {
+  honey: ['sweet', 'floral_herbal', 'fruity'], citrus: ['acidity', 'fruity', 'floral_herbal'], coffee: ['nutty_roasted', 'body', 'spicy'], orchard: ['fruity', 'acidity', 'floral_herbal'],
+  vanilla: ['oak_vanilla', 'sweet', 'body'], chocolate: ['nutty_roasted', 'sweet', 'body'], peach: ['fruity', 'sweet', 'floral_herbal'], caramel: ['oak_vanilla', 'sweet', 'nutty_roasted'],
+  campfire: ['peat_smoky', 'yeast_earthy', 'spicy'], berry: ['fruity', 'acidity', 'sweet'], nuts: ['nutty_roasted', 'yeast_earthy', 'body'], raisin: ['fruity', 'sweet', 'spicy'],
+};
+// 셋이 서로 다른 항목이 되는 길 가운데 가장 가까운 것
+function renew([a, b, c]: string[]): Taste[] {
+  const ways = WORDS[a].flatMap((x, i) => WORDS[b].flatMap((y, j) => WORDS[c].map((z, k) => ({ picks: [x, y, z], far: i + j + k }))));
+  return ways.filter((w) => new Set(w.picks).size === PICKS).sort((x, y) => x.far - y.far)[0]?.picks ?? [];
 }
 
-// ── 술 ── 공식 시음 노트나 널리 알려진 평에 나오는 대표 맛만 적는다. 도감 소개 글은 리뷰 한 건이라 그것만 믿지 않고,
-// 처음 마신 사람이 느끼기 어려운 희미한 맛은 뺀다. 똑같이 어울리면 앞에 있는 술을 먼저 보여 준다
-const ROWS: [string, string][] = [
-  ['beer_3101', 'citrus'], ['beer_2619', 'coffee caramel'], ['beer_2618', 'coffee'], ['beer_13305', 'citrus'], ['beer_2817', 'orchard citrus'],
-  ['beer_2818', 'orchard'], ['beer_0588', 'raisin caramel'], ['beer_18363', 'raisin caramel'], ['beer_0802', 'citrus'], ['beer_07217', 'peach'],
-  ['beer_07567', 'berry'], ['beer_20313', 'honey'], ['beer_22960', 'chocolate'], ['beer_1492', 'campfire'], ['beer_2982', 'caramel nuts'],
-  ['beer_24288', 'vanilla'], ['beer_1984', 'chocolate caramel coffee'],
-
-  ['wine_030728', 'orchard citrus'], ['wine_033554', 'citrus'], ['wine_114347', 'citrus'], ['wine_072420', 'berry'], ['wine_037250', 'berry'],
-  ['wine_124788', 'honey peach'], ['sake_0474', 'orchard'], ['sake_0010', 'orchard'], ['wine_069666', 'berry chocolate'],
-  ['wine_069275', 'berry vanilla'], ['wine_098238', 'orchard peach vanilla'], ['wine_037440', 'honey nuts raisin caramel'],
-  ['wine_005240', 'raisin chocolate'], ['wine_038911', 'honey nuts caramel raisin'], ['wine_050448', 'coffee berry vanilla'],
-  ['wine_092651', 'citrus orchard vanilla'], ['wine_049252', 'orchard vanilla'], ['wine_094598', 'vanilla orchard'],
-  ['wine_093940', 'vanilla berry'], ['wine_110907', 'vanilla berry'], ['wine_080169', 'orchard citrus'],
-  ['wine_087743', 'caramel nuts raisin'], ['wine_063758', 'peach honey citrus'], ['wine_055559', 'berry'],
-
-  ['whisky_wd_0547', 'honey nuts raisin'], ['whisky_wp_0329', 'vanilla caramel'], ['whisky_0777', 'caramel campfire vanilla'],
-  ['jpwhisky_001', 'honey citrus'], ['whisky_1260', 'orchard caramel'], ['whisky_wd_0695', 'raisin caramel vanilla'],
-  ['whisky_0731', 'caramel honey vanilla'], ['whisky_wp_0438', 'citrus chocolate caramel'], ['whisky_wp_0152', 'honey vanilla chocolate'],
-  ['whisky_wp_0262', 'honey vanilla'], ['whisky_wp_0113', 'vanilla caramel'], ['whisky_wd_0273', 'campfire honey citrus'],
-  ['whisky_wd_0467', 'vanilla honey nuts chocolate'], ['whisky_wp_0395', 'campfire'], ['whisky_wp_0293', 'campfire caramel raisin'],
-  ['whisky_wd_0162', 'campfire citrus'], ['whisky_wp_0231', 'honey caramel vanilla citrus peach'],
-  ['whisky_wd_0582', 'chocolate coffee caramel raisin citrus'], ['whisky_1197', 'vanilla caramel nuts honey orchard'],
-  ['whisky_wp_0002', 'honey vanilla'], ['whisky_wd_0561', 'vanilla honey'],
-  ['whisky_wd_0186', 'chocolate nuts berry citrus'],
-];
-
-export interface Glass extends Starter { tastes: Taste[] }
-export const GLASSES: Glass[] = ROWS.flatMap(([id, tastes]) => {
-  const d = drinkOf(id);
-  return d ? [{ ...d, tastes: tastes.split(' ') as Taste[] }] : [];
-});
-export const shared = (g: Glass, picks: Taste[]): Taste[] => picks.filter((t) => g.tastes.includes(t));
+// 기기에 저장해 둔 맛 읽기 — 깨졌거나 모르는 맛이 섞여 있으면 고르기 전으로
+export function readTastes(raw: string | null): Taste[] {
+  try {
+    const v: unknown = JSON.parse(raw ?? 'null'), all = Array.isArray(v) ? [...new Set<unknown>(v)] : [];
+    if (all.length !== PICKS) return [];
+    if (all.every(isTaste)) return all;
+    return all.every((w): w is string => typeof w === 'string' && Object.hasOwn(WORDS, w)) ? renew(all) : [];
+  } catch { return []; }
+}
 
 // ── 글 ── 맛 이름은 그 맛의 색으로, 드신 술의 이름(drank)은 별의 금색으로 칠할 수 있게 조각으로 나눈 문장(components/TasteText.tsx)
 export type Words = (string | { taste: Taste; text: string } | { drank: string })[];
 export const plain = (words: Words): string => words.map((w) => (typeof w === 'string' ? w : 'drank' in w ? w.drank : w.text)).join('');
-// head = 문장이나 목록의 첫머리(영어는 대문자로 시작한다)
-export const inline = (t: Taste, head = false): string => (head || getLang() === 'ko' ? tasteName(t) : tasteName(t).toLowerCase());
+// 문장이나 목록에 넣는 이름. head = 첫머리(영어는 대문자로 시작한다)
+export function inline(t: Taste, head = false): string {
+  if (getLang() === 'ko') return tasteName(t);
+  const said = TASTE[t][1];
+  return head ? said[0].toUpperCase() + said.slice(1) : said;
+}
 
 // "맥주 · 5.3도", "위스키 · 43도", 추정치면 "와인 · 약 14도". 도수를 모르면 주종만
 export function catLine(g: HasAbv): string {

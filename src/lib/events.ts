@@ -10,6 +10,7 @@ export type BusEvents = {
   'bu-data-updated': void;
   'bu-atlas-updated': void; // 도감 국가 요약이 서버 값으로 바뀜(data/atlas.ts)
   'bu-favorites-updated': void; // 관심(★) 집합이 바뀜(collection/favorites.ts)
+  'bu-ratings-updated': void; // 내가 리뷰에 매긴 점수가 바뀜(reviews/mine.ts)
 };
 
 type Handler<T> = (payload: T) => void;

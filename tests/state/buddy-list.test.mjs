@@ -67,17 +67,17 @@ afterEach(async () => { await unmount(); BU.resetTasted([]); setLang('en'); });
 const Find = () => (useBU().st.tab === 'find' ? React.createElement(FindScreen) : null);
 const start = () => mount(WelcomeScreen, UniverseScreen, Find, ListBuddy);
 const go = (get, patch) => act(async () => { get().set(patch); });
-// 가입해서 꿀·견과·캐러멜을 고르고 내 우주로 들어가기를 누르는 데까지
+// 가입해서 단맛·과일향·꽃 허브를 고르고 내 우주로 들어가기를 누르는 데까지
 async function enter(get) {
   const real = globalThis.setTimeout;
   globalThis.setTimeout = (f, wait = 0, ...rest) => real(f, wait / 20, ...rest); // 바다가 물러나 맛의 별이 뜨기를 기다리는 시간은 빨리 감는다
   try {
     await act(async () => { await get().socialLogin('kakao', '밤산책'); });
     await act(async () => { get().set({ introOn: false }); });
-    assert.ok(!button('꿀'), '바다가 물러나는 동안에는 아직 뜨지 않는다');
+    assert.ok(!button('단맛'), '바다가 물러나는 동안에는 아직 뜨지 않는다');
     await settle(2400);
   } finally { globalThis.setTimeout = real; }
-  for (const taste of ['꿀', '견과', '캐러멜']) await press(taste);
+  for (const taste of ['단맛', '과일향', '꽃·허브']) await press(taste);
   await press('내 우주로 들어가기');
 }
 async function toSky(get) { await enter(get); await arrive(MEET_MS.sky, 1); await settle(); }
@@ -92,7 +92,7 @@ const WHERE = {
 };
 const drawn = () => Object.keys(WHERE).filter((k) => { const p = findProps(WHERE[k]); return p && styleOf(p).opacity === 1; });
 const speech = () => findProps((p) => p.on === true && typeof p.text === 'string' && !('reply' in p))?.text ?? null; // 탐색 탭의 머리에서 피어 있는 말(Speech)
-const LIKED = '꿀, 견과, 캐러멜에\n어울리는 바틀이에요!', BASIC = '처음 마시기 좋은\n바틀을 모아 뒀어요!';
+const LIKED = '단맛, 과일향, 꽃·허브에\n어울리는 바틀이에요!', BASIC = '처음 마시기 좋은\n바틀을 모아 뒀어요!';
 
 // 기기의 뒤로가기(Android). 화면이 가로챘으면 true
 const onBack = [];
@@ -214,14 +214,14 @@ test('탐색 탭에서 맛을 바꾸면 새로 고른 셋이 앉아 있는 길�
   await press('맛 바꾸기');
   await settle(280);
   assert.equal(speech(), null);
-  await press('캐러멜');
-  await press('모닥불');
+  await press('꽃·허브');
+  await press('피트·스모크');
   await press('추천 바틀 보기');
-  assert.deepEqual([get().st.welcome, get().st.tab, get().st.tastes, drawn(), speech()], ['gather', 'find', ['honey', 'nuts', 'campfire'], ['seat'], null]);
+  assert.deepEqual([get().st.welcome, get().st.tab, get().st.tastes, drawn(), speech()], ['gather', 'find', ['sweet', 'fruity', 'peat_smoky'], ['seat'], null]);
   assert.equal(rolled._v === 0, true, '길잡이가 보이게 맨 위로 올린다');
   assert.deepEqual([await goBack(), get().st.welcome], [true, 'gather'], '모이는 도중에 끊기지 않는다');
   await arrive(MEET_MS.list, 1);
-  assert.deepEqual([get().st.welcome, drawn(), speech()], [null, ['seat'], '꿀, 견과, 모닥불에\n어울리는 바틀이에요!']);
+  assert.deepEqual([get().st.welcome, drawn(), speech()], [null, ['seat'], '단맛, 과일향, 피트·스모크에\n어울리는 바틀이에요!']);
 });
 
 test('이번 주의 술을 권하던 길잡이를 누르면 탐색 탭이 그 바틀부터 보여 준다', async (t) => {

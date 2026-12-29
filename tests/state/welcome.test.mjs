@@ -31,7 +31,7 @@ const { forgetGuides } = await import('../../src/data/guides.ts');
 const { bus } = await import('../../src/lib/events.ts');
 const { basicSections, pickSections } = await import('../../src/data/bottleGuide.ts');
 const { catLine, plain } = await import('../../src/data/tastes.ts');
-const { displayName } = await import('../../src/data/names.ts');
+const { displayName, listName } = await import('../../src/data/names.ts');
 const { clearEvents, readEvents } = await import('../../src/analytics/events.ts');
 const { clearSession, setSession } = await import('../../src/auth/session.ts');
 const { setLang } = await import('../../src/i18n/index.ts');
@@ -94,23 +94,23 @@ test('새 계정은 앞 계정의 기록을 이어받지 않는다 — 기록을
 });
 
 // ── 맛 셋 → 내 우주 → 길잡이 → 탐색 탭 ──
-const PICKS = ['honey', 'nuts', 'caramel'], NEW = { hidden: new Set(), tasted: [] };
+const PICKS = ['sweet', 'fruity', 'floral_herbal'], NEW = { hidden: new Set(), tasted: [] };
 const ENTER = '내 우주로 들어가기', OFFER = '어울리는 바틀을 골라 뒀어요\n저를 눌러 보세요!';
 const TALK_MS = 700; // 앞 화면이 걷히고 길잡이가 말을 걸 때까지
 // App.tsx 처럼 탐색 탭을 띄운다 — 그 위에 상세가 열려도 남아 있다
 const Find = () => (useBU().st.tab === 'find' ? React.createElement(FindScreen) : null);
 // 목록 한 줄의 접근성 이름
-const rowName = ({ drink: d, why, had }) => [displayName(d.names), catLine(d), plain(why), had && '마셔 봤어요'].filter(Boolean).join(', ');
+const rowName = ({ drink: d, why, had }) => [listName(d.names, d.cat), catLine(d), plain(why), had && '마셔 봤어요'].filter(Boolean).join(', ');
 const rowsOf = (sections) => sections.flatMap((s) => s.rows);
 const stored = (get) => db.getTastes(accountId(get().st.profile)).then(JSON.parse);
 const goBack = (get) => act(async () => { assert.equal(backStep(get().st, get().set, () => {}), true); });
 const ALL = [WelcomeScreen, UniverseScreen, Find, ListBuddy];
-// 가입해서 꿀·견과·캐러멜을 고르고 내 우주에 들어가는 데까지, 거기서 길잡이를 눌러 탐색 탭을 여는 데까지
+// 가입해서 단맛·과일향·꽃 허브를 고르고 내 우주에 들어가는 데까지, 거기서 길잡이를 눌러 탐색 탭을 여는 데까지
 async function toSky(get, name) {
   await signUp(get, name);
   await act(async () => { get().set({ introOn: false }); });
-  if (!button('꿀')) await settle(1560); // 움직임이 켜져 있으면 바다가 물러난 뒤에 맛의 별이 뜬다
-  for (const taste of ['꿀', '견과', '캐러멜']) await press(taste);
+  if (!button('단맛')) await settle(1560); // 움직임이 켜져 있으면 바다가 물러난 뒤에 맛의 별이 뜬다
+  for (const taste of ['단맛', '과일향', '꽃·허브']) await press(taste);
   await press(ENTER);
 }
 const toList = async (get, name) => { await toSky(get, name); await press('바틀 길잡이'); };
@@ -123,15 +123,16 @@ test('새 계정: 이름을 정하면 바로 맛 고르기. 다시 누르면 취
   assert.deepEqual([get().st.profile.name, get().st.welcome], ['밤산책', 'sea']);
   assert.ok(!text().includes('기억에 남는') && !button('이전'), '다른 것은 묻지 않는다');
   assert.ok(text().includes('어떤 맛을 좋아하세요?') && text().includes('하늘에서 세 가지를 골라 주세요'));
-  await press('꿀');
-  await press('견과');
-  assert.ok(text().includes('하나만 더 골라 주세요') && !button(ENTER));
-  await press('견과');
-  assert.ok(text().includes('두 가지 더 골라 주세요'));
-  await press('견과');
-  await press('캐러멜');
-  assert.ok(text().includes('셋이 이어졌어요'));
-  assert.equal(button('모닥불'), null, '넷째는 고를 수 없다');
+  await press('단맛');
+  assert.ok(text().includes('꿀이나 캐러멜 같은 단맛') && !text().includes('하늘에서 세 가지를'), '고르면 어떤 맛인지 쉬운 예를 보여 준다');
+  await press('과일향');
+  assert.ok(text().includes('사과나 복숭아, 베리 같은 향') && !text().includes('꿀이나 캐러멜') && !button(ENTER));
+  await press('과일향');
+  assert.ok(text().includes('두 가지 더 골라 주세요') && !text().includes('사과나 복숭아'), '빼면 몇 가지 남았는지로');
+  await press('과일향');
+  await press('꽃·허브');
+  assert.ok(text().includes('꽃이나 풀잎 같은 향긋함') && button(ENTER));
+  assert.equal(button('피트·스모크'), null, '넷째는 고를 수 없다');
 
   const go = button(ENTER);
   await act(async () => { go.onPress(); go.onPress(); });
@@ -148,8 +149,30 @@ test('새 계정: 이름을 정하면 바로 맛 고르기. 다시 누르면 취
   assert.ok(text().includes(OFFER) && hasMet(), '골라 둔 바틀이 있다고 말을 건다');
   await press('바틀 길잡이');
   assert.deepEqual([get().st.tab, get().st.page, get().st.finding, get().st.newcomer], ['find', null, null, false]);
-  assert.ok(text().includes('꿀, 견과, 캐러멜에\n어울리는 바틀이에요!') && text().includes('좋아하는 맛으로 찾은 술'));
+  assert.ok(text().includes('단맛, 과일향, 꽃·허브에\n어울리는 바틀이에요!') && text().includes('좋아하는 맛으로 찾은 술'));
   for (const row of rowsOf(pickSections(PICKS, NEW))) assert.ok(button(rowName(row)), rowName(row));
+});
+
+test('고른 맛의 쉬운 예는 잠시 뒤 몇 가지 남았는지로 돌아간다. 이미 고른 맛으로 다시 열 때는 보여 주지 않는다', async () => {
+  const get = await mount(...ALL), real = globalThis.setTimeout, later = () => settle(3600);
+  await signUp(get);
+  await act(async () => { get().set({ introOn: false }); });
+  globalThis.setTimeout = (f, wait = 0, ...rest) => real(f, wait / 20, ...rest); // 기다리는 시간은 빨리 감는다
+  try {
+    await press('효모·흙');
+    assert.ok(text().includes('갓 구운 빵이나 흙 같은 향'));
+    await later();
+    assert.ok(text().includes('두 가지 더 골라 주세요') && !text().includes('갓 구운 빵'));
+    await press('산미'); await press('스파이시');
+    assert.ok(text().includes('후추나 계피 같은 알싸한 향') && button(ENTER));
+    await later();
+    assert.ok(text().includes('셋이 이어졌어요') && button(ENTER));
+  } finally { globalThis.setTimeout = real; }
+  await press(ENTER);
+  await press('바틀 길잡이');
+  await press('맛 바꾸기');
+  await settle(OPEN_MS);
+  assert.ok(text().includes('셋이 이어졌어요') && !text().includes('같은 알싸한 향'));
 });
 
 test('탐색 탭에서 상세를 보고 오면 보던 목록 그대로고, 거기서 기록하면 우주에 별이 뜬다. 추천을 봤으니 하늘에서 다시 권하지 않는다', async () => {
@@ -187,11 +210,11 @@ test('온보딩을 하다 앱을 끄면 다음에 그 장면에서 이어 간다
   assert.deepEqual([get().st.introOn, get().st.welcome, get().st.profile.name], [false, 'sea', '밤산책'], '맛 고르기');
   assert.ok(text().includes('어떤 맛을 좋아하세요?') && !text().includes('이 우주의 주인은'));
 
-  await press('꿀');
+  await press('단맛');
   get = await restart(...ALL);
   assert.ok(get().st.welcome === 'sea' && text().includes('하늘에서 세 가지를 골라 주세요'), '다 고르기 전에 껐으면 처음부터 고른다');
 
-  for (const taste of ['꿀', '견과', '캐러멜']) await press(taste);
+  for (const taste of ['단맛', '과일향', '꽃·허브']) await press(taste);
   await press(ENTER);
   get = await restart(...ALL);
   assert.deepEqual([get().st.page, get().st.welcome, get().st.newcomer, get().st.tastes], [null, null, true, PICKS], '내 우주');
@@ -245,7 +268,7 @@ test('온보딩을 하다 말고 다른 기기에서 별을 띄웠으면, 맛을
   const get = await mount(...ALL);
   await signUp(get);
   await act(async () => { get().set({ introOn: false }); get().markTasted({ id: 'whisky_1260', iso: '826', cat: 'whisky', cl: 'light', abv: 40, n: 'Glenfiddich 12 year old', at: 1 }); });
-  for (const taste of ['꿀', '견과', '캐러멜']) await press(taste);
+  for (const taste of ['단맛', '과일향', '꽃·허브']) await press(taste);
   await press(ENTER);
   assert.deepEqual([get().st.welcome, get().st.tastes, !!button('바틀 길잡이')], [null, PICKS, true]);
   assert.ok(text().includes('밤산책의 우주') && text().includes('별 1개'));
@@ -332,19 +355,19 @@ test('탐색 탭에서 맛을 바꾸면 그 자리에서 목록과 길잡이의 
   await press('맛 바꾸기');
   await settle(OPEN_MS);
   assert.ok(text().includes('셋이 이어졌어요') && button('닫기') && !button('건너뛰기') && !button('이전'), '고른 맛이 켜진 채로 열린다');
-  await press('캐러멜');
+  await press('꽃·허브');
   await press('닫기');
   assert.deepEqual([get().st.welcome, get().st.tab, get().st.tastes], [null, 'find', PICKS]);
 
   await press('맛 바꾸기');
   await settle(OPEN_MS);
-  await press('캐러멜');
-  await press('모닥불');
+  await press('꽃·허브');
+  await press('피트·스모크');
   assert.ok(!button(ENTER), '이미 내 우주에 있다');
   await press('추천 바틀 보기');
   assert.deepEqual([get().st.welcome, get().st.tab], [null, 'find']);
-  assert.deepEqual(await stored(get), ['honey', 'nuts', 'campfire']);
-  assert.ok(text().includes('꿀, 견과, 모닥불에\n어울리는 바틀이에요!') && button(rowName(rowsOf(pickSections(['honey', 'nuts', 'campfire'], NEW))[0])));
+  assert.deepEqual(await stored(get), ['sweet', 'fruity', 'peat_smoky']);
+  assert.ok(text().includes('단맛, 과일향, 피트·스모크에\n어울리는 바틀이에요!') && button(rowName(rowsOf(pickSections(['sweet', 'fruity', 'peat_smoky'], NEW))[0])));
 });
 
 test('맛을 고르지 않았으면 탐색 탭에서 길잡이가 묻고, 말풍선 아래의 버튼으로 고른다. 입문 바틀은 바로 볼 수 있다', async () => {
@@ -360,10 +383,10 @@ test('맛을 고르지 않았으면 탐색 탭에서 길잡이가 묻고, 말풍
   await press('추천');
   await press('맛 세 가지 고르기');
   await settle(OPEN_MS);
-  for (const taste of ['초콜릿', '커피', '건포도']) await press(taste);
+  for (const taste of ['견과·로스팅', '바디감', '오크·바닐라']) await press(taste);
   await press('추천 바틀 보기');
-  assert.deepEqual([get().st.tab, get().st.tastes], ['find', ['chocolate', 'coffee', 'raisin']]);
-  assert.ok(text().includes('초콜릿, 커피, 건포도에\n어울리는 바틀이에요!') && !text().includes(ask) && !button('맛 세 가지 고르기') && button('맛 바꾸기'));
+  assert.deepEqual([get().st.tab, get().st.tastes], ['find', ['nutty_roasted', 'body', 'oak_vanilla']]);
+  assert.ok(text().includes('고르신 맛에\n어울리는 바틀이에요!') && !text().includes(ask) && !button('맛 세 가지 고르기') && button('맛 바꾸기'));
 });
 
 test('별이 생긴 뒤에도 바틀 길잡이는 하늘에 떠 있다. 별의 카드나 지구본을 볼 때는 물러난다', async () => {
@@ -431,9 +454,9 @@ test('Android 뒤로가기: 온보딩의 맛 고르기는 첫 장면이라 가�
     const get = await mount(...ALL);
     await signUp(get);
     await act(async () => { get().set({ introOn: false }); });
-    await press('꿀');
+    await press('단맛');
     assert.equal(on.length, 0);
-    for (const taste of ['견과', '캐러멜']) await press(taste);
+    for (const taste of ['과일향', '꽃·허브']) await press(taste);
     await press(ENTER);
     assert.deepEqual([get().st.page, get().st.welcome, on.length], [null, null, 0], '들어온 뒤에는 앱의 뒤로가기로 돌려준다');
     await press('바틀 길잡이');

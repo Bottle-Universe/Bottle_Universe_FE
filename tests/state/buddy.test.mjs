@@ -143,24 +143,29 @@ const intros = (picks) => [
 ];
 
 test('이름이 들어가는 말도 두 줄 안에 들어간다 — 하늘의 첫인사와 탐색 탭의 머리', () => {
-  for (const [lang, most] of [['ko', 18], ['en', 28]]) {
+  for (const [lang, most, sky] of [['ko', 18, 22], ['en', 28, 28]]) { // 탐색 탭의 말풍선은 길잡이 옆이라 하늘에서보다 좁다
     setLang(lang);
-    const fit = (name, said) => { const lines = said.split('\n'); assert.ok(lines.length === 2 && lines.every((l) => l.length <= most), `${lang} ${name} ${said}`); };
-    for (const picks of TRIPLES) for (const [name, said] of [...(picks.length ? [['liked', liked({ picks })]] : []), ...intros(picks)]) fit(`${name} ${picks}`, said);
+    const fit = (name, said, max = most) => { const lines = said.split('\n'); assert.ok(lines.length === 2 && lines.every((l) => l.length <= max), `${lang} ${name} ${said}`); };
+    for (const picks of TRIPLES) { if (picks.length) fit(`liked ${picks}`, liked({ picks }), sky); for (const [name, said] of intros(picks)) fit(`${name} ${picks}`, said); }
     assert.equal(weeks().length, WEEK_FAMILIES.length + 4);
     for (const week of weeks()) fit(week, intro('pick', { picks: [], week }));
   }
   setLang('ko');
-  assert.deepEqual([liked({ picks: ['honey', 'nuts', 'caramel'] }), liked({ picks: ['honey', 'nuts', 'coffee'] })], ['꿀, 견과, 캐러멜을\n좋아하는군요!', '꿀, 견과, 커피를\n좋아하는군요!'], '받침에 맞춘 조사');
+  assert.deepEqual([liked({ picks: ['sweet', 'body', 'fruity'] }), liked({ picks: ['sweet', 'body', 'acidity'] })], ['단맛, 바디감, 과일향을\n좋아하는군요!', '단맛, 바디감, 산미를\n좋아하는군요!'], '받침에 맞춘 조사');
+  // 이름 셋이 길면 이름을 빼고 말한다 — 좁은 탐색 탭에서 먼저
+  const long = { picks: ['sweet', 'nutty_roasted', 'oak_vanilla'] }, longest = { picks: ['nutty_roasted', 'oak_vanilla', 'peat_smoky'] };
+  assert.deepEqual([liked(long), intro('pick', long)], ['단맛, 견과·로스팅, 오크·바닐라를\n좋아하는군요!', '고르신 맛에\n어울리는 바틀이에요!']);
+  assert.equal(liked(longest), '좋은 취향이네요!\n저도 좋아해요');
+  assert.ok(says('chat', about(longest)()).includes('고르신 맛에\n어울리는 바틀을 골라 뒀어요'));
 });
 
 test('탐색 탭의 머리 — 하늘에서 권한 이번 주의 술이 먼저, 그다음은 드신 술과 고른 맛 가운데 무엇으로 골랐는지', () => {
-  const picks = ['honey', 'nuts', 'caramel'];
+  const picks = ['sweet', 'fruity', 'body'];
   assert.equal(intro('pick', { picks, drunk: true, week: '화이트 와인' }), '화이트 와인이라면\n이런 바틀이 있어요!');
   assert.equal(intro('pick', { picks, week: '사케' }), '사케라면\n이런 바틀이 있어요!');
   assert.equal(intro('pick', { picks, drunk: true }), '드신 술과 고르신 맛을 보고\n골라 봤어요!');
   assert.equal(intro('pick', { picks: [], drunk: true }), '드신 술과 비슷한 술을\n골라 봤어요!');
-  assert.equal(intro('pick', { picks }), '꿀, 견과, 캐러멜에\n어울리는 바틀이에요!');
+  assert.equal(intro('pick', { picks }), '단맛, 과일향, 바디감에\n어울리는 바틀이에요!');
   assert.equal(intro('pick', { picks: [] }), '좋아하는 맛을 알려 주면\n바틀을 골라 드릴게요');
   setLang('en');
   assert.equal(intro('pick', { picks: [], week: 'IPA' }), 'For IPA,\nI’d start with these!');
@@ -182,9 +187,9 @@ test('별이 있는 하늘에서 가끔 이번 주의 술을 권한다. 그 말�
 });
 
 test('온보딩에서 맛을 고르고 들어온 하늘에서는, 골라 둔 바틀이 있다고 폴짝 뛰며 말하고 누를 때까지 권한다', () => {
-  const fresh = (over) => about({ fresh: true, picks: ['honey', 'nuts', 'caramel'], met: false, ...over }), PICKED = '어울리는 바틀을 골라 뒀어요\n저를 눌러 보세요!';
+  const fresh = (over) => about({ fresh: true, picks: ['sweet', 'fruity', 'body'], met: false, ...over }), PICKED = '어울리는 바틀을 골라 뒀어요\n저를 눌러 보세요!';
   const offers = says('offer', fresh()()), first = (part, over) => linesFor(part, fresh(over)).first;
-  assert.deepEqual(first('born').map((l) => l.text), ['반가워요!\n저는 바틀 길잡이예요', '꿀, 견과, 캐러멜을\n좋아하는군요!', PICKED]);
+  assert.deepEqual(first('born').map((l) => l.text), ['반가워요!\n저는 바틀 길잡이예요', '단맛, 과일향, 바디감을\n좋아하는군요!', PICKED]);
   for (const part of ['meet', 'born', 'back', 'moved']) for (const met of [true, false]) for (let seed = 1; seed <= 10; seed++) {
     shake(seeded(seed));
     const { first, next } = linesFor(part, fresh({ met })), at = `${part} ${met} ${seed}`, last = first.at(-1);
@@ -231,7 +236,7 @@ test('나타난 때에 맞는 말부터 한다 — 처음 만나면 자기소개
   }
   assert.ok(says('first', about()()).includes(linesFor('first', about({ empty: false })).first[0].text));
   assert.deepEqual([3, 9, 14, 20].map((hour) => says('greet', about({ hour })()).at(-1)), ['아직 안 잤어요?\n저도요', '좋은 아침이에요!', '좋은 오후예요!', '좋은 저녁이에요!']);
-  assert.ok(says('chat', about({ picks: ['honey', 'nuts', 'caramel'] })()).includes('꿀, 견과, 캐러멜에\n어울리는 바틀을 골라 뒀어요'));
+  assert.ok(says('chat', about({ picks: ['sweet', 'fruity', 'body'] })()).includes('단맛, 과일향, 바디감에\n어울리는 바틀을 골라 뒀어요'));
   assert.ok(says('chat', about()()).includes('좋아하는 맛을 알려 주면\n바틀을 골라 드릴게요'));
 });
 

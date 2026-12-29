@@ -29,6 +29,7 @@ import { weekPicks } from '../data/quests';
 import type { Starter } from '../data/starter';
 import { tr, useLang } from '../i18n';
 import { weekIndex } from '../lib/week';
+import { ratings } from '../reviews/mine';
 import { useBU } from '../state/store';
 import { C, NEON, ink } from '../theme/tokens';
 import { useAtlasInsets } from '../theme/useAtlasInsets';
@@ -36,25 +37,28 @@ import { useAtlasInsets } from '../theme/useAtlasInsets';
 type Shelf = 'pick' | 'basic';
 interface Head { title: string; note: string | null }
 type Item = { id: string; head: Head } | { id: string; row: GuideRow } | { id: string; group: Group };
-const SIDE = HEAD.side;
+const SIDE = HEAD.side, NONE: ReadonlySet<string> = new Set();
 
 export default function FindScreen() {
   const { st, set } = useBU(), insets = useAtlasInsets(), lang = useLang();
   const [view, setView] = useState<Shelf>('pick'), [only, setOnly] = useState<Cat | null>(null), searching = st.finding === 'name';
   const acct = accountId(st.profile);
 
-  // 상세의 ⋯ 메뉴에서 추천에서 뺀 술. 상세에서 돌아올 때마다 다시 읽는다
+  // 상세의 ⋯ 메뉴에서 추천에서 뺀 술. 상세에서 돌아올 때마다 다시 읽고, 그대로면 목록을 다시 만들지 않는다
   const [hidden, setHidden] = useState<ReadonlySet<string> | null>(null), covered = !!st.page;
   useEffect(() => {
     if (covered) return;
     let live = true;
-    db.getRecoFeedback(acct).then((fb) => { if (live) setHidden(new Set(Object.keys(fb).filter((id) => fb[id] === 'dislike'))); });
+    db.getRecoFeedback(acct).then((fb) => {
+      const next = new Set(Object.keys(fb).filter((id) => fb[id] === 'dislike'));
+      if (live) setHidden((had) => (had?.size === next.size && [...next].every((id) => had.has(id)) ? had : next));
+    });
     return () => { live = false; };
   }, [acct, covered]);
 
   // ── 무엇을 보여 줄지 ──
-  const wanted = useMemo(() => wantedIds(), [st.dataVersion]); // eslint-disable-line react-hooks/exhaustive-deps
-  const known = useMemo(() => ({ hidden: hidden ?? new Set<string>(), tasted: BU.tastedList(), likes: st.likes, wanted }), [hidden, st.dataVersion, st.likes, wanted]); // eslint-disable-line react-hooks/exhaustive-deps
+  const wanted = useMemo(() => wantedIds(), [st.dataVersion]), out = hidden?.size ? hidden : NONE; // eslint-disable-line react-hooks/exhaustive-deps
+  const known = useMemo(() => ({ hidden: out, tasted: BU.tastedList(), likes: st.likes, wanted, rated: ratings() }), [out, st.dataVersion, st.likes, wanted]); // eslint-disable-line react-hooks/exhaustive-deps
   const weekly = useMemo(() => weekPicks(), [st.dataVersion, lang, weekIndex(new Date())]); // eslint-disable-line react-hooks/exhaustive-deps
   const week = view === 'pick' ? weekly.find((q) => q.key === st.finding) ?? null : null; // 하늘의 길잡이가 권한 술
   const picks = useMemo(() => pickSections(st.tastes, known), [st.tastes, known, lang]); // eslint-disable-line react-hooks/exhaustive-deps

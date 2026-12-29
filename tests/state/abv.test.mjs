@@ -2,8 +2,8 @@
 import { test, afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { abvOf, abvText, averageAbv } from '../../src/data/abv.ts';
-import { GLASSES, catLine } from '../../src/data/tastes.ts';
-import { STARTERS } from '../../src/data/starter.ts';
+import { catLine } from '../../src/data/tastes.ts';
+import { FAMILIAR, starterOf } from '../../src/data/starter.ts';
 import { basicSections } from '../../src/data/bottleGuide.ts';
 import { skyFilters } from '../../src/three/skyFilters.ts';
 import { tasteProfile } from '../../src/analytics/taste.ts';
@@ -25,8 +25,8 @@ test('라벨의 도수를 아는 와인은 어디서 온 기록이든 그 값으
   assert.equal(abvText(wine(8, 'wine_124788')), '5.5%', '간치아 — 도감에는 8로 들어 있다');
   assert.equal(abvText(wine(14.5, 'wine_072420')), '13.5%', '옐로 테일 말벡');
   assert.equal(abvText(wine(null, 'wine_037440')), '20%', '도수가 빠진 기록도');
-  // 온보딩과 추천 목록에 나오는 와인은 모두 라벨 값이라 "약"이 붙지 않는다
-  const shown = [...STARTERS, ...GLASSES, ...basicSections({ hidden: new Set(), tasted: [] }).flatMap((s) => s.rows.map((r) => r.drink))].filter((d) => d.cat === 'wine');
+  // 앱에 이름을 적어 둔 와인은 모두 라벨 값이라 "약"이 붙지 않는다
+  const shown = [...FAMILIAR.filter((d) => starterOf(d.id)), ...basicSections({ hidden: new Set(), tasted: [] }).flatMap((s) => s.rows.map((r) => r.drink))].filter((d) => d.cat === 'wine');
   assert.ok(new Set(shown.map((d) => d.id)).size >= 25);
   for (const d of shown) assert.equal(abvOf(d)?.about, false, d.id);
 });

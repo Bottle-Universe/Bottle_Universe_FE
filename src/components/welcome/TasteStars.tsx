@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Defs, Line, LinearGradient, Path, Stop } from 'react-native-svg';
-import { PICKS, TASTES, tasteColor, tasteName } from '../../data/tastes';
+import { PICKS, TASTES, tasteColor, tasteHint, tasteName } from '../../data/tastes';
 import type { Taste } from '../../data/tastes';
 import { C } from '../../theme/tokens';
 import { FadePresence, ease, motionReduced } from '../Motion';
@@ -152,7 +152,7 @@ const TasteDot = React.memo(function TasteDot({ taste, path, move, lap, hit, on,
   );
   return (
     <Animated.View pointerEvents={onPress ? 'box-none' : 'none'} style={{ position: 'absolute', left: -x, top: -y, width: hit.w, height: hit.h, opacity: seen, transform: place }}>
-      <Pressable accessible={choosing} accessibilityRole="checkbox" accessibilityState={{ checked: on, disabled: !onPress }} accessibilityLabel={tasteName(taste)} disabled={!onPress}
+      <Pressable accessible={choosing} accessibilityRole="checkbox" accessibilityState={{ checked: on, disabled: !onPress }} accessibilityLabel={tasteName(taste)} accessibilityHint={tasteHint(taste)} disabled={!onPress}
         onPressIn={() => swell(1)} onPressOut={() => swell(0)} onPress={onPress && (() => onPress(taste))} style={{ flex: 1 }}>{art}</Pressable>
     </Animated.View>
   );

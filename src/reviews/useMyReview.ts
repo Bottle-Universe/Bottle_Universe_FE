@@ -3,6 +3,7 @@
 // (분석 중 본문을 고치면 이전 버전의 늦은 분석 결과는 백엔드가 content_version 으로 폐기한다.)
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Review, ReviewError, canReview, reviewApi } from './api';
+import { keepRating } from './mine';
 import { isSyncableId } from '../collection/api';
 
 const POLL_MS = 4000;
@@ -26,10 +27,13 @@ export function useMyReview(productId: string | null, enabled: boolean): MyRevie
   const seq = useRef(0); // 마지막으로 반영한 요청 순번 — 이보다 오래된 응답은 버린다
   const [tick, setTick] = useState(0);
 
-  const accept = useCallback((r: Review | null, mySeq: number) => {
-    if (mySeq !== seq.current) return;
+  const keep = useCallback((r: Review | null) => {
     setReview(r);
-  }, []);
+    if (productId) keepRating(productId, r); // 추천도 내가 매긴 점수를 바로 따르게
+  }, [productId]);
+  const accept = useCallback((r: Review | null, mySeq: number) => {
+    if (mySeq === seq.current) keep(r);
+  }, [keep]);
 
   useEffect(() => {
     setReview(null);
@@ -68,8 +72,8 @@ export function useMyReview(productId: string | null, enabled: boolean): MyRevie
     seq.current += 1; // 진행 중이던 로드·폴링 응답 무효화
     setLoading(false);
     setError(null);
-    setReview(r);
-  }, []);
+    keep(r);
+  }, [keep]);
 
   const reload = useCallback(() => setTick((t) => t + 1), []);
 

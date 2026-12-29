@@ -10,6 +10,13 @@ export interface Rename extends Names { id: string }
 // 지금 앱 언어로 보여 줄 이름
 export const displayName = (b: Names): string => (getLang() === 'ko' ? b.nk : b.ne) || b.n;
 
+// 권하는 목록에 적는 이름 — 와인은 빈티지와 산지를 뺀다("Cloudy Bay 2014 Sauvignon Blanc (Marlborough)" → "Cloudy Bay Sauvignon Blanc").
+// 해마다 새로 나오는 술이라 점수가 있는 몇 해 전 것을 그대로 적으면 못 구하는 술로 보인다. 상세에는 이름 전체가 나온다
+export function listName(b: Names, cat: string): string {
+  const name = displayName(b);
+  return (cat === 'wine' && name.replace(/\([^)]*\)|\b(NV|(19|20)\d{2})\b/g, ' ').replace(/\s+/g, ' ').trim()) || name;
+}
+
 // 표시 이름 옆에 작게 붙일 이름. 표시 이름과 같으면(띄어쓰기·대소문자·전각 차이만 있어도) 빈 문자열
 // 라벨이 한자·가나·한글이면 병과 대조할 수 있게 라벨 이름, 로마자면 영어 이름이다. 로마자 원래 이름은 출처마다 적는 법이
 // 달라('The Macallan Double Cask 12 year old', 'Macallan 12 Double Cask') 한 가지로 정리한 영어 이름을 쓴다.
