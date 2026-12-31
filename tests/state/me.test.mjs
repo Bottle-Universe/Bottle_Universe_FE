@@ -53,6 +53,15 @@ test('탭은 다섯 — 우주·기록·스캔·탐색·프로필. 가운데의 
   for (const { label, key } of bar.tabs) { await press(label); assert.deepEqual([get().st.tab, on()], [key, [label]]); }
 });
 
+test('다른 화면에 덮여 있는 동안 탭 바는 그려져 있되 누르거나 읽을 수 없다', async () => {
+  let cover; await mount(() => { const [covered, set] = React.useState(false); cover = (v) => act(async () => { set(v); }); return React.createElement(TabBar, { covered }); });
+  assert.ok(button('기록'));
+  await cover(true);
+  assert.ok(!button('기록') && text().includes('기록'), text());
+  await cover(false);
+  assert.ok(button('기록'));
+});
+
 test('로그인 전, 기록도 없으면 — 게스트와 로그인 권유만. 셀 것이 없어 목록은 없다', async () => {
   const get = await open();
   assert.ok(text().includes('게스트') && text().includes('아직 시음 기록이 없어요') && text().includes('로그인하면'), text());

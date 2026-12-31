@@ -306,11 +306,11 @@ export default function DetailScreen() {
         scrolled={bar.scrolled}
       />
 
-      <Swap id={menuOn && hasMenu ? 'menu' : null} dy={-8} sink={-6} ms={220} out={140} style={[StyleSheet.absoluteFill, { zIndex: 5 }]}>
+      <Swap id={menuOn && hasMenu ? 'menu' : null} modal dy={-8} sink={-6} ms={220} out={140} style={[StyleSheet.absoluteFill, { zIndex: 5 }]}>
         <DetailMenu items={menuItems} onClose={closeMenu} />
       </Swap>
 
-      <Swap id={reviewOn && syncable ? 'review' : null} sheet style={[StyleSheet.absoluteFill, { zIndex: 10 }]}>
+      <Swap id={reviewOn && syncable ? 'review' : null} sheet modal style={[StyleSheet.absoluteFill, { zIndex: 10 }]}>
         <ReviewSheet
           productId={d.id}
           name={d.ko}
@@ -491,7 +491,6 @@ function DetailMenu({ items, onClose }: { items: MenuItem[]; onClose: () => void
           position: 'absolute', top: 104, right: 16, width: 248, padding: 6, borderRadius: 16,
           backgroundColor: C.sheet, borderWidth: 1, borderColor: C.neutral200, ...shadow.lg,
         }}
-        accessibilityViewIsModal
       >
         {asking ? (
           <View style={{ padding: 10, gap: 10 }}>

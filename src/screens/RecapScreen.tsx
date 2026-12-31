@@ -18,7 +18,7 @@ import { getSession } from '../auth';
 import { BU } from '../data/bottles';
 import type { TastedRecord } from '../data/bottles';
 import { heroesOf } from '../recap/heroes';
-import { clearRecap, makeRecap, prepare } from '../recap/make';
+import { clearRecap, intact, makeRecap, prepare } from '../recap/make';
 import type { Cast, Job, Recap } from '../recap/make';
 import { useBU } from '../state/store';
 import { C, paper, shadow } from '../theme/tokens';
@@ -45,6 +45,7 @@ export default function RecapScreen() {
   const close = () => set({ page: null });
 
   const make = () => {
+    stop();
     const of: Cast = { records, likes, heroes };
     setMade(null); setPct(0); v.setValue(0); setStep('making');
     const mine: Job = job.current = makeRecap({
@@ -65,16 +66,16 @@ export default function RecapScreen() {
   // 시트는 뒤에 그대로 둔다 — 밤하늘이 그 위로 덮였다가, 취소하면 고르던 상태로 돌아온다
   return (
     <>
-      <Setup heroes={heroes.flatMap((id) => records.find((r) => r.id === id) ?? [])} onHeroes={records.length < CHOOSE ? undefined : () => { setPicked(heroes); setPicking(true); }} onClose={close} ready={ready} onMake={ready ? () => setStep('ready') : make} />
-      <Swap id={picking ? 'heroes' : null} dy={28} sink={20} ms={360} out={220} style={StyleSheet.absoluteFill}>
+      <Setup heroes={heroes.flatMap((id) => records.find((r) => r.id === id) ?? [])} onHeroes={records.length < CHOOSE ? undefined : () => { setPicked(heroes); setPicking(true); }} onClose={close} ready={ready} onMake={() => (ready && intact(made.recap) ? setStep('ready') : make())} />
+      <Swap id={picking ? 'heroes' : null} modal dy={28} sink={20} ms={360} out={220} style={StyleSheet.absoluteFill}>
         <View style={{ flex: 1, backgroundColor: C.night }}>
           <Cosmos />
           <HeroPicker records={records} likes={likes} picked={picked ?? []} onPick={setPicked} onBack={() => setPicking(false)} />
         </View>
       </Swap>
-      <Swap id={step === 'setup' ? null : 'stage'} dy={0} sink={0} ms={320} out={240} style={StyleSheet.absoluteFill}>
+      <Swap id={step === 'setup' ? null : 'stage'} modal dy={0} sink={0} ms={320} out={240} style={StyleSheet.absoluteFill}>
         {/* 화면 전체를 덮는 밤하늘. 만들기부터 보기까지 배경은 그대로 있고 내용만 넘어간다 */}
-        <View accessibilityViewIsModal style={{ flex: 1, backgroundColor: C.night }}>
+        <View style={{ flex: 1, backgroundColor: C.night }}>
           <Cosmos />
           <Swap id={step} dy={14} sink={0} ms={SHOW_MS} out={200} style={StyleSheet.absoluteFill}>
             {step === 'making' && <Making pct={pct} v={v} onCancel={() => { stop(); setStep('setup'); }} />}
@@ -100,7 +101,7 @@ export default function RecapScreen() {
 function Setup({ heroes, onHeroes, onClose, ready, onMake }: { heroes: TastedRecord[]; onHeroes?: () => void; onClose: () => void; ready: boolean; onMake: () => void }) {
   const { bottom } = useAtlasInsets();
   return (
-    <View accessibilityViewIsModal style={StyleSheet.absoluteFill}>
+    <View style={StyleSheet.absoluteFill}>
       <Veil color={paper(50)} onPress={onClose} />
       <Panel style={{
         position: 'absolute', left: 0, right: 0, bottom: 0, paddingBottom: bottom + 6,

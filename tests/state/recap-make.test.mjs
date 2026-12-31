@@ -34,7 +34,7 @@ native.BuVideo = {
   glyph: () => [4, 4, 1, 3],
   picture: (uri, _texts, px) => { act('picture', uri); if (!/\.(png|jpg)$/.test(uri) && !fs.files.has(uri)) return []; px.fill(255, 0, 240 * 792 * 4); for (let y = 20; y < 780; y++) for (let x = 80; x < 160; x++) px.fill(30, (y * 240 + x) * 4, (y * 240 + x) * 4 + 3); return [240, 792]; }, // 흰 바탕의 병
 };
-const { clearRecap, makeRecap, prepare, silence } = await import('../../src/recap/make.ts');
+const { clearRecap, intact, makeRecap, prepare, silence } = await import('../../src/recap/make.ts');
 const { filmOf, nameOf } = await import('../../src/recap/film.ts');
 const { daysOf, toStars } = await import('../../src/recap/stars.ts');
 const { heroesOf } = await import('../../src/recap/heroes.ts');
@@ -135,6 +135,14 @@ test('화면을 닫으면 받던 사진도 남지 않는다', async (t) => {
   assert.deepEqual([all, [...fs.files, ...fs.folders]], [[], []]);
 });
 
+test('미리 받는 사이에 화면을 닫으면 나머지 사진은 주소도 묻지 않는다', async () => {
+  const records = sample(60), stars = toStars(records), slow = gate(), calls = photos(slow.promise);
+  prepare({ records, heroes: heroesOf(records) });
+  await until(() => calls.length);
+  clearRecap(); slow.open(); await sleep(40);
+  assert.equal(calls.length, new Set([...daysOf(stars).map((i) => stars[i].id), ...heroesOf(records)]).size, '먼저 물어 둔 것까지만');
+});
+
 test('사진이 늦으면 기다리다 말고 없는 대로 만든다', async () => {
   const slow = gate(); hurry = true;
   try {
@@ -175,6 +183,21 @@ test('사진을 기다리는 동안 그만두면 바로 멈춘다', async () => 
   assert.ok(Date.now() - from < 1000);
   slow.open(); await sleep(20);
   assert.deepEqual([kept(), names(), glStub.contexts], [[], ['cancel'], { made: 1, gone: 1 }]);
+});
+
+test('소리를 섞는 동안 그만두거나 앱을 나가면 찍기 시작하지 않는다', async (t) => {
+  const { mix } = native.BuVideo; let slow; t.after(() => { native.BuVideo.mix = mix; });
+  native.BuVideo.mix = async (...a) => { await mix(...a); await slow.promise; };
+  const start = async () => { slow = gate(); log = []; const job = make(); await until(() => times('mix')); await sleep(40); return job; };
+  let job = await start();
+  job.cancel(); slow.open();
+  assert.deepEqual([await job.done, names(), kept()], [null, ['mix', 'cancel'], []]);
+  job = await start();
+  AppState.__set('background'); slow.open(); await sleep(250);
+  assert.deepEqual(names(), ['mix']);
+  AppState.__set('active');
+  assert.ok(await job.done);
+  assert.deepEqual([names(), glStub.used.background], [PLAN, undefined]);
 });
 
 test('마무리하는 사이에 그만둬도 다 쓴 파일이 남지 않는다', async () => {
@@ -268,6 +291,21 @@ test('소리를 섞지 못하면 다시 해 보고, 그래도 안 되면 소리 
   log = []; broken = 9;
   await assert.rejects(make().done, /sound/);
   assert.deepEqual([times('start'), kept(), glStub.contexts], [0, [], { made: 2, gone: 2 }]);
+});
+
+test('이름이 그림 문자뿐이라 글꼴에 모양이 없어도 영상을 만든다', async (t) => {
+  const { glyph } = native.BuVideo, blank = []; t.after(() => { native.BuVideo.glyph = glyph; });
+  native.BuVideo.glyph = (text, ...rest) => (/[\p{L}\p{N}]/u.test(text) ? glyph(text, ...rest) : (blank.push(text), []));
+  assert.ok(await make({ records: [{ ...ONE[0], n: '🍶' }, ...THREE.slice(1)] }).done);
+  assert.ok(blank.includes('🍶'), blank.join());
+});
+
+test('만들어 둔 영상과 이미지 가운데 하나라도 지워졌으면 그대로 쓰지 않는다', async () => {
+  const made = await make({ records: THREE }).done;
+  assert.equal(intact(made), true);
+  for (const uri of [made.film, made.stills.at(-1).uri]) { fs.files.delete(uri); assert.equal(intact(made), false, title(uri)); fs.files.add(uri); }
+  clearRecap();
+  assert.equal(intact(made), false);
 });
 
 // ── 모듈 ──

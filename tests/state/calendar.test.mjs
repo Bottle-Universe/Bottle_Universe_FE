@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import React, { act } from 'react';
 import { mockFetch, reply } from '../auth/helpers.mjs';
 import * as asyncStore from '../auth/stubs/async-storage.mjs';
+import { AppState } from '../auth/stubs/react-native.mjs';
 
 process.env.EXPO_PUBLIC_API_URL = 'http://api.test';
 process.env.EXPO_PUBLIC_AUTH_API_URL = 'http://api.test';
@@ -148,6 +149,30 @@ test('기록을 지워 보던 달이 없어지면 남은 달로, 고른 날이 �
   await press('12월 9일, Gamma');
   await left([ONE, TWO, OLD]);
   assert.deepEqual(under(), ['최근 마신 술', 'Beta Alpha Barolo']);
+});
+
+test('고른 날의 기록을 지워 다른 달로 옮겨 가도, 그 달의 같은 날이 골라져 있지 않는다', async () => {
+  const early = rec('Early', day(10, 9));
+  await open([THREE, OLD, early]);
+  await press('12월 9일, Gamma');
+  await left([OLD, early]);
+  assert.deepEqual([shown(), on('10월 9일, Early'), under()], ['10월', false, ['최근 마신 술', 'Early Barolo']]);
+});
+
+test('달력을 켜 둔 채 자정이 지나거나, 나갔다가 다른 날에 돌아오면 오늘이 바뀐다 — 새 달로 넘어갈 수 있다', async () => {
+  const real = globalThis.setTimeout; let bell = null; // 자정을 기다리는 타이머
+  globalThis.setTimeout = (fn, ms, ...rest) => { if (ms < 60_000) return real(fn, ms, ...rest); bell = { fn, ms }; return 0; };
+  const go = async (at, wake) => { mock.timers.setTime(at); await act(async () => { wake(); }); };
+  try {
+    await open([THREE]);
+    assert.deepEqual([shown(), turns('다음 달'), bell.ms / 3_600_000 > 4 && bell.ms / 3_600_000 < 4.01], ['12월', false, true]);
+    await go(new Date(2027, 0, 1, 0, 0, 0, 500).getTime(), bell.fn);
+    assert.ok(turns('다음 달') && bell.ms / 3_600_000 > 23.9, '다음 자정도 기다린다');
+    await press('다음 달');
+    assert.ok(findProps((p) => p.accessibilityRole === 'header' && p.children === '1월') && !turns('다음 달'), text());
+    await go(day(2, 3, 9, 2027), () => { AppState.__set('background'); AppState.__set('active'); });
+    assert.ok(turns('다음 달'));
+  } finally { globalThis.setTimeout = real; }
 });
 
 test('날짜를 모르는 기록뿐이면 달력만 놓지 않는다. 날짜가 있는 술이 최근 자리에 먼저 온다', async () => {

@@ -1,11 +1,12 @@
 // 상품 하나에 대한 서버의 답(catalog/useAnswer.ts) — 하나씩 차례로 묻고, 전에 받은 답은 바로 보여 주고, 달라졌을 때만 바꾼다. 실행: npm run test:state
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { act, memo, useState } from 'react';
+import { act, memo, useLayoutEffect, useState } from 'react';
 import { gate } from '../auth/helpers.mjs';
 
 const { mount, settle, unmount } = await import('./mount.mjs');
-const { answers, clearKept } = await import('../../src/catalog/kept.ts');
+const { answers, clearKept, photoBook } = await import('../../src/catalog/kept.ts');
+const { usePhoto } = await import('../../src/catalog/photos.ts');
 const { useAnswer } = await import('../../src/catalog/useAnswer.ts');
 
 const now = Date.now, later = (min) => { Date.now = () => now() + min * 60_000; };
@@ -62,6 +63,15 @@ test('앞의 답이 너무 늦으면 기다리지 않고 다음 것을 묻는다
   assert.deepEqual(asked, ['p4', 'f4']);
   await answer('f4', { v: '향미' }); await answer('r4', { v: '비슷' }); await answer('p4', { v: '정보' });
   assert.deepEqual(see(), ['정보', '향미', '비슷']);
+});
+
+test('화면을 그리고 나서 묻기 전에 답이 들어왔으면 그것을 보여 준다 — 목록이 사진을 묻다 함께 받은 답', async () => {
+  let uri;
+  const List = memo(function List() { useLayoutEffect(() => { answers.put('p:7', { v: '함께 받은 정보' }); photoBook.put('7', 'https://img/7.jpg'); }, []); return null; });
+  const Photo = memo(function Photo() { uri = usePhoto('7'); return null; });
+  await mount(List, Detail('7'), Photo);
+  assert.deepEqual([asked, see(), uri], [['f7'], ['함께 받은 정보', '…', '…'], 'https://img/7.jpg']);
+  await answer('f7', { v: '향미' }); await answer('r7', { v: '비슷' });
 });
 
 test('같은 자리에서 다른 상품으로 바뀌면 앞의 답은 바로 사라지고, 상품이 없으면 묻지 않는다', async () => {

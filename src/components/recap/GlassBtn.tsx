@@ -19,7 +19,7 @@ export function GlassBtn({ label, Icon, disabled = false, onPress }: { label: st
         <View style={[StyleSheet.absoluteFill, s.rim]} />
       </View>
       {/* 쓸 수 없을 때는 글자만 흐리게 한다 — 유리까지 흐리게 하면 뒤가 비치지 않는다 */}
-      <Tone on={disabled}>{(off) => <View style={[s.words, off && { opacity: 0.55 }]}><Icon size={19} color={C.text} /><T sb numberOfLines={1} style={{ fontSize: 16 }}>{label}</T></View>}</Tone>
+      <Tone on={disabled}>{(off) => <View style={[s.words, off && { opacity: 0.55 }]}><Icon size={19} color={C.text} /><T sb numberOfLines={1} maxFontSizeMultiplier={1.3} style={{ fontSize: 16 }}>{label}</T></View>}</Tone>
     </PressScale>
   );
 }

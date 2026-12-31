@@ -101,6 +101,23 @@ test('보여 줄 것이 바뀌면 앞의 것은 제 글자를 지닌 채 물러�
   }
 });
 
+test('뒤를 모두 덮는 것(modal)이 떠 있는 동안에는 그 겹만 읽힌다. 물러나기 시작하면 바로 풀고, 다른 것에 덮인 겹(covered)은 읽히지 않는다', async () => {
+  let show; const Host = () => { const [s, set] = React.useState({ id: null, covered: false }); show = (next) => act(async () => { set((p) => ({ ...p, ...next })); }); return h(Swap, { ...s, modal: true, style: { zIndex: 9 } }, '시트'); };
+  const layer = () => { const p = findProps((x) => 'accessibilityViewIsModal' in x && x.style?.[0]?.zIndex === 9); return p && [p.accessibilityViewIsModal, p.accessibilityElementsHidden, p.pointerEvents]; };
+  await mount(Host);
+  assert.equal(layer(), null);
+  await show({ id: 'sheet' });
+  assert.deepEqual(layer(), [true, false, 'auto']);
+  await show({ covered: true });
+  assert.deepEqual(layer(), [false, true, 'none']);
+  await show({ covered: false });
+  const done = hold();
+  await show({ id: null });
+  assert.deepEqual([layer(), text()], [[false, true, 'none'], '시트'], '아직 물러나는 중이다');
+  await done();
+  assert.equal(layer(), null);
+});
+
 test('켬과 끔은 겹쳐 넘어가고, 끝나면 지금 모습만 남는다', async () => {
   const Look = () => { const { st } = useBU(); return h(Tone, { on: st.filterOn }, (on) => h('button', { onPress: () => {}, accessibilityLabel: on ? '켬' : '끔' }, on ? '켬' : '끔')); };
   get = await mount(Look);

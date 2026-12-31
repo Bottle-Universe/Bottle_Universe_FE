@@ -69,13 +69,17 @@ const props = () => Promise.all([Promise.all([
   'BUWideLatin-SemiBold': require('../../assets/fonts/BUWideLatin-SemiBold.ttf'), 'BUWideLatin-ExtraBold': require('../../assets/fonts/BUWideLatin-ExtraBold.ttf'), 'BUWideLatin-Black': require('../../assets/fonts/BUWideLatin-Black.ttf'),
   'BUWideHangul-SemiBold': require('../../assets/fonts/BUWideHangul-SemiBold.ttf'), 'BUWideHangul-ExtraBold': require('../../assets/fonts/BUWideHangul-ExtraBold.ttf'), 'BUWideHangul-Black': require('../../assets/fonts/BUWideHangul-Black.ttf'),
 })]);
+let opened = 0; // 화면을 열고 닫을 때마다 는다
 export function prepare({ records, likes, heroes }: Cast) {
   if (!records.length) return;
-  const stars = toStars(records, likes), { lead, rest } = posing(stars, heroes), get = (i: number) => photo(stars[i].id);
-  props().catch(() => {}); Promise.all(lead.map(get)).then(() => rest.forEach(get)); // 꼭 있어야 하는 것부터
+  const stars = toStars(records, likes), { lead, rest } = posing(stars, heroes), get = (i: number) => photo(stars[i].id), mine = opened;
+  props().catch(() => {}); Promise.all(lead.map(get)).then(() => { if (mine === opened) rest.forEach(get); }); // 꼭 있어야 하는 것부터. 그사이 화면을 닫았으면 나머지는 받지 않는다
 }
 
-export function clearRecap() { photos.clear(); try { const d = folder(); if (d.exists) d.delete(); } catch { /* 캐시라 남아도 되고, 다음에 다시 지운다 */ } }
+export function clearRecap() { opened += 1; photos.clear(); try { const d = folder(); if (d.exists) d.delete(); } catch { /* 캐시라 남아도 되고, 다음에 다시 지운다 */ } }
+
+// 만들어 둔 파일이 그대로 있는지 — 캐시라, 앱을 나가 있는 동안 저장 공간이 모자라면 iOS 가 지우기도 한다
+export const intact = ({ film, stills }: Recap): boolean => [film, ...stills.map((s) => s.uri)].every((uri) => new File(uri).exists);
 
 // 소리를 끄고 저장하거나 공유할 때 쓰는 영상 — 공유할 때 보이는 이름이 같도록 폴더만 다르게 둔다
 export async function silence(film: string): Promise<string> {
@@ -136,6 +140,7 @@ export function makeRecap(o: RecapOptions): Job {
       draw.face(film.face, LOOKS.card);
       const shoot = async () => { // 처음부터 끝까지 찍는다. 그만두었거나 앱을 나갔으면 false
         await mix();
+        if (stopped || away) return false;
         native.start(to, gl.contextId, draw.canvas, W, H, FPS, BITRATE);
         for (let i = 0; i < frames; i++) {
           const t = i / FPS, land = film.chart(t);
