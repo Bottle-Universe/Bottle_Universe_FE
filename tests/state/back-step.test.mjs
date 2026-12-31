@@ -95,7 +95,7 @@ test('첫 탭(우주)에서 닫을 게 없으면 처리하지 않음(종료 안�
 });
 
 test('전체 목록: 거기서 연 상세 → 목록 → 그 탭의 첫 화면 → 첫 탭 → 종료', () => {
-  for (const [tab, shelf] of [['atlas', 'book'], ['acct', 'likes'], ['acct', 'wants'], ['acct', 'reviews'], ['acct', 'badges']]) {
+  for (const [tab, shelf] of [['atlas', 'book'], ['acct', 'taste'], ['acct', 'likes'], ['acct', 'wants'], ['acct', 'reviews'], ['acct', 'badges']]) {
     assert.deepEqual(pressUntilExit({ tab, shelf, page: 'detail' }).steps, ['page', 'shelf', 'tab', 'EXIT'], shelf);
   }
 });

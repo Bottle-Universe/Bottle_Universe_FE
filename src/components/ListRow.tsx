@@ -1,4 +1,4 @@
-// 그룹 목록 한 줄 — 아이콘 · 제목/설명 · 오른쪽 값 또는 화살표. 설정 화면과 프로필 탭의 나다운 술이 함께 쓴다.
+// 그룹 목록 한 줄 — 아이콘 · 제목/설명 · 오른쪽 값 또는 화살표. 설정 화면과 프로필 탭이 함께 쓴다.
 import React from 'react';
 import { Pressable, View } from 'react-native';
 import { C, ink } from '../theme/tokens';

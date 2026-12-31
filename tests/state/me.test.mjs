@@ -1,4 +1,4 @@
-// 프로필 탭과 탭 바 — 이름, 나란한 칸(좋아요·관심·리뷰·배지)과 설정이 저마다 어디로 가는지, 말할 것이 없을 때는 무엇을 보여 주는지. 그리고 다섯 탭. 취향 카드와 배지 목록은 me-cards, 전체 목록은 atlas.test.mjs. 실행: npm run test:state
+// 프로필 탭과 탭 바 — 이름, 목록의 줄(좋아요·관심·리뷰·배지)과 설정이 저마다 어디로 가는지, 말할 것이 없을 때는 무엇을 보여 주는지. 그리고 다섯 탭. 내 취향과 배지 목록은 me-cards, 전체 목록은 atlas.test.mjs. 실행: npm run test:state
 import { test, afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -53,7 +53,7 @@ test('탭은 다섯 — 우주·기록·스캔·탐색·프로필. 가운데의 
   for (const { label, key } of bar.tabs) { await press(label); assert.deepEqual([get().st.tab, on()], [key, [label]]); }
 });
 
-test('로그인 전, 기록도 없으면 — 게스트와 로그인 권유만. 셀 것이 없어 칸은 없다', async () => {
+test('로그인 전, 기록도 없으면 — 게스트와 로그인 권유만. 셀 것이 없어 목록은 없다', async () => {
   const get = await open();
   assert.ok(text().includes('게스트') && text().includes('아직 시음 기록이 없어요') && text().includes('로그인하면'), text());
   for (const name of ['좋아요 0', '관심', '관심 0', '리뷰', '리뷰 0', '배지 0', '스캐너 열기']) assert.ok(!button(name), name);
@@ -68,7 +68,7 @@ test('로그인하지 않았어도 기록이 있으면 좋아요와 배지는 �
   assert.ok(!button('리뷰') && !button('리뷰 0') && !button('관심') && !button('관심 0'));
 });
 
-test('로그인하면 이름과 얼마나 마셨는지를 보여 준다. 메일 주소는 적지 않는다. 칸을 누르면 그 목록이 이 탭에서 열린다', async () => {
+test('로그인하면 이름과 얼마나 마셨는지를 보여 준다. 메일 주소는 적지 않는다. 줄을 누르면 그 목록이 이 탭에서 열린다', async () => {
   account({ wrote: ['a', 'c'], saved: ['x', 'a'] });
   const get = await open({ signedIn: true, tasted: MIX });
   assert.ok(text().includes('BottleFriend') && text().includes('마신 술 4개 · 3개국') && !button('로그인하기') && !text().includes('a@b.com'), text());

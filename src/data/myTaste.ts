@@ -1,5 +1,5 @@
 // myTaste.ts — 내 취향. 내 술의 향미 점수(scores.ts)를 여섯 갈래로 모아, 보통 술보다 어느 맛이 두드러지는지 본다.
-// 좋아요한 술이 셋은 되면 그 술들로, 모자라면 마신 술 모두로 본다. 프로필 탭의 내 취향 카드(TasteCard)와 내 우주 영상이 같은 계산을 쓴다. 화면과 분리해 테스트한다.
+// 좋아요한 술이 셋은 되면 그 술들로, 모자라면 마신 술 모두로 본다. 프로필 탭의 내 취향(components/me)과 내 우주 영상이 같은 계산을 쓴다. 화면과 분리해 테스트한다.
 import { BU } from './bottles';
 import type { Cat, TastedRecord } from './bottles';
 import type { Likes } from './db';
