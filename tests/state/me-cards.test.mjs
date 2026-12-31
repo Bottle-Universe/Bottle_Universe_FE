@@ -12,7 +12,7 @@ process.env.EXPO_PUBLIC_AUTH_API_URL = 'http://api.test';
 let reduce; // 동작 줄이기를 켜고 끈다. 테스트에서는 켜진 채로 시작한다
 AccessibilityInfo.addEventListener = (_name, fn) => { reduce = fn; return { remove() {} }; };
 
-const { button, findProps, mount, press, settle, text, unmount } = await import('./mount.mjs');
+const { allProps, button, findProps, mount, press, settle, text, unmount } = await import('./mount.mjs');
 const { default: AccountScreen } = await import('../../src/screens/AccountScreen.tsx');
 const { BU } = await import('../../src/data/bottles.ts');
 const { pairOf } = await import('../../src/data/myLog.ts');
@@ -142,6 +142,13 @@ test('그래프는 보통에서 내 모양으로 벌어지고, 주종을 바꾸�
   reduce(true);
   await press('위스키');
   assert.ok(close(lengths(), want('whisky')));
+});
+
+test('길잡이는 카드 위로 고개를 내민다. 넘치는 것을 자르는 카드 안에 두지 않는다', async () => {
+  await open();
+  const cuts = (p) => [p.style].flat(3).some((s) => s?.overflow === 'hidden'), star = (p) => !!p.path && !!p.go;
+  assert.equal(allProps((p) => cuts(p) || star(p)).filter(star).length, 1); // 자르는 것을 만나면 그 안은 보지 않는다
+  assert.ok(findProps((p) => p.style?.position === 'absolute' && p.style.top < 0 && p.children?.type?.name === 'CardBuddy'));
 });
 
 // ── 나다운 술과 의외인 술 ──

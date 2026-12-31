@@ -1,4 +1,5 @@
 // 그리기만 흉내 내는 GL — three 가 장면을 끝까지 돌릴 수 있을 만큼만 답한다. 상수는 이름을, 함수는 빈 객체를 돌려준다
+import { useEffect } from 'react';
 import { AppState } from './react-native.mjs';
 
 export const used = {}; // 앱 상태(active · background)마다 GL 을 부른 횟수
@@ -18,7 +19,8 @@ export const fakeGL = () => new Proxy({
     return () => ({});
   },
 });
-export const GLView = {
+// 화면에 놓으면 GL 을 건넨다(우주 화면). 영상은 화면 없이 GL 만 받아서 만든다
+export const GLView = Object.assign(function GLView({ onContextCreate }) { useEffect(() => { onContextCreate(fakeGL()); }, [onContextCreate]); return null; }, {
   createContextAsync: async () => { note(); contexts.made += 1; return fakeGL(); },
   destroyContextAsync: async () => { note(); contexts.gone += 1; return true; },
-};
+});

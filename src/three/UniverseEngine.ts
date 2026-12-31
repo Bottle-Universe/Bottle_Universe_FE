@@ -54,6 +54,7 @@ const FADE_MS = 280; // 별·연결선·고른 표시가 나타나고 사라지�
 const LINE_INK = 0.45; // 연결선의 진하기
 const NAME_IN = 260, NAME_OUT = 200, NAME_PICK = 160; // 이름이 나타나고 사라지는 시간과, 이름을 띄울 별을 다시 고르는 간격(ms)
 const CLOSE_UP = 6; // 이보다 가까이 다가가면 보이는 별의 이름을 모두 띄운다
+const SLOW_DRAW = 50; // 한 장을 그리는 데 걸린다고 볼 가장 긴 시간(ms)
 
 type Bottle = (typeof BU.list)[number];
 
@@ -320,7 +321,9 @@ export class UniverseEngine {
       if (this.frameQueued) {
         this.gl.flushEXP?.();
         const done = this.now();
-        this.drawMs = done - now > 2 ? done - this.lastFrame : this.drawMs * 0.9; // 기다리지 않았으면 조금씩 줄여, 다시 빨라졌는지 본다
+        // 서 있던 시간이 모두 그린 시간은 아니다 — 앱을 벗어나는 순간에 걸리면 돌아올 때까지 서 있게 된다. 그대로 믿으면 그만큼 우주가 멈추므로 SLOW_DRAW 까지만 받아들인다.
+        // 기다리지 않았으면 조금씩 줄여, 다시 빨라졌는지 본다
+        this.drawMs = done - now > 2 ? Math.min(SLOW_DRAW, done - this.lastFrame) : this.drawMs * 0.9;
         this.frameQueued = false;
       }
       this.frame(this.now());
@@ -501,7 +504,8 @@ export class UniverseEngine {
     this._visible = v;
     if (v && this.ready) {
       this._idleAt = this.now();
-      this.lastFrame = 0;
+      this.lastFrame = this.drawMs = 0;
+      this.frameQueued = false; // 떠나기 전에 낸 그림은 벌써 다 그려졌다
       this.loop();
     } else {
       if (this.raf !== null) cancelAnimationFrame(this.raf);

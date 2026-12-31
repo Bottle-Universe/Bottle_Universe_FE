@@ -102,6 +102,7 @@ export const AccessibilityInfo = {
 };
 export const useWindowDimensions = () => ({ width: 390, height: 844, scale: 3, fontScale: 1 });
 export const Dimensions = { get: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }) };
+export const PixelRatio = { get: () => 3, roundToNearestPixel: (n) => Math.round(n * 3) / 3 };
 // 넘긴 핸들러를 그대로 panHandlers 로 돌려줘 테스트가 끌기 이벤트를 직접 부를 수 있게 한다
 export const PanResponder = { create: (config) => ({ panHandlers: config }) };
 export const Keyboard = { dismiss() {}, addListener: () => ({ remove() {} }) };
