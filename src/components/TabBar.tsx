@@ -1,4 +1,4 @@
-// 앱의 다섯 탭 — 마신 술은 우주(하늘)와 기록(도감·달력·리뷰)에, 마실 술은 탐색에, 그 술들이 말해 주는 내 취향은 프로필에 있다. 스캔은 한가운데의 둥근 버튼
+// 앱의 다섯 탭 — 마신 술은 우주(하늘)와 기록(달력, 마신 술, 숫자로 본 기록)에, 마실 술은 탐색에, 내 취향과 내가 남긴 것(좋아요·관심·리뷰·배지)은 프로필에 있다. 스캔은 한가운데의 둥근 버튼
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import GlassTabs from './GlassTabs';
@@ -20,8 +20,8 @@ export default function TabBar({ show = true }: { show?: boolean }) {
   const { st, set } = useBU();
   return (
     <Swap id={show && !st.liking ? 'tabs' : null} enter={false} sink={34} out={200} through style={[StyleSheet.absoluteFill, { zIndex: 3 }]}>
-      {/* 탐색 탭을 다시 누르면 열어 둔 것(이름 검색, 길잡이가 권한 술)을 닫고 처음 모습으로 */}
-      <GlassTabs tabs={TABS.map((t) => ({ ...t, label: t.label() }))} value={st.tab} onChange={(tab) => set({ tab, finding: null })} />
+      {/* 보고 있는 탭을 다시 누르면 그 탭에서 열어 둔 것(탐색의 이름 검색과 길잡이가 권한 술, 기록의 전체 목록)을 닫고 처음 모습으로 */}
+      <GlassTabs tabs={TABS.map((t) => ({ ...t, label: t.label() }))} value={st.tab} onChange={(tab) => set({ tab, finding: null, shelf: null })} />
     </Swap>
   );
 }

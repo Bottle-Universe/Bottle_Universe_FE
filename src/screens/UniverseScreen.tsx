@@ -17,8 +17,8 @@ import {
 } from 'react-native';
 import type { LayoutChangeEvent } from 'react-native';
 import BirthLight from '../components/BirthLight';
-import { LikeButton } from '../components/Like';
-import GuideCard, { HollowDot } from '../components/GuideCard';
+import GuideCard from '../components/GuideCard';
+import { PHOTO_H, StarCard, cardLine } from '../components/StarCard';
 import { BottleThumb } from '../components/BottleDisplay';
 import { usePhoto } from '../catalog/photos';
 import Slider from '@react-native-community/slider';
@@ -30,6 +30,7 @@ import { BU, Bottle, Cat, subtitleOf } from '../data/bottles';
 import { abvText } from '../data/abv';
 import { originalName } from '../data/names';
 import { atlasIndex } from '../data/atlas';
+import { tastedDay } from '../data/myLog';
 import { isFavorite } from '../collection/favorites';
 import { isSyncableId } from '../collection/api';
 import { bus } from '../lib/events';
@@ -42,20 +43,16 @@ import { FILTERS, FOOT, SIDE, SKY_ROW, TOP } from '../components/buddy/spots';
 import { isValidNickname } from '../auth/nickname';
 import { track } from '../analytics/events';
 import { accountId } from '../data/db';
-import type { Guide } from '../data/guides';
 import type { WeekFind } from '../data/quests';
 import { C, GINK, NEON, font, ink, paper, shadow } from '../theme/tokens';
 import { BottleName } from '../components/BottleName';
-import { Btn, KEEP_WORDS, Overline, T } from '../components/ui';
+import { Btn, Overline, T } from '../components/ui';
 import { FadePresence, Press, Reveal, Swap, Tone, useKeyboardLift } from '../components/Motion';
 import { FilterIcon, SearchIcon, ShareIcon } from '../components/Icons';
 import SkySwitch from '../components/SkySwitch';
 import DogamSheet from './DogamSheet';
-import { useMyReview } from '../reviews/useMyReview';
-import type { MyReviewState } from '../reviews/useMyReview';
-import { ReviewError } from '../reviews/api';
-import { ratedCount } from '../reviews/axes';
-import { getLang, keepUnits, locale, tr } from '../i18n';
+import { wroteReview } from '../reviews/mine';
+import { getLang, locale, tr } from '../i18n';
 import { countryName } from '../data/dogam';
 import { PRODUCT_DESCRIPTION_ENABLED } from '../auth/features';
 import BuVideo from '../../modules/bu-video';
@@ -133,58 +130,10 @@ function ClChip({ label, on, onPress }: { label: string; on: boolean; onPress: (
   );
 }
 
-// 선택 카드(스캔 등록 직후 포함)의 리뷰 버튼 — 작성 전: 작성 창으로 / 작성 후: 상세의 My review 로 / 로그인 전: 계정 탭.
-// 리뷰 창은 상세 화면(탭바 위 레이어)의 것을 그대로 쓴다 — 우주 화면은 탭바 아래 레이어라 여기서 띄우면 가려진다.
-const selReviewUnavailable = (r: MyReviewState) => r.error instanceof ReviewError && r.error.code === 'product_unavailable';
-function SelReviewButton({ review, onIntent, onSignIn }: { review: MyReviewState; onIntent: (i: 'add' | 'view') => void; onSignIn: () => void }) {
-  const style = { paddingVertical: 7, paddingHorizontal: 14 };
-  if (!review.signedIn) return <Btn kind="ghost" label={tr('Sign in to review', '로그인하고 리뷰 쓰기')} textStyle={{ fontSize: 14 }} onPress={onSignIn} />;
-  if (review.loading && !review.review) return null;
-  if (selReviewUnavailable(review)) return null;
-  // 작성 전이거나 조회 오류(서버 미배포 등)면 상세에서 다시 불러오고 상태를 보여 준다. 리뷰를 확인한 다음에 놓이므로 서서히 나타난다
-  const mine = !!review.review, label = mine ? tr('My review', '내 리뷰') : review.error ? tr('Review', '리뷰') : tr('+ Add a review', '+ 리뷰 쓰기');
-  return <Reveal dy={0}><Btn kind="secondary" label={label} textStyle={{ fontSize: 12.5 }} style={style} onPress={() => onIntent(mine || review.error ? 'view' : 'add')} /></Reveal>;
-}
-
-// 버튼 아래 한 줄 상태 — 내 리뷰가 있을 때만(종류·분석 상태)
-function SelReviewStatus({ review }: { review: MyReviewState }) {
-  const r = review.review;
-  if (!r) return null;
-  const s = r.analysis.status;
-  const detail = r.type === 'short'
-    ? tr(`Quick review · ${ratedCount(r.scores)} notes rated`, `간단 리뷰 · 향미 ${ratedCount(r.scores)}개 평가`)
-    : s === 'succeeded' ? tr(`Written review · analyzed (${ratedCount(r.scores)} notes)`, `글 리뷰 · 분석 완료 (향미 ${ratedCount(r.scores)}개)`)
-      : s === 'no_flavor' ? tr('Written review · no flavor notes found', '글 리뷰 · 향미 표현을 찾지 못함')
-        : s === 'failed' ? tr('Written review · analysis failed', '글 리뷰 · 분석 실패')
-          : tr('Written review · analyzing flavor…', '글 리뷰 · 향미 분석 중…');
-  return <Reveal dy={0}><T style={{ fontSize: 12, color: C.muted, marginTop: 8 }}>{detail}</T></Reveal>;
-}
-
-// 고른 별의 사진 — 카드 오른쪽에. 길잡이 별의 카드(GuideCard)와 같은 자리다
+// 고른 별의 사진
 function CardPhoto({ b }: { b: Bottle }) {
   const uri = usePhoto(b.id);
-  return <View style={{ width: 84 }}><BottleThumb cat={b.cat} uri={uri} name={b.ko} height={116} /></View>;
-}
-
-// 내 별 카드의 한 줄 — 둘레에 떠오른 길잡이 별(추천)이 무엇인지 알려 준다. 고리 모양은 하늘의 추천 별과 같다.
-function GuideNote({ list, color }: { list: Guide[] | null; color: string }) {
-  const say = !list ? tr('Looking for similar bottles…', '비슷한 술을 찾는 중이에요…')
-    : list.length ? tr(`${list.length} similar ${list.length > 1 ? 'bottles' : 'bottle'} nearby.\nTap a hollow star.`, `비슷한 술 ${list.length}개가 떴어요.\n속 빈 별을 눌러 보세요.`)
-      : tr('No suggestions near this star yet.', '가까운 추천이 아직 없어요.');
-  const dot = list && !list.length ? C.neutral600 : color;
-  return (
-    // 두 줄 자리를 처음부터 잡아 둔다 — 추천을 찾은 순간 카드가 늘어나지 않게
-    <View accessibilityLiveRegion="polite" style={{ minHeight: 36, justifyContent: 'center', marginTop: 9 }}>
-      <Tone on={say} ms={240}>
-        {(say) => (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
-            <HollowDot color={dot} size={10} />
-            <T style={{ fontSize: 13, lineHeight: 18, color: C.muted, flex: 1 }}>{say}</T>
-          </View>
-        )}
-      </Tone>
-    </View>
-  );
+  return <BottleThumb cat={b.cat} uri={uri} name={b.ko} height={PHOTO_H} />;
 }
 
 // ── 검색 패널 ──────────────────────────────────────────────
@@ -238,7 +187,7 @@ function SearchPanel({ top, dark, pinSw, onClose, onPick }: {
         </View>
         {(rows.length > 0 || !!qt) && (
           <View style={{ marginTop: 10, flexShrink: 1, backgroundColor: C.sheet, borderRadius: 22, overflow: 'hidden' }}>
-            {!qt && <Overline color={C.muted} style={{ paddingHorizontal: 18, paddingTop: 14, paddingBottom: 4 }}>{tr('Recently tasted', '최근 시음')}</Overline>}
+            {!qt && <Overline color={C.muted} style={{ paddingHorizontal: 18, paddingTop: 14, paddingBottom: 4 }}>{tr('Recently tasted', '최근 마신 술')}</Overline>}
             <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ paddingVertical: 6 }}
               keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets>
               {rows.map((b, i) => (
@@ -379,15 +328,19 @@ export default function UniverseScreen() {
         }
     : null;
 
-  // 선택 카드(스캔 등록 직후 포함)의 내 리뷰 — 상세 화면과 같은 조건: 시음한 서버 상품 + 로그인(로컬 전용 user:* 제외)
-  const selSyncable = !!(sb && isSyncableId(sb.id));
-  const selReview = useMyReview(sb && selSyncable && !selMasked ? sb.id : null, !!sb && selSyncable && !selMasked && !!st.profile && !st.profile.ghost);
-  // 상세 화면에서 리뷰를 쓰거나 지우고 돌아오면 카드 상태를 다시 불러온다
-  const prevPage = useRef(st.page);
-  useEffect(() => {
-    if (prevPage.current && !st.page && sb && selSyncable) selReview.reload();
-    prevPage.current = st.page;
-  }, [st.page]); // eslint-disable-line react-hooks/exhaustive-deps
+  const selDrunk = !!sb && isDrunk(sb.id), selAt = selDrunk ? BU.getTasted(sb.id)?.at : undefined;
+  const selSyncable = !!sb && isSyncableId(sb.id);
+  // 카드의 버튼 — 마신 술은 자세히와 리뷰, 안 마신 술은 기록하기와 자세히. 리뷰 창은 탭바 위에 놓이는 상세의 것을 그대로 쓴다.
+  // 리뷰를 썼는지는 미리 받아 둔 목록에서 안다. 아직 모르면 상세가 내 리뷰를 받아, 있으면 수정으로 연다
+  const cardButtons = (b: Bottle): React.ComponentProps<typeof StarCard>['buttons'] => {
+    if (selMasked) return [{ label: st.hintOn ? tr('Hide hint', '힌트 숨기기') : tr('Show hint', '힌트 보기'), onPress: () => set((s) => ({ hintOn: !s.hintOn })) }];
+    const member = isMember(st.profile), open = (reviewIntent: 'add' | 'view' | null) => set({ detailId: b.id, page: 'detail', backTo: null, reviewIntent });
+    const details = { label: tr('Details', '자세히'), onPress: () => open(null) };
+    if (!selDrunk) return [{ kind: 'primary', label: recordLabel(member, tr('Log tasting', '시음 기록하기')), onPress: () => { registerTasting({ id: b.id, ...b.names, iso: b.country, cl: b.cl, cat: b.cat, abv: b.abv, fpos: b.fpos }); } }, details];
+    if (!selSyncable) return [details]; // 이 기기에만 있는 바틀에는 리뷰를 쓸 수 없다
+    if (!member) return [details, { label: tr('Sign in to review', '로그인하고 리뷰 쓰기'), onPress: () => set(openAuthPatch) }];
+    return [details, wroteReview(b.id) ? { label: tr('My review', '내 리뷰'), onPress: () => open('view') } : { kind: 'soft', label: tr('Write a review', '리뷰 쓰기'), onPress: () => open('add') }];
+  };
 
   // 길잡이 별 — 내 별을 고르면 그 둘레에 비슷한 술을 띄운다
   const front = st.tab === 'universe' && !st.page && !st.introOn && !st.scanResultOn && !st.emailVerify && !st.socialNicknamePrompt && st.welcome !== 'sea';
@@ -456,7 +409,7 @@ export default function UniverseScreen() {
   }), [naming, namesTop, namesEnd, buddyAt]);
   const cardStyle: ViewStyle = {
     position: 'absolute', left: 12, right: 12, bottom: insets.bottom + 78, zIndex: 2,
-    backgroundColor: C.sheet, borderRadius: 14, paddingVertical: 14, paddingHorizontal: 16, ...shadow.lg,
+    backgroundColor: C.sheet, borderRadius: 20, padding: 14, ...shadow.lg,
   };
   const filteredOut = dark && tastedCount > 0 && visCount === 0;
   const canRecap = !!BuVideo && tastedCount > 0;
@@ -656,50 +609,16 @@ export default function UniverseScreen() {
       <Swap id={presenting ? null : guides.picked ? `guide:${guides.picked.id}` : sb && selCard ? sb.id : null} style={cardStyle} onLayout={onCard}>
         {guides.picked ? <GuideCard guide={guides.picked} front={front} close={<XBtn size={15} onPress={() => guides.pick(null)} />} />
           : sb && selCard && (<>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: selCard.sw }} />
-            <T style={{ fontSize: 12, color: C.muted, flex: 1 }}>{selCard.sub}</T>
-            {isDrunk(sb.id) && <LikeButton id={sb.id} from="card" size={19} style={{ marginVertical: -13, marginRight: -4 }} />}
-            <XBtn size={15} onPress={() => set({ sel: null, focus: null, hintOn: false })} />
-          </View>
-          <View style={{ flexDirection: 'row', gap: 14, marginTop: 6 }}>
-            <View style={{ flex: 1 }}>
-              <T sb lineBreakStrategyIOS="hangul-word" style={[KEEP_WORDS, { fontSize: 21, lineHeight: 27 }]}>{!isDrunk(sb.id) && isFavorite(sb.id) && <T style={{ color: C.accent700 }}>★ </T>}{keepUnits(selCard.ko)}</T>
-              {!isDrunk(sb.id) && !!selCard.en && <T style={{ fontSize: 11, color: ink(55) }}>{selCard.en}</T>}
-              {(isData || !isDrunk(sb.id)) && !!selCard.notes && <T style={{ fontSize: 14, marginTop: 7, color: ink(75) }}>{selCard.notes}</T>}
-              {mySky && <GuideNote list={guides.list} color={NEON[mySky.cat]} />}
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12, flexWrap: 'wrap' }}>
-                {selMasked ? (
-                  <Btn
-                    kind="secondary"
-                    label={st.hintOn ? tr('Hide hint', '힌트 숨기기') : tr('Show hint', '힌트 보기')}
-                    textStyle={{ fontSize: 12.5 }}
-                    style={{ paddingVertical: 7, paddingHorizontal: 16 }}
-                    onPress={() => set((s) => ({ hintOn: !s.hintOn }))}
-                  />
-                ) : (
-                  <>
-                    <Btn
-                      kind="primary"
-                      label={tr('Details', '자세히')}
-                      textStyle={{ fontSize: 12.5 }}
-                      style={{ paddingVertical: 7, paddingHorizontal: 16 }}
-                      onPress={() => set({ detailId: sb.id, page: 'detail', backTo: null })}
-                    />
-                    {!isDrunk(sb.id) ? (
-                      <Btn label={recordLabel(isMember(st.profile), tr('Log tasting', '시음 기록하기'))} onPress={() => {
-                        registerTasting({ id: sb.id, ...sb.names, iso: sb.country, cl: sb.cl, cat: sb.cat, abv: sb.abv, fpos: sb.fpos });
-                      }} />
-                    ) : selSyncable ? (
-                      <SelReviewButton review={selReview} onIntent={(intent) => set({ detailId: sb.id, page: 'detail', backTo: null, reviewIntent: intent })} onSignIn={() => set(openAuthPatch)} />
-                    ) : null}
-                  </>
-                )}
-              </View>
-              {!selMasked && selSyncable && <SelReviewStatus review={selReview} />}
-            </View>
-            {!selMasked && <CardPhoto key={sb.id} b={sb} />}
-          </View>
+          <StarCard
+            kind={selCard.sub} color={selCard.sw} name={selCard.ko} saved={!selDrunk && isFavorite(sb.id)}
+            photo={!selMasked && <CardPhoto key={sb.id} b={sb} />}
+            close={<XBtn size={15} onPress={() => set({ sel: null, focus: null, hintOn: false })} />}
+            buttons={cardButtons(sb)}
+          >
+            {!!selAt && <T style={cardLine}>{tastedDay(selAt)}</T>}
+            {!selDrunk && !!selCard.en && <T style={cardLine}>{selCard.en}</T>}
+            {(isData || !selDrunk) && !!selCard.notes && <T style={cardLine}>{selCard.notes}</T>}
+          </StarCard>
           {!selMasked && !selSyncable && (
             <T style={{ fontSize: 11.5, lineHeight: 16.5, color: C.muted, marginTop: 8 }}>
               {tr(

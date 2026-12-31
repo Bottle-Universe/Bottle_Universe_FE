@@ -8,16 +8,17 @@ import { bus } from '../lib/events';
 import { canSync, listProducts } from './api';
 
 const MAX_PAGES = 20; // 50 × 20 = 1,000개까지
-let ids = new Set<string>();
+let ids = new Set<string>(), known = false; // known 은 이 계정의 목록을 다 받아 보았는지
 let seq = 0, missed = false;
 
 export const isFavorite = (id: string): boolean => ids.has(id);
 export const wantedIds = (): ReadonlySet<string> => new Set([...ids].filter((id) => !BU.drunk.has(id))); // 관심에 담았고 아직 마시지 않은 술
+export const wantedCount = (): number | null => (known ? wantedIds().size : null); // 아직 모르면 null
 
 export function clearFavorites(): void {
   seq++; missed = false;
-  if (!ids.size) return;
-  ids = new Set();
+  if (!ids.size && !known) return;
+  ids = new Set(); known = false;
   bus.emit('bu-favorites-updated');
 }
 
@@ -37,7 +38,7 @@ export async function loadFavorites(): Promise<void> {
     }
   } catch { if (mySeq === seq) missed = true; return; }
   if (mySeq !== seq) return; // 그새 계정이 바뀜
-  ids = next;
+  ids = next; known = true;
   bus.emit('bu-favorites-updated');
 }
 export const retryFavorites = (): void => { if (missed) void loadFavorites(); };

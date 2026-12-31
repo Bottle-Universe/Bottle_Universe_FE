@@ -1,4 +1,4 @@
-// mine.ts — 내가 쓴 리뷰. 추천과 내 취향은 같은 술이라도 점수표보다 내가 매긴 향미 점수를 먼저 보고(data/scores.ts flavorOf), 프로필과 기록 탭은 몇 개를 썼는지 보여 준다.
+// mine.ts — 내가 쓴 리뷰. 추천과 내 취향은 같은 술이라도 점수표보다 내가 매긴 향미 점수를 먼저 보고(data/scores.ts flavorOf), 프로필 탭은 몇 개를 썼는지 보여 준다.
 // 로그인 계정이 바뀌면 내 리뷰 목록(GET /v1/users/me/reviews)을 다시 받고, 상세에서 리뷰를 받거나 쓰거나 지우면 keepRating 으로 바로 반영한다.
 // 바뀌면 'bu-ratings-updated' 를 보낸다. 받지 못하면(오프라인·서버 오류) 지금 값을 유지하고, 추천은 점수표만으로도 나온다. 탭을 옮길 때 다시 받는다(retryRatings).
 import { bus } from '../lib/events';
@@ -14,6 +14,7 @@ let seq = 0, missed = false, since = new Map<string, Review | null>(); // since 
 
 export const ratings = (): ReadonlyMap<string, FlavorScores> => mine;
 export const reviewCount = (): number | null => wrote && wrote.size;
+export const wroteReview = (id: string): boolean | null => wrote && wrote.has(id); // 이 바틀에 리뷰를 썼는지. 아직 모르면 null
 // 글 리뷰는 분석이 끝나야 점수가 생긴다
 const scoresOf = (r: Review | null): FlavorScores | null => (r && FLAVOR_AXES.some((a) => r.scores[a] !== null) ? r.scores : null);
 

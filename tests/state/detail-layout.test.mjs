@@ -340,7 +340,7 @@ test('내 리뷰: 카드 대신 섹션 제목 + 수정 링크, 삭제는 ⋯ 메
   assert.equal(deleted, 1, 'DELETE 한 번');
   const after = text();
   assert.ok(!after.includes('리뷰 지우기'), '메뉴가 닫힘');
-  assert.ok(after.includes('어떤 맛이었나요?') && !after.includes('글로 쓰기'), '리뷰가 없어져 다시 묻는다');
+  assert.ok(!after.includes('내 리뷰') && !after.includes('어떤 맛') && !after.includes('글로 쓰기'), '리뷰가 없으면 제목 없이 버튼 하나만');
   await act(async () => { findProps((p) => p?.label === '리뷰 쓰기' && p?.onPress).onPress(); });
   assert.ok(text().includes('어떤 맛을 느꼈나요?'), '버튼을 누르면 작성 창이 열린다');
   assert.ok(BU.getTasted(ID), '시음 기록은 그대로');

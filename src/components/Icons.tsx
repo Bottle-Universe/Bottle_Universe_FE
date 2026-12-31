@@ -130,6 +130,33 @@ export function HeartIcon({ size = 16, color, on }: IconProps & { on?: boolean }
   );
 }
 
+// 관심 — 아직 마시지 않은 술에 누르는 ☆
+export function StarIcon({ size = 16, color }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 256 256" fill="none">
+      <Path d="M128 26l31 66 71 8-53 49 15 71-64-36-64 36 15-71-53-49 71-8z" stroke={color} strokeWidth={18} strokeLinejoin="round" />
+    </Svg>
+  );
+}
+
+// 리뷰 쓰기
+export function PenIcon({ size = 16, color }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 256 256" fill="none">
+      <Path d="M44 212l10-46L170 50a18 18 0 0 1 26 0l10 10a18 18 0 0 1 0 26L90 202zM148 72l36 36" stroke={color} strokeWidth={18} strokeLinejoin="round" strokeLinecap="round" />
+    </Svg>
+  );
+}
+
+// 배지
+export function MedalIcon({ size = 16, color }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 256 256" fill="none">
+      <Path d="M128 28a68 68 0 1 1 0 136 68 68 0 1 1 0-136zM88 151l-16 77 56-29 56 29-16-77" stroke={color} strokeWidth={18} strokeLinejoin="round" strokeLinecap="round" />
+    </Svg>
+  );
+}
+
 export function BadgeStarIcon({ size = 10, color }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 256 256" fill="none">
@@ -150,7 +177,6 @@ export const QIC: Record<string, { f: string; s: string }> = {
   flame: { f: 'M100 168a28 28 0 0 0 56 0c0-22-28-26-28-48-16 14-28 26-28 48z', s: 'M152 36s20 26 20 50c0 10-5 18-5 18s29 10 29 52a68 68 0 0 1-136 0c0-50 40-64 40-102 0 0 30 16 30 42' },
   gauge: { f: 'M36 160a92 92 0 0 1 184 0z', s: 'M36 160a92 92 0 0 1 184 0M128 160l44-52M56 160H36M220 160h-20' },
   flag: { f: 'M60 48c46-22 90 22 136 2v96c-46 20-90-24-136-2z', s: 'M60 220V44M60 48c46-22 90 22 136 2v96c-46 20-90-24-136-2' },
-  medal: { f: 'M128 38a62 62 0 1 1 0 124 62 62 0 1 1 0-124z', s: 'M128 38a62 62 0 1 1 0 124 62 62 0 1 1 0-124zM92 154l-14 66 50-26 50 26-14-66' },
 };
 
 export function QuestIcon({ ic, size = 17, color }: { ic: string; size?: number; color: string }) {

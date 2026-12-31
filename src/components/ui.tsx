@@ -86,14 +86,15 @@ export function Tag({ kind = 'accent', children, style }: { kind?: 'accent' | 'a
   );
 }
 
-// 버튼 — primary(잉크 채움) | secondary(시안 틴트) | ghost(테두리 없음, 시안 텍스트)
+// 버튼 — primary(잉크 채움) | soft(옅은 금색 — primary 보다 한 단계 약하게) | secondary(시안 틴트) | ghost(테두리 없음, 시안 텍스트). small 은 별 카드처럼 좁은 자리
 export function Btn({
-  kind = 'primary', label, onPress, block, disabled, style, textStyle,
+  kind = 'primary', label, onPress, block, small, disabled, style, textStyle,
 }: {
-  kind?: 'primary' | 'secondary' | 'ghost';
+  kind?: 'primary' | 'soft' | 'secondary' | 'ghost';
   label: string;
   onPress?: () => void;
   block?: boolean;
+  small?: boolean;
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
   textStyle?: StyleProp<TextStyle>;
@@ -101,22 +102,24 @@ export function Btn({
   const base: ViewStyle =
     kind === 'primary'
       ? { backgroundColor: C.accent, borderRadius: 28, paddingVertical: 10, paddingHorizontal: 18 }
-      : kind === 'secondary'
-        ? { backgroundColor: C.elevated, borderRadius: 28, paddingVertical: 9, paddingHorizontal: 18 }
+      : kind !== 'ghost'
+        ? { backgroundColor: kind === 'soft' ? C.goldSolid : C.elevated, borderRadius: 28, paddingVertical: 9, paddingHorizontal: 18 }
         : { backgroundColor: 'transparent', borderRadius: radius, paddingVertical: 7, paddingHorizontal: 8 };
-  const fg = kind === 'primary' ? C.bg : C.text;
+  const fg = kind === 'primary' ? C.bg : kind === 'soft' ? C.gold : C.text;
   return (
     <Press
       accessibilityRole="button" disabled={disabled} dim={disabled}
       onPress={disabled ? undefined : onPress}
+      hitSlop={small ? { top: 3, bottom: 3 } : undefined}
       style={[
         base,
-        { minHeight: block && kind !== 'ghost' ? 52 : 44, alignItems: 'center', justifyContent: 'center' },
+        { minHeight: block && kind !== 'ghost' ? 52 : small ? 38 : 44, alignItems: 'center', justifyContent: 'center' },
+        small && { paddingVertical: 6, paddingHorizontal: 16 },
         block && { alignSelf: 'stretch' },
         style,
       ]}
     >
-      <T sb style={[{ fontSize: block ? 16 : 14, textAlign: 'center', color: fg }, textStyle]}>{label}</T>
+      <T sb style={[{ fontSize: block ? 16 : small ? 13 : 14, textAlign: 'center', color: fg }, textStyle]}>{label}</T>
     </Press>
   );
 }
@@ -132,7 +135,7 @@ export function RoundBtn({ label, on = false, onPress, style, children }: { labe
   );
 }
 
-// 골라 보는 칩 — 도감의 좋아요·주종, 내 취향과 입문의 주종. color 는 앞에 붙는 주종 색 점
+// 골라 보는 칩 — 마신 술과 입문의 주종. color 는 앞에 붙는 주종 색 점
 export function Chip({ label, on, color, onPress }: { label: string; on: boolean; color?: string; onPress: () => void }) {
   return (
     <Press accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: on }} hitSlop={{ top: 4, bottom: 4 }} onPress={onPress}>
@@ -148,7 +151,7 @@ export function Chip({ label, on, color, onPress }: { label: string; on: boolean
   );
 }
 
-// 둘 가운데 하나를 고르는 칸 — 고른 표시가 미끄러져 옮겨 간다. solid 는 표시를 흰색으로 채운다. each 는 한 칸의 너비(없으면 고르게 나눈다)
+// 나란한 것 가운데 하나를 고르는 칸 — 고른 표시가 미끄러져 옮겨 간다. solid 는 표시를 흰색으로 채운다. each 는 한 칸의 너비(없으면 고르게 나눈다)
 const SEG_PAD = 3;
 export function Segmented<K extends string>({ value, options, onChange, disabled, solid, each, round = radius, fontSize = 14, padY = 9, role = 'tab', style }: {
   value: K; options: { key: K; label: string }[]; onChange: (key: K) => void; disabled?: boolean; solid?: boolean; each?: number; round?: number; fontSize?: number; padY?: number; role?: 'tab' | 'button'; style?: StyleProp<ViewStyle>;
@@ -180,7 +183,7 @@ export function Segmented<K extends string>({ value, options, onChange, disabled
   );
 }
 
-// 서브 화면(상세·배지·인사이트) 상단 "← Close" 바.
+// 서브 화면(상세·인사이트)과 전체 목록의 상단 "← Close" 바.
 // 배경을 칠하지 않는다 — 화면마다 깔린 별 하늘(Cosmos)이 상태 표시줄까지 끊기지 않게 이어지도록.
 // scrolled 를 넘기면 화면 위에 떠 있는 막대가 된다. 내용(ScrollView, paddingTop CLOSE_BAR_H)이 밑으로 지나가고,
 // 조금이라도 내리면 흐림·얇은 선이 서서히 나타나 막대와 내용이 겹쳐 보이지 않게 한다(iOS 내비게이션 막대 방식).
@@ -253,12 +256,17 @@ export function SectionHeader({ title, right, onRight, style }: { title: string;
   return (
     <View style={[{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 10, marginTop: 34, marginBottom: 12, paddingHorizontal: 2 }, style]}>
       <T sb accessibilityRole="header" style={{ fontSize: 18, letterSpacing: -0.3 }}>{title}</T>
-      {right != null && (onRight ? (
-        <Pressable onPress={onRight} hitSlop={10} accessibilityRole="button" accessibilityLabel={right.replace(/ ›$/, '')}>
-          {({ pressed }) => <T sb style={{ fontSize: 13, color: pressed ? C.text : C.accent700, opacity: pressed ? 0.7 : 1 }}>{right}</T>}
-        </Pressable>
-      ) : <T style={{ fontSize: 12.5, color: C.muted }}>{right}</T>)}
+      {right != null && (onRight ? <TextLink label={right} onPress={onRight} /> : <T style={{ fontSize: 12.5, color: C.muted }}>{right}</T>)}
     </View>
+  );
+}
+
+// 제목 오른쪽의 글자 버튼 — 그 묶음을 모두 보거나 바꾸러 간다. 제목보다 앞서지 않게 상자 없이 글자만 둔다
+export function TextLink({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} hitSlop={10} accessibilityRole="button" accessibilityLabel={label.replace(/ ›$/, '')}>
+      {({ pressed }) => <T sb style={{ fontSize: 13, color: pressed ? C.text : C.accent700, opacity: pressed ? 0.7 : 1 }}>{label}</T>}
+    </Pressable>
   );
 }
 

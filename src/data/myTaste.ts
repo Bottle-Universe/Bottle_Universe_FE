@@ -105,16 +105,16 @@ function heard(dev: readonly number[]): { scent: Taste | null; feels: Feel[] } {
   const feels = FEELS.flatMap(([a, low, high]) => { const w = v(a) < 0 ? low : high; return w && Math.abs(v(a)) >= PLAIN ? [{ w, s: Math.abs(v(a)) }] : []; }).sort((a, b) => b.s - a.s).slice(0, 2).map((x) => x.w);
   return { scent: v(top) >= SCENT ? top : null, feels };
 }
-// 취향을 말로. full 은 두 줄("오크·바닐라 향이 나는\n달콤하고 묵직한 술"), short 는 한 줄("달콤하고 묵직한 술")
-export function say({ dev, cat }: Pick<MyTaste, 'dev' | 'cat'>): { short: string; full: string } {
+// 취향을 말로 — "오크·바닐라 향이 나는\n달콤하고 묵직한 술". 말할 것이 하나뿐이면 한 줄
+export function say({ dev, cat }: Pick<MyTaste, 'dev' | 'cat'>): string {
   const { scent: top, feels } = heard(dev), scent = top ? inline(top) : '', noun = nounOf(cat);
   if (getLang() === 'ko') {
     const smells = scent && scent + (scent.endsWith('향') ? '이 나는' : top === 'spicy' ? '한 향이 나는' : ' 향이 나는'), feel = feels.map((w, i) => w[i < feels.length - 1 ? 1 : 2]).join(' ');
     const short = `${feel || smells || '맛이 두루 고른'} ${noun}`;
-    return { short, full: feel && smells ? `${smells}\n${short}` : short };
+    return feel && smells ? `${smells}\n${short}` : short;
   }
   const short = feels.length ? `${cap(feels.map((w) => w[0]).join(', '))} ${noun}` : scent ? `${cap(noun)} with ${scent}` : `Evenly balanced ${noun}`;
-  return { short, full: feels.length && scent ? `${short}\nwith ${scent}` : short };
+  return feels.length && scent ? `${short}\nwith ${scent}` : short;
 }
 
 // 취향의 이름 — "달콤한 오크파". 향이 이름이 되고 혀로 느끼는 맛 하나가 앞에서 꾸민다. 향이 두드러지지 않으면 맛이 이름이 된다("묵직한 달콤파").

@@ -62,6 +62,8 @@ function serve(over = {}) {
 }
 // 로그인해 둔 계정으로 우주를 연다 — 시음 기록은 로그인해야 남길 수 있다
 const signedIn = async (...Screens) => { await setSession(loginBody({ user: user('BottleFriend') })); return mount(...Screens); };
+// 고른 별 둘레에 떠 있는 속 빈 별(추천)의 수
+const around = () => findProps((p) => p.showCatLines !== undefined)?.guides?.items.length ?? 0;
 const steps = async () => { await settle(); return (await readEvents()).filter((e) => e.t === 'onboarding').map((e) => e.step); };
 const OPEN_MS = 280; // 탐색 탭에서 열면 바다가 덮은 다음에 글이 뜬다
 // 카카오로 시작해 이름을 정하는 데까지
@@ -571,7 +573,7 @@ test('속 빈 별을 누르면 이유와 함께 카드가 뜨고, 상세에서�
   await act(async () => { get().registerTasting({ id: 'whisky_1260', iso: '826', cat: 'whisky', cl: 'light', abv: 40, n: 'Glenfiddich 12 year old', at: 1 }); });
   await act(async () => { get().set({ introOn: false, authReady: true, birth: null, sel: 'whisky_1260' }); });
   await settle(60);
-  assert.ok(text().includes('비슷한 술 3개가 떴어요'));
+  assert.deepEqual([around(), /비슷한 술|속 빈 별/.test(text())], [3, false], '하늘에 띄우기만 하고 카드에는 적지 않는다');
   await act(async () => { bus.emit('guide-select', { id: 'w_1' }); });
   await settle(40);
   assert.ok(text().includes('Beta') && text().includes('전체적인 맛의 균형이 비슷해요.'));
@@ -615,7 +617,7 @@ test('[마셔봤어요]를 누르면 추천이 내 별이 되고, 그 별의 추
   assert.deepEqual(BU.tastedList().map((r) => r.id), ['beer_1185', 'beer_1308']);
   await act(async () => { get().set({ birth: null }); });
   await settle(60);
-  assert.ok(text().includes('아사히 슈퍼 드라이') && text().includes('비슷한 술 3개가 떴어요'), '별이 된 뒤에도 같은 이름이고, 그 별의 추천을 알려 준다');
+  assert.ok(text().includes('아사히 슈퍼 드라이') && around() === 3, '별이 된 뒤에도 같은 이름이고, 둘레에 그 별의 추천이 뜬다');
   assert.ok(!button('마셔봤어요'), '추천 카드는 닫힌다');
 });
 
@@ -625,7 +627,7 @@ async function withGuides() {
   await act(async () => { get().registerTasting({ id: 'whisky_1260', iso: '826', cat: 'whisky', cl: 'light', abv: 40, n: 'Glenfiddich 12 year old', at: 1 }); });
   await act(async () => { get().set({ introOn: false, authReady: true, birth: null, sel: 'whisky_1260' }); });
   await settle(60);
-  assert.ok(text().includes('비슷한 술 3개가 떴어요'));
+  assert.equal(around(), 3);
   return get;
 }
 const pick = async (id) => { await act(async () => { bus.emit('guide-select', { id }); }); await settle(40); };
@@ -653,7 +655,7 @@ test('도감에서 숨긴 술은 우주로 돌아오면 추천에서 빠진다',
   await act(async () => { get().set({ tab: 'universe' }); });
   await settle(60);
   assert.equal(get().st.sel, 'whisky_1260');
-  assert.ok(text().includes('비슷한 술 2개가 떴어요'));
+  assert.equal(around(), 2);
 });
 
 test('추천에서 이름을 보고 연 술도, 지구본 도감에서 다시 열면 원래대로 가린다', async () => {

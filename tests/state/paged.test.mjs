@@ -59,6 +59,17 @@ test('기록이 바뀌면 처음부터 다시 받되, 받는 동안 보던 목�
   assert.deepEqual([view(p.now()), p.asked.length], [['az', true, false, false, false], 2]);
 });
 
+test('받기 시작하기 전에 기록이 바뀌어도, 처음 목록은 기다리지 않고 받는다', async () => {
+  const asked = []; let list;
+  await mount(() => {
+    const [stamp, set] = React.useState(0);
+    React.useEffect(() => { set(1); }, []);
+    list = usePaged('quick', stamp, async (c) => { asked.push(c); return PAGES[c]; }, (x) => x);
+    return null;
+  });
+  assert.deepEqual([view(list), asked], [['ab', true, false, false, true], [null]]);
+});
+
 test('화면을 다시 열면 받아 둔 것을 바로 보여 주고 조용히 새로 받는다', async () => {
   const p = await open(async (c) => PAGES[c]);
   await p.more();

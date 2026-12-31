@@ -106,7 +106,7 @@ export function PressScale({ children, style, hold, scaleTo = 0.97, ...rest }: O
 }
 
 // 모양과 배치를 한 겹에 그대로 주는 눌림 버튼 — PressScale 은 안쪽 한 겹만 줄여, 늘어나거나 자리를 잡아야 하는 버튼에는 맞지 않는다.
-// dim 은 지금 쓸 수 없는 버튼 — 서서히 흐려졌다가 다시 또렷해진다
+// dim 은 물러나 있는 버튼(지금 쓸 수 없거나, 옆의 것을 골랐을 때) — 서서히 흐려졌다가 다시 또렷해진다
 const ScalingPressable = Animated.createAnimatedComponent(Pressable);
 export function Press({ children, style, scaleTo = 0.96, dim = false, onPressIn, onPressOut, ...rest }: Omit<PressableProps, 'style'> & { style?: StyleProp<ViewStyle>; scaleTo?: number; dim?: boolean }) {
   const { scale, fade, down, up } = useSquish(scaleTo), o = useRef(new Animated.Value(dim ? DIM : 1)).current, [both] = useState(() => Animated.multiply(o, fade)), was = useRef(dim);
@@ -270,9 +270,9 @@ export function FadePresence({ show, children, style, duration = 360, through }:
   );
 }
 
-// 언마운트하지 않고 잠시 거뒀다가 되돌린다(뒤에 깔린 화면의 글자와 버튼을 치울 때, 제목 자리에 검색 칸이 들어올 때).
-export function Hideable({ hidden, children, style, out = 260, back = 420 }: { hidden: boolean; children: React.ReactNode; style?: StyleProp<ViewStyle>; out?: number; back?: number }) {
-  const v = useRef(new Animated.Value(hidden ? 0 : 1)).current;
+// 언마운트하지 않고 잠시 거뒀다가 되돌린다(뒤에 깔린 화면의 글자와 버튼을 치울 때, 제목 자리에 검색 칸이 들어올 때). enter 는 처음 놓일 때도 서서히 나타나게
+export function Hideable({ hidden, children, style, out = 260, back = 420, enter }: { hidden: boolean; children: React.ReactNode; style?: StyleProp<ViewStyle>; out?: number; back?: number; enter?: boolean }) {
+  const v = useRef(new Animated.Value(hidden || enter ? 0 : 1)).current;
   useEffect(() => play(Animated.timing(v, { toValue: hidden ? 0 : 1, duration: hidden ? out : back, easing: ease.inOut, useNativeDriver: true })), [hidden, v]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <Animated.View pointerEvents={hidden ? 'none' : 'auto'} accessibilityElementsHidden={hidden} importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'} style={[style, { opacity: v }]}>{children}</Animated.View>

@@ -69,7 +69,7 @@ test('우주: 검색창 → 필터 → 힌트 → 선택 카드 → 선택 나�
 });
 
 test('팝업이 먼저: 이메일 인증 결과 → 스캔 결과 → 서브 화면', () => {
-  const { steps } = pressUntilExit({ emailVerify: { status: 'success' }, scanResultOn: true, page: 'badges' });
+  const { steps } = pressUntilExit({ emailVerify: { status: 'success' }, scanResultOn: true, page: 'scans' });
   assert.deepEqual(steps, ['emailVerify', 'scanResultOn', 'page', 'EXIT']);
 });
 
@@ -94,14 +94,10 @@ test('첫 탭(우주)에서 닫을 게 없으면 처리하지 않음(종료 안�
   assert.equal(backStep(base, () => { throw new Error('no set'); }, () => {}), false);
 });
 
-test('프로필 탭의 숫자로 연 기록 탭의 갈래는 프로필 탭으로 돌아간다. 거기서 연 상세가 먼저 닫힌다', () => {
-  let patch;
-  for (const shelf of ['wants', 'reviews']) {
-    assert.equal(backStep({ ...base, tab: 'atlas', shelf }, (p) => { patch = p; }, () => {}), true);
-    assert.deepEqual(patch, { tab: 'acct' }, shelf);
+test('전체 목록: 거기서 연 상세 → 목록 → 그 탭의 첫 화면 → 첫 탭 → 종료', () => {
+  for (const [tab, shelf] of [['atlas', 'book'], ['acct', 'likes'], ['acct', 'wants'], ['acct', 'reviews'], ['acct', 'badges']]) {
+    assert.deepEqual(pressUntilExit({ tab, shelf, page: 'detail' }).steps, ['page', 'shelf', 'tab', 'EXIT'], shelf);
   }
-  backStep({ ...base, tab: 'atlas', shelf: 'reviews', page: 'detail' }, (p) => { patch = p; }, () => {});
-  assert.deepEqual(patch, { page: null, backTo: null });
 });
 
 test('어느 탭에서든 뒤로 가면 우주 탭이 열린다', () => {

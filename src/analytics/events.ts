@@ -9,7 +9,7 @@ export type EventType =
   | 'scan_result'   // 인식 결과 { outcome, path, candidates, confidence } — 사용자가 취소하면 outcome=cancelled 만
   | 'register'      // 시음 등록 { id, cat, iso, cl }
   | 'unregister'    // 시음 취소 { id }
-  | 'like'          // 마신 술의 좋아요 { id, on, from: card|detail|atlas } — on = 켰는지 껐는지, card = 우주의 별 카드, atlas = 기록 탭(도감의 사진과 달력의 목록)
+  | 'like'          // 마신 술의 좋아요 { id, on, from: detail|atlas } — on = 켰는지 껐는지, atlas = 마신 술과 좋아요 목록의 사진
   | 'detail_view'   // 바틀 상세 열람 { id, cat, dataset }
   | 'country_open'  // 지구본 국가 도감 열람 { iso }
   | 'reco'          // U2 추천 상호작용 { kind: impression|tap|like|dislike, id, cl, by? } (like = 추천한 술을 관심에 담음, dislike = 추천에서 뺌, by = 어느 추천인지: 드신 술과 비슷해서 drunk·고른 맛이 나서 taste·아직 아무것도 몰라서 first·길잡이가 이번 주에 권해서 week) · 길잡이 별 { kind: guide_open|guide_tap|guide_detail|guide_tasted, id }

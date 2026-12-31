@@ -1,4 +1,4 @@
-// 서브 화면이 쌓이는 자리 — 상세, 배지, 스캔 기록, 설정, 인사이트, 내 우주 영상, 로그인.
+// 서브 화면이 쌓이는 자리 — 상세, 스캔 기록, 설정, 인사이트, 내 우주 영상, 로그인.
 // 열면 아래에서 올라오고, 닫으면 살짝 내려앉으며 사라져 밑의 화면이 드러난다.
 // 목록에서 상세를 열면 목록은 그대로 밑에 깔아 둔다. 돌아왔을 때 보던 자리가 그대로다.
 import React, { memo, useCallback, useRef, useState } from 'react';
@@ -9,7 +9,6 @@ import type { Lang } from '../i18n';
 import { Still, useBU } from '../state/store';
 import type { BUState } from '../state/store';
 import AuthScreen from './AuthScreen';
-import BadgesScreen from './BadgesScreen';
 import DetailScreen from './DetailScreen';
 import InsightsScreen from './InsightsScreen';
 import RecapScreen from './RecapScreen';
@@ -18,7 +17,7 @@ import SettingsScreen from './SettingsScreen';
 
 type Page = NonNullable<BUState['page']>;
 const SCREENS: Record<Page, React.ComponentType> = {
-  detail: DetailScreen, insights: InsightsScreen, badges: BadgesScreen, scans: ScansScreen, settings: SettingsScreen, recap: RecapScreen, auth: AuthScreen,
+  detail: DetailScreen, insights: InsightsScreen, scans: ScansScreen, settings: SettingsScreen, recap: RecapScreen, auth: AuthScreen,
 };
 
 // id 는 화면의 이름. 상세는 바틀마다 달라, 비슷한 바틀을 열면 새 상세가 그 위로 올라온다.

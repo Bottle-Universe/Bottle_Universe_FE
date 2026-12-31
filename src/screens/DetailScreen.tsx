@@ -5,7 +5,8 @@ import type { ScrollViewInstance } from 'react-native';
 import { BU } from '../data/bottles';
 import { similarBottles } from '../data/similar';
 import { countryName, regionName } from '../data/dogam';
-import { getLang, locale, tr } from '../i18n';
+import { tastedDay } from '../data/myLog';
+import { getLang, tr } from '../i18n';
 import { track } from '../analytics/events';
 import { accountId, db } from '../data/db';
 import { sameIn } from '../data/scores';
@@ -68,18 +69,18 @@ export default function DetailScreen() {
   const syncable = !!d && isSyncableId(d.id);
   const my = useMyReview(d && syncable ? d.id : null, !!d && syncable && !masked && !!st.profile && !st.profile.ghost, smoothNext);
 
-  // 다른 화면(스캔 후 선택 카드)에서 "리뷰로 바로" 요청 — 내 리뷰를 불러온 뒤 처리하고 비운다.
+  // 우주의 별 카드에서 "리뷰로 바로" 요청 — 이 화면의 것으로 받아 두고, 내 리뷰를 불러온 뒤 처리한다. 그 전에 닫으면 함께 사라진다.
   // 'add' 는 기존 리뷰가 있으면 수정 모드로 열리도록 로딩이 끝난 다음에 연다. 로그인 전이면 My review 위치만 보여 준다.
-  const reviewY = useRef(0);
+  const [intent, setIntent] = useState<typeof st.reviewIntent>(null), reviewY = useRef(0);
+  useEffect(() => { if (st.reviewIntent) { setIntent(st.reviewIntent); set({ reviewIntent: null }); } }, [st.reviewIntent, set]);
   useEffect(() => {
-    if (!st.reviewIntent || !d || masked || my.loading) return;
-    const intent = st.reviewIntent;
-    set({ reviewIntent: null });
+    if (!intent || !d || masked || my.loading) return;
+    setIntent(null);
     if (!syncable) return;
     if (intent === 'add' && my.signedIn && !my.error) { openReview(); return; }
     // 내용이 떠 있는 닫기 막대 밑에서 시작하므로 막대 높이만큼 덜 내려 막대 바로 아래에 보이게 한다
     setTimeout(() => scrollRef.current?.scrollTo({ y: Math.max(0, reviewY.current - CLOSE_BAR_H - 24), animated: true }), 350);
-  }, [st.reviewIntent, d, masked, syncable, my.loading, my.signedIn, my.error, set]);
+  }, [intent, d, masked, syncable, my.loading, my.signedIn, my.error]);
 
   // 관심(☆) — 로그인 계정 + 서버 상품이고 아직 마시지 않았을 때만. 마신 술에는 좋아요가 있다
   const signedIn = !!st.profile && !st.profile.ghost;
@@ -180,9 +181,7 @@ export default function DetailScreen() {
   // 바틀 강조는 focus(지도 마커) + 도감시트 내 '시음' 표기로 충분.
   const openGlobe = () => set({ page: null, tab: 'universe', uniMode: 'globe', focus: st.detailId, sel: null });
   const tastedNote = !masked && drunk
-    ? (tastedAt
-      ? (() => { const day = new Date(tastedAt).toLocaleDateString(locale(), { year: 'numeric', month: 'short', day: 'numeric' }); return tr(`✦ Tasted ${day}`, `✦ ${day} 시음`); })()
-      : tr('✦ Tasted', '✦ 시음함'))
+    ? (tastedAt ? tastedDay(tastedAt) : tr('✦ Tasted', '✦ 시음함'))
     : undefined;
   // 목록에서 이미 본 사진이면 상품 정보를 기다리지 않고 바로 보여 준다
   const photoUri = prod.data?.id === d.id ? prod.data.imageUrl : serverId && knownPhoto(serverId);
@@ -272,7 +271,7 @@ export default function DetailScreen() {
         onPress={close}
         right={drunk || (col.available && col.state) || hasMenu ? (
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            {drunk ? <LikeButton id={d.id} from="detail" size={23} /> : col.available && col.state && (
+            {drunk ? <LikeButton id={d.id} /> : col.available && col.state && (
               <Press
                 onPress={col.busy ? undefined : () => {
                   if (offered && !col.state?.isFavorite) track('reco', { kind: 'like', id: d.id, cl: d.cl });
@@ -366,8 +365,10 @@ function MyReviewSection({
     setAiDeclinedNote(true);
   };
 
-  // 로그인했고 아직 리뷰가 없으면 제목을 질문으로
-  const asking = !localOnly && signedIn && !review && !loading && !error;
+  // 쓸 수 있는데 아직 리뷰가 없으면 제목 없이 버튼 하나만. 안 마신 술에서는 바로 위의 '내 우주에 기록하기'와 붙여 둔다
+  if (!localOnly && signedIn && !review && !loading && !error) {
+    return <Btn kind="soft" block label={tr('Write a review', '리뷰 쓰기')} onPress={onOpen} style={{ minHeight: 48, marginTop: drunk ? 20 : 10 }} />;
+  }
   let content: React.ReactNode;
   if (localOnly) {
     content = (
@@ -403,10 +404,7 @@ function MyReviewSection({
         <Btn kind="ghost" label={tr('Try again', '다시 시도')} onPress={reload} style={{ alignSelf: 'flex-start', marginLeft: -8, marginTop: 4 }} textStyle={{ fontSize: 12 }} />
       </>
     );
-  } else if (!review) {
-    // 마신 술이면 이 화면에서 가장 먼저 할 일이라 채운 버튼으로. 안 마신 술에는 위에 '내 우주에 기록하기'가 있다
-    content = <Btn kind={drunk ? 'primary' : 'secondary'} block label={tr('Write a review', '리뷰 쓰기')} onPress={onOpen} />;
-  } else {
+  } else if (review) {
     // 리뷰 있음 — 카드 대신 금색 세로선 한 줄로 요약한다. 점수 막대는 아래 향미 섹션에서 평균과 함께 보여 준다
     const failed = review.type === 'long' && review.analysis.status === 'failed';
     content = (
@@ -441,10 +439,10 @@ function MyReviewSection({
 
   return (
     // 내 리뷰는 아래 '향미'·'비슷한 바틀'과 같은 섹션 모양 — 따로 떠 보이는 카드 없이 제목 오른쪽에 '수정'을 둔다.
-    // 상태(리뷰 없음·있음·로그인 전·기기 전용)와 상관없이 같은 자리에 보인다
+    // 상태(리뷰 있음·로그인 전·기기 전용·오류)와 상관없이 같은 자리에 보인다
     <View>
       <SectionHeader
-        title={asking ? tr('How did it taste?', '어떤 맛이었나요?') : tr('My review', '내 리뷰')}
+        title={tr('My review', '내 리뷰')}
         right={review ? tr('Edit', '수정') : undefined}
         onRight={review && !busy ? onOpen : undefined}
         style={{ marginTop: 28 }}

@@ -25,7 +25,7 @@ export const Cosmos = () => null;
 export const LoginBackground = () => null;
 export const SeaScene = () => null;
 export const ART = { left: 1, right: 2, eye: 3 };
-export const BOTTLES = Object.fromEntries(['whisky', 'wine', 'beer', 'sake'].map((cat) => [cat, { bottle: `${cat}`, glow: `${cat}-glow`, dim: `${cat}-dim` }]));
+export const BOTTLES = Object.fromEntries(['whisky', 'wine', 'beer', 'sake'].map((cat) => [cat, { bottle: `${cat}`, dim: `${cat}-dim` }]));
 export const DIM_GLOW = 'dim-glow';
 export const useSafeAreaInsets = () => ({ top: 0, right: 0, bottom: 0, left: 0 });
 export const SafeAreaProvider = box;

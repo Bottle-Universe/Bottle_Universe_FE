@@ -33,8 +33,8 @@ export type Tab = 'universe' | 'atlas' | 'scan' | 'find' | 'acct';
 export type BackPage = 'insights' | 'scans';
 const BACK_PAGES: BackPage[] = ['insights', 'scans'];
 export const isBackPage = (p: unknown): p is BackPage => BACK_PAGES.includes(p as BackPage);
-// 기록 탭에서 바로 열 수 있는 갈래 — 마셔 보고 싶은 술, 내가 쓴 리뷰
-export type Shelf = 'wants' | 'reviews';
+// 탭의 첫 화면 위에 여는 전체 목록 — 기록 탭의 마신 술 모두, 프로필 탭의 좋아요한 술·마셔 보고 싶어 담은 관심·내가 쓴 리뷰·배지
+export type Shelf = 'book' | 'likes' | 'wants' | 'reviews' | 'badges';
 export type UniMode = 'space' | 'globe';
 export type CamErr = 'denied' | 'nocam' | 'busy' | 'unsupported' | null;
 
@@ -49,7 +49,7 @@ export interface EmailVerifyState { status: 'verifying' | 'success' | 'error'; m
 
 export interface BUState {
   tab: Tab;
-  page: null | 'detail' | 'insights' | 'badges' | 'scans' | 'settings' | 'auth' | 'recap'; // auth=로그인·회원가입 전용 화면, badges=배지, scans=스캔 기록, settings=설정, insights=관리자 콘솔, recap=내 우주 영상 (풀스크린 push)
+  page: null | 'detail' | 'insights' | 'scans' | 'settings' | 'auth' | 'recap'; // auth=로그인·회원가입 전용 화면, scans=스캔 기록, settings=설정, insights=관리자 콘솔, recap=내 우주 영상 (풀스크린 push)
   scanning: boolean;
   scanStartedAt: number; // 마지막 스캔을 시작한 시각(ms) — 탭을 오가도 지연 안내가 이어지게 한다
   sel: string | null; // 우주에서 선택된 바틀
@@ -109,8 +109,8 @@ export interface BUState {
   welcome: null | 'sea' | 'taste' | 'gather';
   newcomer: boolean; // 온보딩에서 맛을 고르고 들어와, 아직 길잡이를 눌러 추천을 보지 않았다 — 길잡이가 골라 둔 바틀이 있다고 말을 건다
   likes: Likes; // 좋아요한 술(마신 술만). 계정별로 이 기기에 저장
-  liking: boolean; // 탐색 탭에서 연 '좋아요 고르기' — 기록 탭의 도감에서 마신 술의 좋아요를 여러 개 고르는 중. 기록 탭을 벗어나면 끝난다(set)
-  shelf: Shelf | null; // 프로필 탭의 숫자를 눌러 연 갈래 — 기록 탭이 이것부터 보여 준다. 기록 탭을 벗어나면 비운다(set)
+  liking: boolean; // 탐색 탭에서 연 '좋아요 고르기' — 기록 탭의 마신 술에서 좋아요를 여러 개 고르는 중. 기록 탭을 벗어나면 끝난다(set)
+  shelf: Shelf | null; // 열어 둔 전체 목록. null 이면 탭의 첫 화면. 그 목록이 있는 탭을 벗어나면 닫는다(set)
   tastes: Taste[]; // 좋아하는 맛 셋(고른 순서). 고르기 전에는 빈 배열. 계정별로 이 기기에 저장
   homing: boolean; // 길잡이가 탐색 탭에서 하늘로 돌아오는 중 — 두 탭을 바로 오갈 때만 켜지고(set), 다 돌아오면 ListBuddy 가 끈다
 }
@@ -156,7 +156,7 @@ interface StoreValue {
   registerManual: () => void; // 데이터셋/웹에 없을 때 읽은 라벨로 직접 등록
   goBottle: (id: string) => void; // 우주 탭 이동 + 포커스 + 파동
   setTastes: (tastes: Taste[]) => void; // 좋아하는 맛을 저장
-  setLike: (id: string, on: boolean, from: 'card' | 'detail' | 'atlas') => void; // 마신 술에 좋아요를 켜고 끈다. from = 누른 곳
+  setLike: (id: string, on: boolean, from: 'detail' | 'atlas') => void; // 마신 술에 좋아요를 켜고 끈다. from = 누른 곳
   endWelcome: () => void; // 온보딩을 마치거나 건너뛰고 내 우주로
   markTasted: (rec: TastedRecord) => void; // 시음 기록만 남긴다(로그인한 회원만)
   unmarkTasted: (id: string) => void; // 시음 취소(로컬 + 로그인 시 서버)
@@ -211,7 +211,8 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       const next = { ...s, ...(typeof patch === 'function' ? patch(s) : patch) };
       // 탐색 탭에서 우주로 바로 돌아오면 길잡이도 하늘로 따라 나온다. 탭과 같은 순간에 정해야 그림이 비거나 겹치지 않는다
       if (next.tab !== s.tab) next.homing = s.tab === 'find' && next.tab === 'universe' && !motionReduced();
-      if (next.tab !== 'atlas') { next.liking = false; next.shelf = null; }
+      if (next.tab !== 'atlas') next.liking = false;
+      if (next.shelf && next.tab !== (next.shelf === 'book' ? 'atlas' : 'acct')) next.shelf = null;
       return next;
     });
   }, []);
@@ -482,7 +483,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     db.setTastes(accountId(stRef.current.profile), tastes);
   }, [set]);
 
-  const setLike = useCallback((id: string, on: boolean, from: 'card' | 'detail' | 'atlas') => {
+  const setLike = useCallback((id: string, on: boolean, from: 'detail' | 'atlas') => {
     set((s) => { const { [id]: _, ...rest } = s.likes; return { likes: on ? { ...rest, [id]: 'like' } : rest }; });
     db.setLike(accountId(stRef.current.profile), id, on);
     track('like', { id, on, from });

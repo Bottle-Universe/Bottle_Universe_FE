@@ -180,30 +180,29 @@ test('로그인 상태에서 user:web_* 바틀로 우주 카드와 상세를 열
   const uniKo = await mountAndSelect(UniverseScreen, { sel: WEB_ID }, 'ko');
   assert.ok(uniKo.includes('Ki One Batch 1 (Web)'));
   assert.ok(uniKo.includes(NEUTRAL_KO), '우주 카드 한국어 중립 안내 표시');
-  assert.ok(!uniKo.includes('+ 리뷰 쓰기'), '로컬 전용 바틀은 리뷰 쓰기 버튼 숨김');
+  assert.ok(uniKo.includes('자세히') && !uniKo.includes('리뷰 쓰기'), '로컬 전용 바틀은 리뷰 쓰기 버튼 숨김');
   assert.ok(!uniKo.includes('리뷰를 쓸 수 없어요'), '오류 문구 비노출');
   await unmount();
 
   // 2) 우주 카드(영어)
   const uniEn = await mountAndSelect(UniverseScreen, { sel: WEB_ID }, 'en');
   assert.ok(uniEn.includes(NEUTRAL_EN), '우주 카드 영어 중립 안내 표시');
-  assert.ok(!uniEn.includes('+ Add a review'));
+  assert.ok(uniEn.includes('Details') && !uniEn.includes('Write a review'));
   await unmount();
 
   // 3) 상세 화면(한국어, reviewIntent='add' 로 진입해도 ReviewSheet 를 열지 않음)
   const detKo = await mountAndSelect(DetailScreen, { detailId: WEB_ID, page: 'detail', reviewIntent: 'add' }, 'ko');
   assert.ok(detKo.includes('Ki One Batch 1 (Web)'));
   assert.ok(detKo.includes(NEUTRAL_KO), '상세 한국어 중립 안내 표시');
-  assert.ok(!detKo.includes('+ 리뷰 쓰기'), '상세 리뷰 작성 버튼 숨김');
   assert.ok(!detKo.includes('☆ 저장'), '상세 관심 저장 버튼 숨김');
   assert.ok(!detKo.includes('리뷰를 쓸 수 없어요'), '404 오류 문구 비노출');
-  assert.ok(!detKo.includes('리뷰 쓰기'), 'ReviewSheet 미오픈');
+  assert.ok(!detKo.includes('리뷰 쓰기') && !detKo.includes('어떤 맛을 느꼈나요?'), '상세 리뷰 작성 버튼 숨김, ReviewSheet 미오픈');
   await unmount();
 
   // 4) 상세 화면(영어 + PUBLIC_REVIEWS_ENABLED=true 여도 user:web_* 요청 0건)
   const detEn = await mountAndSelect(DetailScreenPubOn, { detailId: WEB_ID, page: 'detail' }, 'en');
   assert.ok(detEn.includes(NEUTRAL_EN), '상세 영어 중립 안내 표시');
-  assert.ok(!detEn.includes('+ Add a review'));
+  assert.ok(!detEn.includes('Write a review'));
   assert.ok(!detEn.includes('☆ Save'));
   assert.ok(!detEn.includes('Reviews are not available for this bottle yet.'));
   await unmount();

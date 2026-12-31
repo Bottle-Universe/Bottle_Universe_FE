@@ -7,56 +7,71 @@ import { lostPhoto } from '../catalog/photos';
 import { abvText } from '../data/abv';
 import { originalName } from '../data/names';
 import { countryName } from '../data/dogam';
-import { C, CAT_INK, paper, type as typography } from '../theme/tokens';
+import { C, CAT_INK, type as typography } from '../theme/tokens';
 import { BOTTLES, DIM_GLOW } from './bottleArt';
 import { Btn, T } from './ui';
 import { Press, motionReduced } from './Motion';
 import { tr } from '../i18n';
 import { dedupeParts } from '../lib/detailText';
 
-// 풀어 둔 사진이 메모리를 끝없이 차지하지 않게 한다. 목록의 사진은 보이는 크기로만 풀어(enforceEarlyResizing) 백 장 넘게 들어간다
+// 풀어 둔 사진이 메모리를 끝없이 차지하지 않게 한다. 목록의 사진은 줄여서만 풀어(fit) 백 장 넘게 들어간다
 const MB = 1024 * 1024;
 if (Platform.OS === 'ios') Photo.configureCache({ maxMemoryCost: 64 * MB, maxDiskSize: 200 * MB });
 
-// 상품 그림 — 주종 병 그림을 깔아 두고, 사진이 다 풀리면 그 위로 떠오른다(이미 본 사진은 바로). 사진이 없으면 병 그림만 남는다. 다른 상품의 라벨로 대신하지 않는다.
+// 상품 그림 — 흰 종이 위에 주종 병 그림을 깔아 두고, 사진이 다 풀리면 그 위로 떠오른다(이미 본 사진은 바로). 사진이 없으면 병 그림만 남는다. 다른 상품의 라벨로 대신하지 않는다.
+// 배경을 없앤 사진과 흰 배경의 사진이 섞여 온다. 종이와 사진을 함께 C.mat 으로 덮어 모두 같은 바탕에 놓인 것처럼 맞추고, 어두운 화면에서 눈부시지 않게 한다.
+// 아직 가려 둔 술(night)은 종이 없이 밤하늘에 흐린 병만 둔다.
 const FILL = { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' } as const;
 const Art = ({ source, zoom }: { source: number; zoom: number }) => <Image source={source} resizeMode="contain" fadeDuration={0} style={{ ...FILL, transform: [{ scale: zoom }] }} />;
 const seen = new Set<string>(); // 한 번 다 풀어 본 사진 — 다시 볼 때는 바로 보여 준다
-function Picture({ cat, dim, uri, name, zoom = 1, ms = 240, onShow, onFail }: {
-  cat: Bottle['cat']; dim: boolean; uri: string | null; name: string; zoom?: number; ms?: number; onShow?: () => void; onFail: (uri: string) => void;
+// iOS 는 칸의 크기대로 풀게 하면, 작은 칸에서 먼저 푼 사진을 큰 칸에도 내주고 그대로 저장까지 해서 한 번 흐려진 사진이 계속 흐리다(SDWebImage 5.21, cachePolicy 'memory-disk').
+// 그래서 어느 칸이든 같은 높이(SHARP)로 풀어 두고 칸에 맞춰 줄여 보인다. 그보다 큰 칸은 저장해 둔 원본을 그대로 푼다.
+const SHARP = 160;
+function fit(h: number) {
+  const k = Platform.OS === 'ios' ? Math.max(1, SHARP / h) : 1, side = `${100 * k}%` as const, off = `${50 - 50 * k}%` as const;
+  return { position: 'absolute', top: off, left: off, width: side, height: side, transform: [{ scale: 1 / k }] } as const;
+}
+const PAPER = '#fff', Mat = () => <View pointerEvents="none" style={{ ...FILL, backgroundColor: C.mat }} />;
+// h 는 칸의 높이
+function Picture({ cat, dim, night, uri, name, h, zoom = 1, ms = 240, onShow, onFail }: {
+  cat: Bottle['cat']; dim: boolean; night?: boolean; uri: string | null; name: string; h: number; zoom?: number; ms?: number; onShow?: () => void; onFail: (uri: string) => void;
 }) {
-  const [v, first] = useMemo(() => { const had = !!uri && seen.has(uri); return [new Animated.Value(had ? 1 : 0), !had]; }, [uri]);
+  const it = useMemo(() => { const had = !!uri && seen.has(uri); return { v: new Animated.Value(had ? 1 : 0), first: !had, shown: false }; }, [uri]), { v, first } = it;
   const cutout = !!uri && isCutout(uri), art = BOTTLES[cat], bottle = <Art source={dim ? art.dim : art.bottle} zoom={zoom} />;
-  const show = () => { seen.add(uri!); onShow?.(); Animated.timing(v, { toValue: 1, duration: motionReduced() ? 0 : ms, useNativeDriver: true }).start(); };
+  // smoothNext 로 배치가 움직이는 동안 iOS 는 사진을 몇 밀리초마다 새로 불러 onLoad 를 또 보낸다. 처음 한 번만 받는다 — 번번이 다시 떠오르게 하면 그때마다 화면을 다시 그린다
+  const show = () => {
+    if (it.shown) return;
+    it.shown = true; seen.add(uri!); onShow?.();
+    if (first) Animated.timing(v, { toValue: 1, duration: motionReduced() ? 0 : ms, useNativeDriver: true }).start();
+  };
   const fail = () => { lostPhoto(uri!); onFail(uri!); };
   return (
     <>
-      {(first || cutout) && <Art source={dim ? DIM_GLOW : art.glow} zoom={zoom} />}
+      {night && <Art source={DIM_GLOW} zoom={zoom} />}
       {/* 배경을 없앤 사진은 뒤가 비쳐서, 사진이 떠오르는 만큼 병 그림이 물러난다 */}
       {first && (cutout ? <Animated.View style={{ ...FILL, opacity: v.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) }}>{bottle}</Animated.View> : bottle)}
       {!!uri && (
-        <Animated.View key={uri} style={{ ...FILL, opacity: v, backgroundColor: cutout ? 'transparent' : '#fff' }}>
+        <Animated.View key={uri} style={{ ...FILL, opacity: v, backgroundColor: cutout ? 'transparent' : PAPER }}>
           {Platform.OS === 'web'
             ? React.createElement('img', { src: uri, alt: name, referrerPolicy: 'no-referrer', onLoad: show, onError: fail, style: { width: '100%', height: '100%', objectFit: 'contain' } })
-            : <Photo source={uri} contentFit="contain" cachePolicy="memory-disk" enforceEarlyResizing accessibilityIgnoresInvertColors onLoad={show} onError={fail} style={FILL} />}
-          {/* 어두운 화면에서 흰 바탕이 눈부시지 않게 옅게 덮는다 */}
-          {!cutout && <View pointerEvents="none" style={{ ...FILL, backgroundColor: paper(6) }} />}
+            : <Photo source={uri} contentFit="contain" cachePolicy={h > SHARP ? 'disk' : 'memory-disk'} enforceEarlyResizing={h <= SHARP} accessibilityIgnoresInvertColors onLoad={show} onError={fail} style={fit(h)} />}
         </Animated.View>
       )}
+      {!night && <Mat />}
     </>
   );
 }
 
 // 상세 화면의 상품 그림 — 사진이 있든 없든 같은 크기·같은 자리. 뜬 사진은 눌러서 크게 본다.
 const ART = { width: 116, height: 148, borderRadius: 18 } as const, ZOOM = 180 / 168; // 병 그림을 틀에 더 꽉 차게
-function ProductArt({ bottle, dim, uri, onFail }: { bottle: Bottle; dim: boolean; uri: string | null; onFail: (uri: string) => void }) {
+function ProductArt({ bottle, masked, uri, onFail }: { bottle: Bottle; masked: boolean; uri: string | null; onFail: (uri: string) => void }) {
   const [shown, setShown] = useState<string | null>(null), [open, setOpen] = useState(false); // shown 은 다 풀린 사진
   const on = !!uri && shown === uri;
   return (
     <>
       <Press disabled={!on} onPress={() => setOpen(true)} accessible={on} accessibilityRole="imagebutton" accessibilityLabel={on ? tr(`Photo of ${bottle.ko}, view larger`, `${bottle.ko} 사진 크게 보기`) : undefined}>
-        <View style={{ ...ART, backgroundColor: C.night, overflow: 'hidden' }}>
-          <Picture cat={bottle.cat} dim={dim} uri={uri} name={bottle.ko} zoom={ZOOM} ms={280} onShow={() => setShown(uri)} onFail={onFail} />
+        <View style={{ ...ART, backgroundColor: masked ? C.night : PAPER, overflow: 'hidden' }}>
+          <Picture cat={bottle.cat} dim={masked} night={masked} uri={uri} name={bottle.ko} h={ART.height} zoom={ZOOM} ms={280} onShow={() => setShown(uri)} onFail={onFail} />
         </View>
       </Press>
       {!!uri && <PhotoViewer visible={open} uri={uri} name={bottle.ko} onClose={() => setOpen(false)} />}
@@ -82,10 +97,11 @@ function PhotoViewer({ visible, uri, name, onClose }: { visible: boolean; uri: s
           showsVerticalScrollIndicator={false}
         >
           <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={tr('Close photo', '사진 닫기')} style={{ width, minHeight: height, alignItems: 'center', justifyContent: 'center' }}>
-            <View style={{ ...box, borderRadius: 22, backgroundColor: isCutout(uri) ? 'transparent' : '#fff', overflow: 'hidden' }}>
+            <View style={{ ...box, borderRadius: 22, backgroundColor: PAPER, overflow: 'hidden' }}>
               {Platform.OS === 'web'
                 ? React.createElement('img', { src: uri, alt: name, referrerPolicy: 'no-referrer', style: { width: '100%', height: '100%', objectFit: 'contain' } })
                 : <Photo source={uri} contentFit="contain" cachePolicy="disk" allowDownscaling={false} accessibilityLabel={name} style={{ width: '100%', height: '100%' }} />}
+              <Mat />
             </View>
           </Pressable>
         </ScrollView>
@@ -130,7 +146,7 @@ export default function BottleDisplay({ bottle: b, uri, masked, note, onCountry 
   const orig = masked ? '' : originalName(b.names);
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16, marginTop: 8 }}>
-      <ProductArt bottle={b} dim={masked} uri={!masked && uri && uri !== failed ? uri : null} onFail={setFailed} />
+      <ProductArt bottle={b} masked={masked} uri={!masked && uri && uri !== failed ? uri : null} onFail={setFailed} />
       <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
         {meta}
         <T sb accessibilityRole="header" style={nameSize}>{masked ? '???' : b.ko}</T>
@@ -143,11 +159,11 @@ export default function BottleDisplay({ bottle: b, uri, masked, note, onCountry 
 }
 
 // 작은 썸네일 — 비슷한 바틀 카드 등. 사진이 있으면 사진, 없거나 실패하면 주종 병 그림(주종을 모르면 위스키 모양을 흐리게).
-export function BottleThumb({ cat, uri, name, height }: { cat: Bottle['cat'] | null; uri?: string | null; name: string; height: number }) {
+export function BottleThumb({ cat, uri, name, height, round = 12 }: { cat: Bottle['cat'] | null; uri?: string | null; name: string; height: number; round?: number }) {
   const [failed, setFailed] = useState<string | null>(null); // 받지 못한 사진
   return (
-    <View style={{ height, borderRadius: 12, backgroundColor: C.night, overflow: 'hidden' }}>
-      <Picture cat={cat ?? 'whisky'} dim={!cat} uri={uri && uri !== failed ? uri : null} name={name} onFail={setFailed} />
+    <View style={{ height, borderRadius: round, backgroundColor: PAPER, overflow: 'hidden' }}>
+      <Picture cat={cat ?? 'whisky'} dim={!cat} uri={uri && uri !== failed ? uri : null} name={name} h={height} onFail={setFailed} />
     </View>
   );
 }
