@@ -1,4 +1,4 @@
-// 배지 — 다음에 받을 배지는 어디까지 왔는지를 둘레에 채워 위에, 받은 배지는 메달로 아래에 놓는다. 프로필 탭의 '배지' 칸에서 연다.
+// 배지 — 다음에 받을 배지는 어디까지 왔는지를 둘레에 채워 위에, 받은 배지는 메달로 아래에 놓는다. 프로필 탭의 목록에서 연다.
 // 진행은 시음 기록에서 계산한다(data/quests.ts).
 import React, { useMemo } from 'react';
 import { Animated, ScrollView, View } from 'react-native';

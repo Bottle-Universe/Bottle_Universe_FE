@@ -11,11 +11,13 @@ import { BU } from '../../data/bottles';
 import type { Cat, TastedRecord } from '../../data/bottles';
 import { accountId } from '../../data/db';
 import { countryName } from '../../data/dogam';
+import { ownOf } from '../../data/myTaste';
+import type { Own } from '../../data/myTaste';
 import { tr, useLang } from '../../i18n';
 import { usePaged } from '../../lib/usePaged';
 import { canReview, reviewApi } from '../../reviews/api';
 import type { Review } from '../../reviews/api';
-import { reviewCount } from '../../reviews/mine';
+import { ratings, reviewCount } from '../../reviews/mine';
 import { isSignedIn } from '../../state/authNav';
 import { useBU } from '../../state/store';
 import type { Shelf } from '../../state/store';
@@ -67,7 +69,13 @@ export function useLog(at: Shelf | null) {
 }
 export type Log = ReturnType<typeof useLog>;
 
-export const shelfName = (at: Shelf): string => ({ book: tr('Tasted', '마신 술'), likes: tr('Liked', '좋아요'), wants: tr('Saved', '관심'), reviews: tr('Reviews', '리뷰'), badges: tr('Badges', '배지') })[at];
+// 맛을 아는 내 술 — 프로필의 취향 카드와 내 취향 화면이 함께 쓴다. BU 의 기록을 그대로 넘겨야 미리 계산해 둔 맛(data/scores.ts)을 다시 쓴다
+export function useOwn(): Own[] {
+  const { st: { dataVersion } } = useBU();
+  return useMemo(() => ownOf(BU.tastedList(), ratings()), [dataVersion]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+export const shelfName = (at: Shelf): string => ({ book: tr('Tasted', '마신 술'), taste: tr('My taste', '내 취향'), likes: tr('Liked', '좋아요'), wants: tr('Saved', '관심'), reviews: tr('Reviews', '리뷰'), badges: tr('Badges', '배지') })[at];
 // "42개 · 11개국" — 나라를 모르는 기록뿐이면 나라는 적지 않는다
 export const totalOf = ({ records: { length: n }, countries }: Log): string =>
   tr(`${n} ${n === 1 ? 'bottle' : 'bottles'}`, `${n}개`) + (countries ? tr(` · ${countries} ${countries === 1 ? 'country' : 'countries'}`, ` · ${countries}개국`) : '');

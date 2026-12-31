@@ -34,7 +34,7 @@ export type BackPage = 'insights' | 'scans';
 const BACK_PAGES: BackPage[] = ['insights', 'scans'];
 export const isBackPage = (p: unknown): p is BackPage => BACK_PAGES.includes(p as BackPage);
 // 탭의 첫 화면 위에 여는 전체 목록 — 기록 탭의 마신 술 모두, 프로필 탭의 좋아요한 술·마셔 보고 싶어 담은 관심·내가 쓴 리뷰·배지
-export type Shelf = 'book' | 'likes' | 'wants' | 'reviews' | 'badges';
+export type Shelf = 'book' | 'taste' | 'likes' | 'wants' | 'reviews' | 'badges';
 export type UniMode = 'space' | 'globe';
 export type CamErr = 'denied' | 'nocam' | 'busy' | 'unsupported' | null;
 
@@ -110,7 +110,7 @@ export interface BUState {
   newcomer: boolean; // 온보딩에서 맛을 고르고 들어와, 아직 길잡이를 눌러 추천을 보지 않았다 — 길잡이가 골라 둔 바틀이 있다고 말을 건다
   likes: Likes; // 좋아요한 술(마신 술만). 계정별로 이 기기에 저장
   liking: boolean; // 탐색 탭에서 연 '좋아요 고르기' — 기록 탭의 마신 술에서 좋아요를 여러 개 고르는 중. 기록 탭을 벗어나면 끝난다(set)
-  shelf: Shelf | null; // 열어 둔 전체 목록. null 이면 탭의 첫 화면. 그 목록이 있는 탭을 벗어나면 닫는다(set)
+  shelf: Shelf | null; // 첫 화면에서 열어 둔 전체 목록이나 내 취향. null 이면 탭의 첫 화면. 그것이 있는 탭을 벗어나면 닫는다(set)
   tastes: Taste[]; // 좋아하는 맛 셋(고른 순서). 고르기 전에는 빈 배열. 계정별로 이 기기에 저장
   homing: boolean; // 길잡이가 탐색 탭에서 하늘로 돌아오는 중 — 두 탭을 바로 오갈 때만 켜지고(set), 다 돌아오면 ListBuddy 가 끈다
 }

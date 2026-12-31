@@ -60,6 +60,7 @@ function* hits(ok, live = false, f = box[Object.keys(box).find((k) => k.startsWi
 }
 export const findProps = (ok) => hits(ok).next().value ?? null; // 첫 번째 것(없으면 null)
 export const allProps = (ok) => [...hits(ok)];
+export const seen = (ok) => hits(ok, true).next().value ?? null; // 첫 번째 것. 다른 것에 가려져 있는 것은 치지 않는다
 // 접근성 이름이나 버튼 글자가 name 인 것을 찾는다(없으면 null). 가려져 있는 것은 치지 않는다
 export const button = (name) => hits((p) => p.onPress && !p.disabled && [p.accessibilityLabel, p.label, words(p.children)].includes(name), true).next().value ?? null;
 export async function press(name) {

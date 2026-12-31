@@ -1,4 +1,4 @@
-// 탭의 첫 화면과 거기서 여는 전체 목록 — 기록 탭의 마신 술(이름순·검색·주종), 프로필 탭의 칸으로 여는 좋아요한 술·관심·내가 쓴 리뷰, 탐색 탭에서 여는 좋아요 고르기. 달력은 calendar, 프로필의 첫 화면은 me·me-cards.test.mjs. 실행: npm run test:state
+// 탭의 첫 화면과 거기서 여는 전체 목록 — 기록 탭의 마신 술(이름순·검색·주종), 프로필 탭의 목록에서 여는 좋아요한 술·관심·내가 쓴 리뷰, 탐색 탭에서 여는 좋아요 고르기. 달력은 calendar, 프로필의 첫 화면은 me·me-cards.test.mjs. 실행: npm run test:state
 import { test, afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -30,6 +30,7 @@ const TASTED = [
   rec('d1', '나 위스키 12년', 'whisky', '826', 1), rec('d2', '가 위스키', 'whisky', '826', 2), rec('d3', '다 와인', 'wine', '840', 3),
   rec('d4', '나 위스키 2년', 'whisky', '392', 4), rec('d5', '라 사케', 'sake', '392', 5),
 ];
+const HIBIKI = rec('jpwhisky_001', '히비키 하모니', 'whisky', '392', 6); // 맛을 아는 술 — 내 취향은 이런 술이 있어야 열린다
 const review = (i, over = {}) => ({ id: `r${i}`, product_id: `p${i}`, type: 'short', scores: { 단맛: 7, 과일: 5 }, body: null, created_at: '2026-12-20T00:00:00Z', updated_at: '2026-12-20T00:00:00Z', product: { id: `p${i}`, name: `Bottle ${i}`, name_ko: `리뷰 바틀 ${i}`, name_en: `Bottle ${i}`, category: '위스키', is_active: true }, ...over });
 const product = (i) => ({ id: `srv_${i}`, name: `Bottle ${i}`, name_ko: `관심 바틀 ${i}`, name_en: `Bottle ${i}`, brand: '', category: i % 2 ? '위스키' : '와인', country: '영국', region: '', abv: 43, image_url: `https://x/${i}.jpg`, is_active: true });
 const saved = (...is) => ({ items: is.map((i) => ({ product: product(i), is_favorite: true, tasted_at: null, updated_at: '2026-12-01T00:00:00Z' })), next_cursor: null });
@@ -62,7 +63,7 @@ async function open({ tab = 'atlas', signedIn = false, tasted = TASTED, likes = 
   if (shelf) { await go(get, { shelf }); await settle(); }
   return get;
 }
-// 첫 화면 — 프로필 탭의 칸과 개수, 기록 탭의 최근 마신 술과 그 이름
+// 첫 화면 — 프로필 탭의 목록과 개수, 기록 탭의 최근 마신 술과 그 이름
 const doors = () => allProps((p) => p.at && p.Icon).map((p) => `${p.at} ${p.n}`);
 const latest = () => allProps((p) => p.r && p.small).map((p) => p.r), recent = () => latest().map((r) => r.nk).join(', ');
 // 전체 목록
@@ -74,7 +75,7 @@ const picked = (label) => findProps((p) => p.accessibilityLabel === label && p.a
 const wants = () => asked.filter((r) => r.url.includes('filter=favorite&limit=30')).length, wrotes = () => asked.filter((r) => r.url.includes('/v1/users/me/reviews?limit=20')).length; // 이 탭이 물은 횟수
 
 // ── 첫 화면 ──
-test('기록 탭의 첫 화면에는 달력, 최근 마신 술 셋, 숫자로 본 기록이 차례로 놓인다. 좋아요·관심·리뷰로 가는 칸은 프로필 탭에 있다', async () => {
+test('기록 탭의 첫 화면에는 달력, 최근 마신 술 셋, 숫자로 본 기록이 차례로 놓인다. 좋아요·관심·리뷰로 가는 줄은 프로필 탭에 있다', async () => {
   await open({ signedIn: true, likes: ['d1'] });
   const said = text(), order = ['기록', '1970년 1월', '최근 마신 술', '전체 보기', '라 사케', '나 위스키 2년', '다 와인', '숫자로 본 기록', '서울까지 건너온 거리', '가장 자주 만난 술'].map((w) => said.indexOf(w));
   assert.ok(order.every((x, i) => x >= 0 && (!i || x > order[i - 1])), said);
@@ -82,14 +83,14 @@ test('기록 탭의 첫 화면에는 달력, 최근 마신 술 셋, 숫자로 �
   assert.ok(!button('전체') && !button('이름순으로 보기') && list() === null, '고르고 늘어놓는 것은 전체 목록에서 한다');
 });
 
-test('프로필 탭에는 좋아요·관심·리뷰·배지 칸이 개수와 함께 나란히 놓인다. 개수만 있으면 되니 목록은 아직 묻지 않는다', async () => {
+test('프로필 탭에는 좋아요·관심·리뷰·배지가 개수와 함께 한 줄씩 놓인다. 개수만 있으면 되니 목록은 아직 묻지 않는다', async () => {
   favorites = () => saved(1, 2); reviews = () => wrote(1, 2, 3);
   await open({ tab: 'acct', signedIn: true, likes: ['d1', 'd3'] });
   assert.deepEqual([doors(), wants(), wrotes()], [['likes 2', 'wants 2', 'reviews 3', 'badges 1'], 0, 0]);
   assert.ok(button('좋아요 2') && button('관심 2') && button('리뷰 3') && button('배지 1'), text());
 });
 
-test('게스트에게는 관심과 리뷰 칸이 없고, 서버에 묻지도 않는다. 개수는 바로 바뀐다', async () => {
+test('게스트에게는 관심과 리뷰가 없고, 서버에 묻지도 않는다. 개수는 바로 바뀐다', async () => {
   favorites = () => saved(1); reviews = () => wrote(1);
   const get = await open({ tab: 'acct' });
   assert.deepEqual([doors(), wants(), wrotes()], [['likes 0', 'badges 1'], 0, 0]);
@@ -97,7 +98,7 @@ test('게스트에게는 관심과 리뷰 칸이 없고, 서버에 묻지도 않
   assert.deepEqual(doors(), ['likes 1', 'badges 1']);
   await unmount();
   await open({ tab: 'acct', tasted: [] });
-  assert.deepEqual(doors(), [], '기록이 없으면 칸도 없다');
+  assert.deepEqual(doors(), [], '기록이 없으면 목록도 없다');
 });
 
 test('"전체 보기"를 누르면 마신 술이 모두 열리고, "← 기록"이나 Android 뒤로가기로 첫 화면에 돌아온다. 최근 마신 술을 누르면 그 술의 상세가 열린다', async () => {
@@ -117,7 +118,7 @@ test('"전체 보기"를 누르면 마신 술이 모두 열리고, "← 기록"�
   }
 });
 
-test('프로필의 칸을 누르면 그 전체 목록이 그 자리에서 열리고, "← 프로필"이나 Android 뒤로가기로 돌아온다. 비어 있으면 어떻게 모으는지 말한다', async () => {
+test('프로필의 줄을 누르면 그 전체 목록이 그 자리에서 열리고, "← 프로필"이나 Android 뒤로가기로 돌아온다. 비어 있으면 어떻게 모으는지 말한다', async () => {
   favorites = () => saved(1); reviews = () => wrote(1);
   const get = await open({ tab: 'acct', signedIn: true });
   for (const [name, shelf, title] of [['좋아요 0', 'likes', '아직 좋아요한 술이 없어요'], ['관심 1', 'wants', '마셔 보고 싶은 술 1개'], ['리뷰 1', 'reviews', '내가 쓴 리뷰 1개'], ['배지 1', 'badges', '7개 중 1개를 받았어요']]) {
@@ -142,9 +143,9 @@ test('좋아요한 술이 없으면 기록 탭의 마신 술로 이어 준다. �
 });
 
 test('목록은 저마다 제 탭의 것이다 — 그 탭을 벗어나면 닫힌다', async () => {
-  const get = await open({ signedIn: true }), then = async (...steps) => { for (const to of steps) await go(get, to); return at(get); };
+  const get = await open({ signedIn: true, tasted: [...TASTED, HIBIKI] }), then = async (...steps) => { for (const to of steps) await go(get, to); return at(get); };
   assert.deepEqual(await then({ shelf: 'book' }, { tab: 'acct' }), ['acct', null]);
-  for (const shelf of ['likes', 'wants', 'reviews', 'badges']) assert.deepEqual([await then({ tab: 'acct', shelf }), await then({ page: 'settings' }), await then({ page: null, tab: 'universe' }, { tab: 'acct' })], [['acct', shelf], ['acct', shelf], ['acct', null]], shelf);
+  for (const shelf of ['taste', 'likes', 'wants', 'reviews', 'badges']) assert.deepEqual([await then({ tab: 'acct', shelf }), await then({ page: 'settings' }), await then({ page: null, tab: 'universe' }, { tab: 'acct' })], [['acct', shelf], ['acct', shelf], ['acct', null]], shelf);
 });
 
 test('관심과 리뷰는 열 때 묻는다. 한 번 받은 것은 다시 열면 새로 받는 동안에도 바로 보인다', async (t) => {
@@ -210,6 +211,11 @@ test('화면 맨 위를 두드리면 지금 보는 것만 올라간다 — 세�
   await go(get, { page: null, tab: 'acct' });
   assert.deepEqual(on(), [true]);
   for (const name of ['좋아요 0', '배지 1']) { await press(name); assert.deepEqual(on(), [false, true], name); await press('← 프로필'); }
+  await taste(get, [...TASTED, HIBIKI]);
+  await go(get, { shelf: 'taste' });
+  assert.deepEqual(on(), [false, true], '내 취향');
+  await go(get, { page: 'detail', detailId: 'd1' });
+  assert.deepEqual(on(), [false, false], '거기서 연 상세');
 });
 
 test('옆으로 미는 것은 맨 위로 올리는 자리에서 모두 빠져 있다 — 하나라도 남으면 그것까지 세어 아무것도 올리지 않는다', async () => {
@@ -236,7 +242,7 @@ test('다른 탭으로 물러나는 동안에는 보던 목록이 그대로 있�
   assert.deepEqual([at(get), cells()], [['universe', null], ['d5 d4 d3', 'd2 d1']]);
 });
 
-test('볼 것이 없어진 목록은 닫힌다 — 관심을 보다가 로그아웃했을 때, 마신 술이나 배지를 보다가 기록을 모두 지웠을 때', async () => {
+test('볼 것이 없어진 목록은 닫힌다 — 관심을 보다가 로그아웃했을 때, 마신 술이나 배지, 내 취향을 보다가 기록을 모두 지웠을 때', async () => {
   favorites = () => saved(1);
   const get = await open({ tab: 'acct', signedIn: true, shelf: 'wants' });
   assert.deepEqual(cells(), ['srv_1']);
@@ -244,8 +250,8 @@ test('볼 것이 없어진 목록은 닫힌다 — 관심을 보다가 로그아
   assert.deepEqual([at(get), list(), text().includes('게스트')], [['acct', null], null, true], text());
   await taste(get, TASTED);
   for (const shelf of ['wants', 'reviews']) { await go(get, { tab: 'acct', shelf }); assert.deepEqual(at(get), ['acct', null], `게스트의 ${shelf}`); }
-  for (const [tab, shelf] of [['acct', 'badges'], ['acct', 'likes'], ['atlas', 'book']]) {
-    await taste(get, TASTED);
+  for (const [tab, shelf] of [['acct', 'badges'], ['acct', 'likes'], ['acct', 'taste'], ['atlas', 'book']]) {
+    await taste(get, [...TASTED, HIBIKI]);
     await go(get, { tab, shelf });
     assert.deepEqual(at(get), [tab, shelf]);
     await taste(get, []);
