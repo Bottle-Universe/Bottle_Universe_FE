@@ -9,12 +9,12 @@ import type { FlavorScores } from './axes';
 
 const PAGE = 50, MAX_PAGES = 10; // 서버 limit 최대값, 500개까지
 let mine: ReadonlyMap<string, FlavorScores> = new Map(); // 바틀 id → 점수. 바뀔 때마다 새로 만든다
-let wrote: ReadonlySet<string> | null = null; // 리뷰를 쓴 바틀. 목록을 아직 받지 못했으면 null
+let wrote: ReadonlySet<string> | null = null, whole = true; // 리뷰를 쓴 바틀(목록을 아직 받지 못했으면 null) · 목록을 끝까지 받았는지
 let seq = 0, missed = false, since = new Map<string, Review | null>(); // since = 목록을 받는 동안 바뀐 리뷰 — 먼저 보낸 요청의 답이 덮어쓰지 않게
 
 export const ratings = (): ReadonlyMap<string, FlavorScores> => mine;
 export const reviewCount = (): number | null => wrote && wrote.size;
-export const wroteReview = (id: string): boolean | null => wrote && wrote.has(id); // 이 바틀에 리뷰를 썼는지. 아직 모르면 null
+export const wroteReview = (id: string): boolean | null => wrote && (wrote.has(id) || (whole ? false : null)); // 이 바틀에 리뷰를 썼는지. 아직 모르면 null
 // 글 리뷰는 분석이 끝나야 점수가 생긴다
 const scoresOf = (r: Review | null): FlavorScores | null => (r && FLAVOR_AXES.some((a) => r.scores[a] !== null) ? r.scores : null);
 
@@ -25,7 +25,7 @@ function put(scores: Map<string, FlavorScores>, ids: Set<string>, id: string, r:
 }
 
 export function clearRatings(): void {
-  seq++; missed = false;
+  seq++; missed = false; since = new Map();
   if (!mine.size && !wrote) return;
   mine = new Map(); wrote = null;
   bus.emit('bu-ratings-updated');
@@ -46,6 +46,7 @@ export async function loadRatings(): Promise<void> {
   } catch { if (mySeq === seq) missed = true; return; }
   if (mySeq !== seq) return; // 그새 계정이 바뀜
   changed.forEach((r, id) => put(next, ids, id, r));
+  whole = !cursor;
   if (wrote && !wrote.size && !mine.size && !ids.size) return; // 전에도 지금도 쓴 리뷰가 없다
   mine = next; wrote = ids;
   bus.emit('bu-ratings-updated');

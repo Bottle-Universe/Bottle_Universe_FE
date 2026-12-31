@@ -1,7 +1,7 @@
 // 관심에 담은 술의 개수(collection/favorites.ts) — 다 받아 보기 전에는 모른다고 하고, 마신 술은 세지 않는다. 실행: npm run test:collection
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { loginBody, mockFetch, reply } from '../auth/helpers.mjs';
+import { gate, loginBody, mockFetch, reply } from '../auth/helpers.mjs';
 import * as asyncStore from '../auth/stubs/async-storage.mjs';
 import * as secure from '../auth/stubs/expo-secure-store.mjs';
 
@@ -40,6 +40,19 @@ test('하나도 없으면 0, 받지 못했으면 모르는 채로 두었다가 �
   answer = () => ({ items: [], next_cursor: null });
   retryFavorites(); await new Promise((r) => setTimeout(r, 20));
   assert.equal(wantedCount(), 0);
+});
+
+test('목록을 받는 동안 켜고 끈 관심은, 먼저 보낸 요청의 늦은 답이 되돌리지 않는다', async () => {
+  const door = gate();
+  mockFetch(async () => { await door.promise; return reply(200, { items: [item('a'), item('off')], next_cursor: null }); });
+  const all = loadFavorites();
+  markFavorite('off', true); markFavorite('off', false); markFavorite('on', true);
+  door.open(); await all;
+  assert.deepEqual([isFavorite('a'), isFavorite('off'), isFavorite('on'), wantedCount()], [true, false, true, 2]);
+  answer = () => ({ items: [item('a'), item('off')], next_cursor: null });
+  mockFetch(async () => reply(200, answer()));
+  await loadFavorites();
+  assert.deepEqual([isFavorite('off'), isFavorite('on')], [true, false], '새로 받은 목록에는 앞서 바꾼 것을 다시 씌우지 않는다');
 });
 
 test('로그아웃하면 앞 계정의 개수를 남기지 않는다', async () => {

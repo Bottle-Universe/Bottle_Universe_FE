@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { loginBody, mockFetch, reply, sleep } from '../auth/helpers.mjs';
 
 const S = await import('../../src/auth/session.ts');
-const { clearRatings, keepRating, loadRatings, ratings, retryRatings, reviewCount } = await import('../../src/reviews/mine.ts');
+const { clearRatings, keepRating, loadRatings, ratings, retryRatings, reviewCount, wroteReview } = await import('../../src/reviews/mine.ts');
 const { emptyScores } = await import('../../src/reviews/axes.ts');
 const { bus } = await import('../../src/lib/events.ts');
 
@@ -88,6 +88,19 @@ test('몇 개를 썼는지 센다 — 분석을 기다리는 글 리뷰도 한 �
   assert.deepEqual([reviewCount(), told], [3, 2]);
   clearRatings();
   assert.equal(reviewCount(), null);
+});
+
+test('이 바틀에 리뷰를 썼는지 — 목록을 끝까지 받았을 때만 없다고 한다. 너무 많아 잘린 목록에 없는 것은 모르는 것이다', async () => {
+  assert.equal(wroteReview('a'), null);
+  let pages = 2;
+  const calls = mockFetch(async (req) => { const n = Number(new URL(req.url).searchParams.get('cursor') ?? 1); return reply(200, { items: [raw(`p${n}`, { sweet: 5 })], next_cursor: n < pages ? String(n + 1) : null }); });
+  await loadRatings();
+  assert.deepEqual([calls.length, wroteReview('p2'), wroteReview('a')], [2, true, false]);
+  pages = 99;
+  await loadRatings();
+  assert.deepEqual([calls.length, wroteReview('p10'), wroteReview('p11')], [12, true, null]);
+  keepRating('p11', review({ sweet: 3 }));
+  assert.equal(wroteReview('p11'), true);
 });
 
 test('쓴 리뷰가 없는 것도 아는 것이다 — 처음 받았을 때만 알린다', async () => {

@@ -6,6 +6,7 @@ import { DogamBottle } from '../data/dogam';
 import { readTastes } from '../data/tastes';
 import type { Taste } from '../data/tastes';
 import { bus, CountryInfo } from '../lib/events';
+import { forgetPages } from '../lib/usePaged';
 import { db, accountId } from '../data/db';
 import type { Likes, WelcomeAt } from '../data/db';
 import { recognizeImage, recognizeText, searchWeb, Candidate, RecognitionResult } from '../scan/recognizer';
@@ -135,8 +136,8 @@ const GHOST: Profile = { name: 'Ghost Explorer', email: 'ghost@bottleuniverse.de
 // VLM 카테고리(한글) → 주종 키 (직접 등록 시 사용)
 const CAT_KEY: Record<string, Cat> = { 위스키: 'whisky', 증류주: 'whisky', 와인: 'wine', 맥주: 'beer', 사케: 'sake' };
 
-// 서버 보관함 동기화 대상 계정 — 세션이 있고 고스트·익명이 아님
-const syncsFor = (acctId: string): boolean => collection.canSync() && acctId !== 'ghost' && acctId !== 'anon';
+// 서버 보관함 동기화 대상 계정 — 지금의 세션이 바로 그 계정의 것. 로그인하는 도중에는 앞 계정의 프로필과 새 계정의 세션이 잠깐 함께 있다
+const syncsFor = (acctId: string): boolean => auth.getSession()?.user.id === acctId;
 // 지금 로그인한 회원인지. 게스트와, 새 폰으로 옮겨 세션이 사라진 계정은 아니다
 export const isMember = (p: Profile | null): boolean => syncsFor(accountId(p));
 
@@ -252,7 +253,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     scanCtrlRef.current = null;
   }, []);
   const prevAcctRef = useRef<string>(accountId(initial.profile));
-  const undoneRef = useRef(new Set<string>()); // 기기 기록을 읽는 사이에 취소한 술 — 먼저 읽어 둔 목록이 되살리지 않게 뺀다
+  const undoneRef = useRef(new Set<string>()); // 기록을 읽고 서버와 합치는 사이에 취소한 술 — 먼저 읽어 둔 목록이 되살리지 않게 뺀다
 
   // 진행 중 스캔 잠금 해제 및 이전 계정 사진·캡처·결과 초기화 — 원래 계정 기준으로 임시 파일도 정리한다.
   const resetScanInFlight = useCallback((ownerAcct?: string) => {
@@ -386,11 +387,14 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   }, [consentUserId]);
 
   // 계정별 시음 기록 로드 — 계정이 바뀌면 그 계정의 기록으로 교체(첫 접속=빈 기록→별자리·지구본 텅 빔)
-  const acct = accountId(st.profile);
+  // live = 이 계정으로 로그인해 있는지. 새 폰으로 옮겨 프로필만 남은 계정이 다시 로그인하면 계정은 그대로이고 이것만 켜진다 — 그때도 서버와 합치고 관심과 리뷰를 받는다
+  const acct = accountId(st.profile), live = syncsFor(acct), wasLive = useRef(live);
   useEffect(() => {
     let alive = true;
-    const prevAcct = prevAcctRef.current;
-    prevAcctRef.current = acct;
+    const prevAcct = prevAcctRef.current, ended = wasLive.current && !live;
+    prevAcctRef.current = acct; wasLive.current = live;
+    if (prevAcct !== acct) forgetPages(prevAcct);
+    if (ended && prevAcct === acct) return; // 계정은 그대로인데 로그인만 풀렸다(탈퇴 처리 중 등) — 새로 읽을 것이 없다
     accountGenRef.current += 1;
     resetScanInFlight(prevAcct);
     const startGen = accountGenRef.current;
@@ -415,17 +419,17 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       refresh();
       // 로그인 계정이면 서버 보관함과 합친다 — 서버에만 있는 기록은 받고, 로컬에만 있는 기록은 올린다.
       // 실패해도 로컬 기록·화면은 그대로(다음 로그인·계정 로드 때 다시 시도).
-      if (syncsFor(acct)) {
+      if (live) {
         try {
           const [localOnly, removed] = await Promise.all([db.getLocalOnly(acct), db.getRemoved(acct)]);
           if (!isCurrent()) return;
-          const out = await collection.syncTasted(BU.tastedList(), localOnly, serverToRecord, removed);
+          const out = await collection.syncTasted(BU.tastedList(), localOnly, serverToRecord, removed, { on: isCurrent, has: (id) => BU.drunk.has(id) });
           if (!isCurrent()) return;
           await db.addLocalOnly(acct, out.unavailable);
           await db.dropRemoved(acct, out.removed);
           if (!isCurrent()) return;
           const renamed = BU.renameTasted(out.renamed);
-          out.pulled.forEach((r) => { if (!BU.drunk.has(r.id)) BU.addTastedRec(r); });
+          out.pulled.forEach((r) => { if (!BU.drunk.has(r.id) && !undoneRef.current.has(r.id)) BU.addTastedRec(r); });
           if (out.pulled.length || renamed) refresh();
           await db.setTasted(acct, BU.tastedList()); // 옛 id 이전분·받은 기록까지 로컬에 저장
         } catch { /* 서버 목록 조회 실패 — 로컬만 사용 */ }
@@ -443,7 +447,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       } catch { /* 앱 데이터를 못 읽음 — 원래 이름으로 보이고, 다음에 앱을 켤 때 다시 찾는다 */ }
     })();
     return () => { alive = false; };
-  }, [acct, resetScanInFlight, set]);
+  }, [acct, live, resetScanInFlight, set]);
 
   // 온보딩을 어디까지 했는지 적어 둔다 — 끝내기 전에 앱을 끄면 다음에 이어 간다(unfinished). 별이 생기면 길잡이가 구석으로 물러나 그 말을 하지 않으니 거기까지다
   const welcomeAt: WelcomeAt | null = st.welcome === 'sea' ? 'sea' : st.newcomer && !BU.drunk.size ? 'guide' : null;
@@ -459,11 +463,11 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
 
   // 관심(★) 집합 — 로그인 계정이면 서버 관심 목록을 받고, 아니면 비운다. 바뀌면 목록들을 다시 그린다.
   useEffect(() => bus.on('bu-favorites-updated', () => set((s) => ({ dataVersion: s.dataVersion + 1 }))), [set]);
-  useEffect(() => { clearFavorites(); if (syncsFor(acct)) loadFavorites(); }, [acct]);
+  useEffect(() => { clearFavorites(); if (live) loadFavorites(); }, [acct, live]);
 
   // 내가 쓴 리뷰 — 매긴 점수는 추천이 점수표보다 먼저 보고, 개수는 프로필 탭에 보인다. 관심과 같은 때에 받고 비운다.
   useEffect(() => bus.on('bu-ratings-updated', () => set((s) => ({ dataVersion: s.dataVersion + 1 }))), [set]);
-  useEffect(() => { clearRatings(); if (syncsFor(acct)) loadRatings(); }, [acct]);
+  useEffect(() => { clearRatings(); if (live) loadRatings(); }, [acct, live]);
   // 오프라인으로 켜서 받지 못했으면 탭을 옮길 때 다시 받는다
   useEffect(() => { retryFavorites(); retryRatings(); }, [st.tab]);
 
@@ -504,7 +508,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     set((s) => ({ dataVersion: s.dataVersion + 1 }));
   }, [set]);
 
-  // 시음 취소 — 로컬에서 빼고, 로그인 계정이면 서버에서도 지운다. 서버 삭제가 실패하면 삭제 대기로 남겨
+  // 시음 취소 — 로컬에서 빼고, 로그인 계정이면 서버에서도 지운다. 서버 삭제가 실패했거나 로그인이 풀려 있으면 삭제 대기로 남겨
   // 다음 동기화 때 재시도(그 사이 서버 목록에서 다시 받아오지 않음).
   const unmarkTasted = useCallback((id: string) => {
     if (!BU.drunk.has(id)) return;
@@ -513,8 +517,8 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
     const acctId = accountId(stRef.current.profile);
     db.removeTasted(acctId, id);
     db.setLike(acctId, id, false);
-    if (syncsFor(acctId) && collection.isSyncableId(id)) {
-      db.addRemoved(acctId, [id]).then(() => collection.removeTasted(id)).then((r) => {
+    if (stRef.current.profile?.sub && collection.isSyncableId(id)) {
+      db.addRemoved(acctId, [id]).then(() => (syncsFor(acctId) ? collection.removeTasted(id) : null)).then((r) => {
         if (r === 'ok') db.dropRemoved(acctId, [id]);
       });
     }

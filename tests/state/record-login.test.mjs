@@ -212,6 +212,17 @@ test('예전에 로그인하지 않고 남긴 기록은 그대로 보고 지울 
   assert.ok(button(LOGIN));
 });
 
+test('예전 버전에서 로그아웃한 직후와 앱을 다시 켠 뒤에 따로 적힌 게스트 기록이 함께 보인다. 하나를 지우면 나머지는 한 자리로 모인다', async () => {
+  const at = (id) => ({ ...REC, id }), put = (who, ...list) => asyncStore.store.set(`bu:tasted:${who}`, JSON.stringify(list));
+  put('ghost', at('a'), at('both')); put('anon', at('both'), at('b')); put(user.id, at('mine'));
+  const get = await mount();
+  assert.deepEqual(ids(BU.tastedList()), ['a', 'both', 'b']);
+  await act(async () => { get().unmarkTasted('b'); }); await settle();
+  assert.deepEqual([ids(await db.getTasted('anon')), ids(await db.getTasted('ghost')), asyncStore.store.has('bu:tasted:anon')], [['a', 'both'], ['a', 'both'], false]);
+  await db.setLike('anon', 'a', true);
+  assert.deepEqual([Object.keys(await db.getLikes('ghost')), ids(await db.getTasted(user.id)), await db.getLikes(user.id)], [['a'], ['mine'], {}], '좋아요도 한 자리다. 회원의 기록과는 섞이지 않는다');
+});
+
 test('바틀 길잡이: 로그인하지 않은 사람에게는 로그인하면 별로 띄워 준다고 말한다', async () => {
   const Sky = () => createElement(SkyBuddy, { show: true, sky: true, empty: true, onOpen() {} });
   try {

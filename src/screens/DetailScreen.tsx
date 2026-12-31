@@ -316,6 +316,7 @@ export default function DetailScreen() {
           name={d.ko}
           cat={d.cat}
           existing={my.review}
+          sure={my.sure}
           onClose={() => setReviewOn(false)}
           onSaved={(r) => { my.apply(r); setReviewOn(false); }}
         />

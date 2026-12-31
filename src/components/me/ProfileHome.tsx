@@ -6,7 +6,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { tasteOf } from '../../data/myTaste';
 import { computeQuestData } from '../../data/quests';
 import { tr } from '../../i18n';
-import { openAuthPatch } from '../../state/authNav';
+import { isSignedIn, openAuthPatch } from '../../state/authNav';
 import { useBU } from '../../state/store';
 import type { Shelf } from '../../state/store';
 import { C, shadow, type as typography } from '../../theme/tokens';
@@ -35,7 +35,7 @@ export function ProfileHome(p: HomeProps) {
 const Me = React.memo(function Me({ log, onOpen, onTab }: HomeProps) {
   const { st, set } = useBU(), insets = useAtlasInsets(), width = useScreenWidth() - SIDE * 2, { member } = log;
   const own = useOwn(), mine = useMemo(() => tasteOf(own, st.likes), [own, st.likes]), badges = useMemo(() => computeQuestData().questDone, [st.dataVersion]); // eslint-disable-line react-hooks/exhaustive-deps
-  const name = member ? st.profile!.name.trim() : null, n = log.records.length;
+  const name = isSignedIn(st.profile) ? st.profile!.name.trim() : null, n = log.records.length; // 새 폰으로 옮겨 로그인만 풀린 계정도 이름은 그대로 보인다
   return (
     <>
       {st.unconfirmedDeletionUserId && <View style={{ marginBottom: 16 }}><UnconfirmedDeletionBanner onSignInToCheck={() => set(openAuthPatch)} /></View>}

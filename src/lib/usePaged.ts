@@ -9,12 +9,14 @@ export interface Paged<T> extends Omit<State<T>, 'cursor'> { more: boolean; load
 
 const RELOAD_MS = 800; // 데모 일괄 등록처럼 연달아 바뀌면 한 번만 다시 받는다
 const kept = new Map<string, Page<unknown>>();
+// 계정을 떠나면 그 계정의 목록은 잊는다(이름이 ':계정'으로 끝난다)
+export const forgetPages = (acct: string): void => kept.forEach((_, name) => { if (name.endsWith(`:${acct}`)) kept.delete(name); });
 function first<T>(name: string | null): State<T> {
   const k = name === null ? undefined : (kept.get(name) as Page<T> | undefined);
   return { items: k?.items ?? [], cursor: k?.nextCursor ?? null, loaded: !!k, loading: name !== null && !k, error: null };
 }
 
-// name 은 목록의 이름(계정까지 넣는다). null 이면 받지 않는다. stamp 가 바뀌면 처음부터 다시 받는다
+// name 은 목록의 이름(끝에 계정을 붙인다, 'saved:42'). null 이면 받지 않는다. stamp 가 바뀌면 처음부터 다시 받는다
 export function usePaged<T>(name: string | null, stamp: string | number, fetchPage: (cursor: string | null) => Promise<Page<T>>, idOf: (x: T) => string): Paged<T> {
   const [s, setS] = useState<State<T>>(() => first(name));
   const seq = useRef(0), shown = useRef(name), args = useRef({ fetchPage, idOf });

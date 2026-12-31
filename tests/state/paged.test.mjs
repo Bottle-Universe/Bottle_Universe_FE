@@ -5,7 +5,7 @@ import React, { act } from 'react';
 import { gate } from '../auth/helpers.mjs';
 
 const { mount, settle, unmount } = await import('./mount.mjs');
-const { usePaged } = await import('../../src/lib/usePaged.ts');
+const { forgetPages, usePaged } = await import('../../src/lib/usePaged.ts');
 afterEach(unmount);
 
 const RELOAD = 850; // 다시 받기까지 기다리는 시간
@@ -133,6 +133,14 @@ test('더 보기를 누른 사이에 처음부터 다시 받게 되어도 한 �
   await p.set({ stamp: 1 }); await settle(RELOAD);
   slow.open(); await settle();
   assert.deepEqual([view(p.now()), p.asked], [['abcd', true, false, false, true], [null, '2', null, '2']]);
+});
+
+test('떠난 계정의 목록만 잊는다 — 같은 계정으로 다시 로그인해도 예전 것이 스치지 않는다', async () => {
+  const names = ['saved:7', 'reviews:7', 'saved:17'], slow = gate(), left = {};
+  for (const name of names) { await open(async () => ({ items: ['x'], nextCursor: null }), name); await unmount(); }
+  forgetPages('7');
+  for (const name of names) { left[name] = (await open(() => slow.promise, name)).now().items.join(); await unmount(); }
+  assert.deepEqual(left, { 'saved:7': '', 'reviews:7': '', 'saved:17': 'x' });
 });
 
 test('로그아웃한 뒤에 온 앞 계정의 답은 버린다', async () => {
