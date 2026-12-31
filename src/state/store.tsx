@@ -30,9 +30,11 @@ import { tr } from '../i18n';
 
 export type Tab = 'universe' | 'atlas' | 'scan' | 'find' | 'acct';
 // 상세에서 돌아갈 수 있는 서브 화면
-export type BackPage = 'insights' | 'report' | 'scans';
-const BACK_PAGES: BackPage[] = ['insights', 'report', 'scans'];
+export type BackPage = 'insights' | 'scans';
+const BACK_PAGES: BackPage[] = ['insights', 'scans'];
 export const isBackPage = (p: unknown): p is BackPage => BACK_PAGES.includes(p as BackPage);
+// 기록 탭에서 바로 열 수 있는 갈래 — 마셔 보고 싶은 술, 내가 쓴 리뷰
+export type Shelf = 'wants' | 'reviews';
 export type UniMode = 'space' | 'globe';
 export type CamErr = 'denied' | 'nocam' | 'busy' | 'unsupported' | null;
 
@@ -47,7 +49,7 @@ export interface EmailVerifyState { status: 'verifying' | 'success' | 'error'; m
 
 export interface BUState {
   tab: Tab;
-  page: null | 'detail' | 'insights' | 'report' | 'scans' | 'settings' | 'auth' | 'recap'; // auth=로그인·회원가입 전용 화면, report=U1 취향 리포트, scans=스캔 기록, settings=설정, insights=관리자 콘솔, recap=내 우주 영상 (풀스크린 push)
+  page: null | 'detail' | 'insights' | 'badges' | 'scans' | 'settings' | 'auth' | 'recap'; // auth=로그인·회원가입 전용 화면, badges=배지, scans=스캔 기록, settings=설정, insights=관리자 콘솔, recap=내 우주 영상 (풀스크린 push)
   scanning: boolean;
   scanStartedAt: number; // 마지막 스캔을 시작한 시각(ms) — 탭을 오가도 지연 안내가 이어지게 한다
   sel: string | null; // 우주에서 선택된 바틀
@@ -107,7 +109,8 @@ export interface BUState {
   welcome: null | 'sea' | 'taste' | 'gather';
   newcomer: boolean; // 온보딩에서 맛을 고르고 들어와, 아직 길잡이를 눌러 추천을 보지 않았다 — 길잡이가 골라 둔 바틀이 있다고 말을 건다
   likes: Likes; // 좋아요한 술(마신 술만). 계정별로 이 기기에 저장
-  liking: boolean; // 탐색 탭에서 연 '좋아요 고르기' — 도감에서 마신 술의 좋아요를 여러 개 고르는 중. 도감을 벗어나면 끝난다(set)
+  liking: boolean; // 탐색 탭에서 연 '좋아요 고르기' — 기록 탭의 도감에서 마신 술의 좋아요를 여러 개 고르는 중. 기록 탭을 벗어나면 끝난다(set)
+  shelf: Shelf | null; // 프로필 탭의 숫자를 눌러 연 갈래 — 기록 탭이 이것부터 보여 준다. 기록 탭을 벗어나면 비운다(set)
   tastes: Taste[]; // 좋아하는 맛 셋(고른 순서). 고르기 전에는 빈 배열. 계정별로 이 기기에 저장
   homing: boolean; // 길잡이가 탐색 탭에서 하늘로 돌아오는 중 — 두 탭을 바로 오갈 때만 켜지고(set), 다 돌아오면 ListBuddy 가 끈다
 }
@@ -124,7 +127,7 @@ const initial: BUState = {
   authView: 'login', authName: '', authEmail: '', authPassword: '', authPasswordConfirm: '',
   authBusy: null, authError: null, authErrorCode: null, authErrorSupport: false, authNotice: null,
   socialNicknamePrompt: null, emailVerify: null,
-  dataVersion: 0, introOn: true, authReady: false, authReturn: null, unconfirmedDeletionUserId: null, accountDeleting: false, reviewIntent: null, welcome: null, newcomer: false, likes: {}, liking: false, tastes: [], homing: false,
+  dataVersion: 0, introOn: true, authReady: false, authReturn: null, unconfirmedDeletionUserId: null, accountDeleting: false, reviewIntent: null, welcome: null, newcomer: false, likes: {}, liking: false, shelf: null, tastes: [], homing: false,
 };
 
 const GHOST: Profile = { name: 'Ghost Explorer', email: 'ghost@bottleuniverse.demo', joined: new Date(2026, 2, 14).getTime(), ghost: true };
@@ -208,7 +211,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
       const next = { ...s, ...(typeof patch === 'function' ? patch(s) : patch) };
       // 탐색 탭에서 우주로 바로 돌아오면 길잡이도 하늘로 따라 나온다. 탭과 같은 순간에 정해야 그림이 비거나 겹치지 않는다
       if (next.tab !== s.tab) next.homing = s.tab === 'find' && next.tab === 'universe' && !motionReduced();
-      if (next.tab !== 'atlas') next.liking = false;
+      if (next.tab !== 'atlas') { next.liking = false; next.shelf = null; }
       return next;
     });
   }, []);
@@ -457,7 +460,7 @@ export function BUProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => bus.on('bu-favorites-updated', () => set((s) => ({ dataVersion: s.dataVersion + 1 }))), [set]);
   useEffect(() => { clearFavorites(); if (syncsFor(acct)) loadFavorites(); }, [acct]);
 
-  // 내가 리뷰에 매긴 점수 — 추천이 점수표보다 먼저 본다. 관심과 같은 때에 받고 비운다.
+  // 내가 쓴 리뷰 — 매긴 점수는 추천이 점수표보다 먼저 보고, 개수는 프로필 탭에 보인다. 관심과 같은 때에 받고 비운다.
   useEffect(() => bus.on('bu-ratings-updated', () => set((s) => ({ dataVersion: s.dataVersion + 1 }))), [set]);
   useEffect(() => { clearRatings(); if (syncsFor(acct)) loadRatings(); }, [acct]);
   // 오프라인으로 켜서 받지 못했으면 탭을 옮길 때 다시 받는다

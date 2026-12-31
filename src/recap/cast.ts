@@ -106,7 +106,7 @@ export function seats(counts: number[], total: number): number[] {
 
 // 카드를 준비한다. 크게 보여 줄 술은 주종 안에서 좋아요한 술 → 사진이 있는 술 → 내 취향과 닮은 술 차례로 고른다.
 // 별이 적은 주종부터 보여 주고, 별이 가장 많은 주종의 술이 마지막에 남는다
-export async function dress(stars: Star[], cats: { cat: Cat; count: number }[], radar: number[] | null, props: Props): Promise<Deck> {
+export async function dress(stars: Star[], cats: { cat: Cat; count: number }[], sides: number[] | null, props: Props): Promise<Deck> {
   const counts = cats.map((c) => c.count), places = seats(counts, Math.min(MOST, stars.length)), crowd = seats(counts, Math.min(CROWD, stars.length)), star = (i: number) => Number(stars[i].loved);
   const room = new Uint8Array(READ * READ * 4);
   const read = (uri: string, limit: number, texts: Txt[] = []): Shot | null => {
@@ -114,7 +114,7 @@ export async function dress(stars: Star[], cats: { cat: Cat; count: number }[], 
     return how && { px: room.slice(0, w * h * 4), w, h, ...how };
   };
   const rows = await Promise.all(cats.map(async ({ cat }, k) => {
-    const own = stars.flatMap((s, i) => (s.cat === cat ? [i] : [])).sort((a, b) => star(b) - star(a) || alike(stars[b], radar) - alike(stars[a], radar) || b - a).slice(0, crowd[k]);
+    const own = stars.flatMap((s, i) => (s.cat === cat ? [i] : [])).sort((a, b) => star(b) - star(a) || alike(stars[b], sides) - alike(stars[a], sides) || b - a).slice(0, crowd[k]);
     const found = await Promise.all(own.map(async (i) => ({ i, uri: await props.photo(stars[i].id).catch(() => null) })));
     const card = (i: number, shot: Shot | null): Card[] => { // 사진이 없으면 병 그림
       const art = artOf(stars[i]), made = shot ?? read(props.art[art], READ, label(stars[i].label, art, props.measure)); // 라벨 자리는 그림의 원래 크기로 재므로 줄여 읽지 않는다

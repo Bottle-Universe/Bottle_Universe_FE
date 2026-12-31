@@ -6,6 +6,7 @@ export const C = {
   accent: '#fbf8f4',
   accent2: '#f1b194',
   card: 'rgba(242,239,255,0.085)',
+  solid: '#1a1b20', // card 를 밤하늘 위에 놓은 색 그대로. 뒤의 별이 글자나 그래프에 비치면 안 되는 상자에 쓴다
   sheet: 'rgba(25,25,33,0.96)',
   elevated: 'rgba(243,242,255,0.115)',
   accent100: 'rgba(255,239,216,0.15)',
@@ -21,6 +22,7 @@ export const C = {
   muted: '#c7c6ce',
   gold: '#ffc98e',
   goldSoft: 'rgba(255,201,142,0.3)',
+  goldTint: 'rgba(255,214,170,0.13)',
   green: '#83dfbd',
   sea: '#101b31',
   land: '#253149',

@@ -1,4 +1,4 @@
-// RadarChart — 향미 육각 레이더 [과일,꽃,오크,스파이스,스모크,단맛] 0~5. DetailScreen·ReportScreen 공용.
+// RadarChart — 향미 육각 레이더 [과일,꽃,오크,스파이스,스모크,단맛] 0~5. 상세 화면이 쓴다.
 import React from 'react';
 import { Animated, StyleSheet, View } from 'react-native';
 import Svg, { Polygon, Text as SvgText } from 'react-native-svg';

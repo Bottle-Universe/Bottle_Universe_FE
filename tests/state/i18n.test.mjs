@@ -9,7 +9,6 @@ const { BU } = await import('../../src/data/bottles.ts');
 const { AXIS_INFO } = await import('../../src/reviews/axes.ts');
 const { categoryLabel } = await import('../../src/scan/label.ts');
 const { authErrorMessage, AuthError } = await import('../../src/auth/errors.ts');
-const { tasteProfile } = await import('../../src/analytics/taste.ts');
 
 afterEach(() => setLang('en'));
 
@@ -84,16 +83,10 @@ test('스캔 결과 주종: 한국어 화면에서는 한국어, 모르는 값�
   assert.equal(categoryLabel('<UNKNOWN>'), null);
 });
 
-test('오류·리포트 문구: 같은 상황을 두 언어로', () => {
+test('오류 문구: 같은 상황을 두 언어로', () => {
   const e = new AuthError('network_error');
   setLang('en');
   assert.equal(authErrorMessage(e), 'Please check your network connection.');
   setLang('ko');
   assert.equal(authErrorMessage(e), '네트워크 연결을 확인해 주세요.');
-  const recs = ['sherry', 'sherry', 'peat'].map((cl, i) => ({ id: 'r' + i, iso: '826', cat: 'whisky', cl, abv: 46, n: 'B' + i, at: i + 1 }));
-  setLang('en');
-  assert.equal(tasteProfile(recs).topCatKo, 'Whisky · 3 bottles');
-  setLang('ko');
-  assert.equal(tasteProfile(recs).topCatKo, '위스키 · 3병');
-  assert.equal(tasteProfile(recs).topClKo, '셰리 캐스크');
 });

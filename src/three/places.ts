@@ -65,6 +65,12 @@ export function countryFeatures(): Feature[] {
   return features;
 }
 
+// 원산지의 위경도 [위도, 경도] — 산지를 알면 그 산지, 모르면 그 나라의 한가운데(id 가 겹치는 호주는 본토가 먼저 나온다)
+export function originOf(iso: string | null | undefined, rg?: string | null): [number, number] | null {
+  const at = rg ? regions()[`${iso}|${rg}`] : undefined, f = at ? undefined : countryFeatures().find((x) => x.id === iso);
+  return at ?? (f ? [f.cLat, f.cLon] : null);
+}
+
 // 점이 고리 안에 있는지 — 구멍(내륙국)은 even-odd 로 자동 배제
 export function pointInRings(rings: Ring[], lon: number, lat: number): boolean {
   let inside = false;

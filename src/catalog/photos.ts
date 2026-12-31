@@ -7,10 +7,18 @@ import { getProduct } from './api';
 const photos = new Map<string, Promise<string | null>>();
 const ready = new Map<string, string | null>(); // 받아 둔 주소 — 다시 볼 때 병 그림이 스치지 않게
 export const knownPhoto = (id: string): string | null => ready.get(id) ?? null; // 이미 받아 둔 사진의 주소
+// 사진이 많은 화면(시음 달력, 도감의 줄)에서도 서버에는 셋까지만 한꺼번에 묻는다. 자리가 나면 나중에 물은 것, 곧 지금 보고 있는 화면의 사진부터
+const AT_ONCE = 3, waiting: (() => void)[] = [];
+let asking = 0;
+async function inTurn<T>(ask: () => Promise<T>): Promise<T> {
+  if (asking < AT_ONCE) asking++;
+  else await new Promise<void>((go) => { waiting.push(go); });
+  try { return await ask(); } finally { const next = waiting.pop(); if (next) next(); else asking--; }
+}
 export function photoOf(id: string): Promise<string | null> {
   let p = photos.get(id);
   if (!p) {
-    p = getProduct(id).then(async (d) => {
+    p = inTurn(() => getProduct(id)).then(async (d) => {
       if (d.imageUrl) await Image.prefetch(d.imageUrl).catch(() => {});
       ready.set(id, d.imageUrl);
       return d.imageUrl;

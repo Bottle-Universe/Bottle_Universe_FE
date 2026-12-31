@@ -121,7 +121,7 @@ export function Btn({
   );
 }
 
-// 제목 옆의 둥근 아이콘 버튼 — 도감의 정렬·검색, 스캔 기록, 설정. on 은 켜 둔 상태로, 아이콘은 그 값을 받아 그린다
+// 제목 옆의 둥근 아이콘 버튼 — 기록의 정렬·검색, 스캔 기록, 프로필의 설정. on 은 켜 둔 상태로, 아이콘은 그 값을 받아 그린다
 export function RoundBtn({ label, on = false, onPress, style, children }: { label: string; on?: boolean; onPress: () => void; style?: StyleProp<ViewStyle>; children: (on: boolean) => React.ReactNode }) {
   return (
     <Press accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: on }} hitSlop={4} onPress={onPress} scaleTo={0.9} style={style}>
@@ -132,7 +132,7 @@ export function RoundBtn({ label, on = false, onPress, style, children }: { labe
   );
 }
 
-// 골라 보는 칩 — 도감의 관심·리뷰·주종, 입문의 주종. color 는 앞에 붙는 주종 색 점
+// 골라 보는 칩 — 도감의 좋아요·주종, 내 취향과 입문의 주종. color 는 앞에 붙는 주종 색 점
 export function Chip({ label, on, color, onPress }: { label: string; on: boolean; color?: string; onPress: () => void }) {
   return (
     <Press accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: on }} hitSlop={{ top: 4, bottom: 4 }} onPress={onPress}>
@@ -180,7 +180,7 @@ export function Segmented<K extends string>({ value, options, onChange, disabled
   );
 }
 
-// 서브 화면(상세·리포트·인사이트) 상단 "← Close" 바.
+// 서브 화면(상세·배지·인사이트) 상단 "← Close" 바.
 // 배경을 칠하지 않는다 — 화면마다 깔린 별 하늘(Cosmos)이 상태 표시줄까지 끊기지 않게 이어지도록.
 // scrolled 를 넘기면 화면 위에 떠 있는 막대가 된다. 내용(ScrollView, paddingTop CLOSE_BAR_H)이 밑으로 지나가고,
 // 조금이라도 내리면 흐림·얇은 선이 서서히 나타나 막대와 내용이 겹쳐 보이지 않게 한다(iOS 내비게이션 막대 방식).
@@ -243,26 +243,9 @@ export function ProgressBar({ pct, color = C.accent, height = 4, round = height 
   );
 }
 
-// 표 행 — 좌 muted 라벨 / 우 600 값, 8% 잉크 헤어라인
-export function TableRow({ k, v, last }: { k: string; v: React.ReactNode; last?: boolean }) {
-  return (
-    <View style={[styles.tableRow, last && { borderBottomWidth: 0 }]}>
-      <T style={{ fontSize: 14, color: ink(55) }}>{k}</T>
-      {typeof v === 'string' ? <T sb style={{ fontSize: 14, textAlign: 'right', flexShrink: 1 }}>{v}</T> : v}
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  tableRow: {
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12,
-    paddingVertical: 9, borderBottomWidth: 1, borderBottomColor: ink(8),
-  },
-});
-
-// 유리 카드 — 테두리 없이 반투명 면으로만 구분한다.
-export function Card({ children, style, pad = 0 }: { children: React.ReactNode; style?: StyleProp<ViewStyle>; pad?: number }) {
-  return <View style={[{ backgroundColor: C.card, borderRadius: radius, padding: pad, overflow: 'hidden' }, style]}>{children}</View>;
+// 유리 카드 — 테두리 없이 반투명 면으로만 구분한다. solid 는 뒤의 별이 비치지 않는 면
+export function Card({ children, style, pad = 0, solid }: { children: React.ReactNode; style?: StyleProp<ViewStyle>; pad?: number; solid?: boolean }) {
+  return <View style={[{ backgroundColor: solid ? C.solid : C.card, borderRadius: radius, padding: pad, overflow: 'hidden' }, style]}>{children}</View>;
 }
 
 // 섹션 머리 — 왼쪽 제목, 오른쪽 보조 문구 또는 링크.

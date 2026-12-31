@@ -1,6 +1,6 @@
 // demo.ts — PPT 시연용 데모 시음 데이터.
 // 하드코딩 목이 아니라 앱에 든 실제 도감 데이터(서버와 같은 상품 id)에서 주종별 10개씩(총 ~40개)을 뽑아 TastedRecord로 변환.
-// → 이름·소개·출처·지역이 전부 실데이터라 상세/지구본/리포트가 실사용처럼 채워진다.
+// → 이름·소개·출처·지역이 전부 실데이터라 상세/지구본/내 취향이 실사용처럼 채워진다.
 import { loadCountry } from './dogam';
 import type { DogamBottle } from './dogam';
 import type { Cat, TastedRecord } from './bottles';

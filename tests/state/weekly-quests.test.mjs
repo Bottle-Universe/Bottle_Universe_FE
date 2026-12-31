@@ -73,17 +73,17 @@ test('길잡이는 이번 주에 아직 마시지 않은 것을 권한다. 둘 �
   assert.equal(weekHint().key, 'flavor', '지난주에 마셨거나 날짜를 모르는 기록은 세지 않는다');
 });
 
-test('배지 일곱 개 — 기록에서 계산하고, 아직 못 딴 것만 무엇을 하면 되는지 안내한다', () => {
+test('배지 일곱 개 — 기록에서 계산하고, 저마다 어떻게 받는지 짧게 적는다', () => {
   setLang('ko');
   const got = () => computeQuestData().quests.filter((q) => q.done).map((q) => q.name);
   assert.deepEqual([computeQuestData().quests.length, computeQuestData().questDone, got()], [7, 0, []]);
-  assert.ok(computeQuestData().quests.every((q) => q.name && q.d && q.pct === 0 && q.action), '모두 이름과 설명, 안내가 있다');
+  assert.ok(computeQuestData().quests.every((q) => q.name && q.d && q.d.length <= 20 && q.pct === 0), '모두 이름과 한 줄에 들어가는 설명이 있다');
   const isos = ['392', '826', '840', '056', '250', '276'], cats = ['sake', 'whisky', 'whisky', 'beer', 'wine', 'beer'];
   BU.resetTasted(isos.map((iso, i) => rec('c' + i, at(2026, 12, 1), { iso, cat: cats[i], cl: 'light' })));
   assert.deepEqual(got(), ['첫 번째 별', '세계 탐험가', '향미 스펙트럼']);
   const peat = computeQuestData().quests.find((q) => q.name === '피트 헌터');
-  assert.deepEqual([peat.cur, peat.max, peat.action], [0, 3, 'globe']);
+  assert.deepEqual([peat.cur, peat.max, peat.d], [0, 3, '피트·스모키 바틀 3개 시음하기']);
   BU.resetTasted(Array.from({ length: 12 }, (_, i) => rec('p' + i, at(2026, 12, 1), { iso: '826', cl: i < 5 ? 'sherry' : 'peat', abv: 58 })));
   assert.deepEqual(got(), ['첫 번째 별', '셰리 순례자', '피트 헌터', '하이 프루프', '지역 탐험가']);
-  assert.ok(computeQuestData().quests.every((q) => q.cur <= q.max && (q.done ? q.action === null && q.pct === 100 : q.pct < 100)));
+  assert.ok(computeQuestData().quests.every((q) => q.cur <= q.max && (q.done ? q.pct === 100 : q.pct < 100)));
 });

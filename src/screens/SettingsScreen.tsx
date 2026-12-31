@@ -1,10 +1,10 @@
-// 설정 — 나 탭 머리의 톱니 버튼으로 여는 풀스크린 화면.
+// 설정 — 프로필 탭의 톱니바퀴로 여는 풀스크린 화면.
 // 계정(로그인·로그아웃), 앱(언어), 데모·관리 도구(인사이트 콘솔·데모 시음 기록)를 한곳에 모은다.
 import React, { useState } from 'react';
 import { Alert, Platform, ScrollView, View } from 'react-native';
 import { Cosmos } from '../components/Cosmos';
 import { Card, CLOSE_BAR_H, CloseBar, Divider, Overline, SectionHeader, Segmented, T, useBarScroll } from '../components/ui';
-import { ListRow, RowIcon } from '../components/ListRow';
+import { ListRow, ROW_ICON, ROW_TEXT, RowIcon } from '../components/ListRow';
 import { buildDemoRecords } from '../data/demo';
 import { seedSampleEvents } from '../analytics/events';
 import { isMember, useBU } from '../state/store';
@@ -40,18 +40,18 @@ function LanguageRow() {
         <T sb style={{ flex: 1, fontSize: 15 }}>{tr('Language', '언어')}</T>
         <Segmented<Lang> solid role="button" value={lang} options={[{ key: 'en', label: 'English' }, { key: 'ko', label: '한국어' }]} onChange={setLang} each={68} round={14} fontSize={12.5} padY={6} style={{ backgroundColor: ink(8) }} />
       </View>
-      <T style={{ fontSize: 11, color: ink(45), lineHeight: 15, marginLeft: 45 }}>
+      <T style={{ fontSize: 11, color: ink(45), lineHeight: 15, marginLeft: ROW_TEXT - 16 }}>
         {serverLanguageNotice()}
       </T>
     </View>
   );
 }
 
-// 계정 줄의 이니셜 원 — 나 탭 프로필 사진과 같은 글자
+// 계정 줄의 이니셜 원 — 프로필 탭 머리의 동그라미와 같은 글자
 function Initial({ name }: { name: string }) {
   return (
-    <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: C.accent100, alignItems: 'center', justifyContent: 'center' }}>
-      <T sb style={{ fontSize: 14, color: C.accent800 }}>{name.trim()[0] || '?'}</T>
+    <View style={{ width: ROW_ICON, height: ROW_ICON, borderRadius: ROW_ICON / 2, backgroundColor: C.goldTint, alignItems: 'center', justifyContent: 'center' }}>
+      <T sb style={{ fontSize: 14, color: C.accent700 }}>{name.trim()[0] || '?'}</T>
     </View>
   );
 }
@@ -80,7 +80,7 @@ export default function SettingsScreen() {
     try {
       const recs = await buildDemoRecords();
       if (!recs.length) throw new Error('no demo records');
-      recs.forEach(markTasted); // 실데이터 레코드 등록 → 별자리·지구본·과제·리포트 즉시 채워짐
+      recs.forEach(markTasted); // 실데이터 레코드 등록 → 별자리·지구본·배지·내 취향 즉시 채워짐
       seedSampleEvents(); // 인사이트 콘솔 데모 이벤트(퍼널·KPI)도 함께
       setDemoState(recs.length);
     } catch {
@@ -203,7 +203,7 @@ export default function SettingsScreen() {
             </>
           ) : (
             <ListRow icon={<RowIcon ic="flag" />} title={tr('Log in', '로그인')}
-              sub={tr('Keep your tastings, badges and taste profile in your account', '시음 기록·배지·취향 프로필을 내 계정에 저장해요')}
+              sub={tr('Keep your tastings and badges in your account', '시음 기록과 배지를 내 계정에 저장해요')}
               onPress={() => set(openAuthPatch)} />
           )}
         </Card>
@@ -232,7 +232,7 @@ export default function SettingsScreen() {
               {/* 시음 기록은 로그인한 회원만 남길 수 있다 */}
               {isMember(prof) && (
                 <>
-                  <Divider inset={61} />
+                  <Divider inset={ROW_TEXT} />
                   <ListRow icon={<RowIcon ic="plates" />} title={demoLabel}
                     sub={tr('Registers 10 real bottles per category for the demo (PPT)', '시연용으로 주종별 실제 바틀 10개씩 등록해요 (PPT)')}
                     onPress={loadDemo} disabled={demoState === 'loading' || typeof demoState === 'number'} />

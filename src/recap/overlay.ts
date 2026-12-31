@@ -1,15 +1,15 @@
 // 영상 위의 글자 — 인스타그램 스토리 권장 여백(위 14%, 양옆 6%)을 피해 제목은 269px 아래에 둔다. 서비스 라벨은 늘 맨 아래에 둔다.
 // 마신 양·도수·순위로 읽힐 말은 쓰지 않는다(Apple 심사 1.4.3). 술은 '병'이 아니라 '종'으로 센다.
 import { BU } from '../data/bottles';
-import type { Cat, TastedRecord } from '../data/bottles';
+import type { Cat } from '../data/bottles';
 import { countryName } from '../data/dogam';
-import { radarAxes, tasteShift } from '../analytics/taste';
+import { SIDES as FLAVORS } from '../data/myTaste';
 import { C, CAT_INK } from '../theme/tokens';
-import { locale, tr } from '../i18n';
+import { josa, locale, tr } from '../i18n';
 import type { Pic, Txt } from '../../modules/bu-video';
 import type { Card } from './cast';
 import { kind } from './names';
-import type { Orb } from './palate';
+import type { Orb, Palate } from './palate';
 import { AROMA, LABEL, logoAt, TONES } from './shapes';
 import { FOOT } from './wall';
 import type { Look } from './shapes';
@@ -29,7 +29,8 @@ export interface Stage {
   look(t: number): Look | null;
 }
 export interface Options {
-  records: TastedRecord[]; names: boolean;
+  names: boolean;
+  turn: Palate['turn']; // 취향이 옮겨 간 갈래. 견줄 수 없으면 null
   nickname: string | null; // 제목에 쓸 이름. 없으면 '나의 우주'
   art: { logo: string; icon: string }; // 그림 파일 uri — 로고(영상) · 앱 아이콘(이미지)
   measure: (texts: string[], font: string) => number[]; // 글자 크기 100 일 때의 폭
@@ -223,10 +224,14 @@ export function makeOverlay(stage: Stage, o: Options): { draw: (t: number) => { 
     return from === to ? tr(`Drinks I met in ${to}`, `${to}에 만난 술`) : tr(`Drinks I met, ${from} – ${to}`, `${from}부터 ${to}까지 만난 술`);
   })();
 
-  // ── 3막: 내 취향 ── 띠가 말려 여섯 가지 향과 맛의 행성이 된다
-  const { orbs } = stage, axes = radarAxes(), clan = (cl: string) => BU.clusters[cl]?.ko ?? cl, turn = tasteShift(o.records);
-  const likes = orbs.slice(0, orbs[1] && orbs[1].share >= 0.7 * orbs[0].share ? 2 : 1).map((p) => axes[p.axis]).join(' · '); // 두 번째가 첫 번째에 버금가면 함께 쓴다
-  const lately = !turn ? '' : turn.early === turn.recent ? tr(`${clan(turn.recent)} keeps growing`, `${clan(turn.recent)} 취향이 뚜렷해지는 중`) : tr(`Lately, more ${clan(turn.recent)}`, `요즘은 ${clan(turn.recent)} 쪽으로`);
+  // ── 3막: 내 취향 ── 띠가 말려 여섯 갈래 맛의 행성이 된다. 갈래와 말은 프로필 탭의 내 취향과 같다
+  const { orbs } = stage, { turn } = o, [one, two] = orbs.map((p) => FLAVORS[p.axis].label), pair = two ? tr(`${one} & ${two}`, `${one}${josa(one, '과', '와')} ${two}`) : '';
+  const twin = !!pair && orbs[1].share >= 0.8 * orbs[0].share && width(pair, 122) < 1180, likes = twin ? pair : one ?? ''; // 두 번째가 첫 번째에 버금가고, 함께 써도 글자가 많이 작아지지 않으면 둘 다 쓴다
+  const lean = turn ? FLAVORS[turn.late].like : '', steady = turn?.early === turn?.late, agrees = orbs.slice(0, twin ? 2 : 1).some((p) => p.axis === turn?.late);
+  const lately = !turn ? '' : !steady ? tr(`Lately, leaning ${lean}`, `요즘은 ${lean} 술 쪽으로`) : agrees ? tr(`${lean[0].toUpperCase()}${lean.slice(1)} from the start`, `처음부터 ${lean} 술 취향`) : '';
+  // 행성 안의 이름 — 한 줄로 크게 들어가지 않으면 가운뎃점에서 두 줄로 나눈다
+  const fitted = (lines: string[], most: number, r: number) => ({ lines, size: Math.min(most, (r * 1.45) / Math.max(...lines.map((l) => width(l, 1)))) });
+  const inside = (name: string, r: number) => { const a = fitted([name], Math.min(r * 0.33, 70), r), b = fitted(name.split('·'), Math.min(r * 0.27, 58), r); return b.lines.length > 1 && b.size > a.size * 1.1 ? b : a; };
 
   const draw = (t: number) => {
     const texts: Txt[] = [];
@@ -320,7 +325,7 @@ export function makeOverlay(stage: Stage, o: Options): { draw: (t: number) => { 
         add(count, W / 2 + all / 2, y, size, NUM, hex(TONES[c.cat][0]), alpha, { align: 'right' });
       });
     }
-    // 3막 — 내 취향을 이루는 향과 맛. 행성마다 이름과 몫을 단다
+    // 3막 — 내 취향을 이루는 맛. 행성마다 이름과 몫을 단다
     if (T.taste < T.end && look && t > T.taste && t < T.finale + 0.4) {
       const gone = T.finale + 0.14;
       put(tr('What my taste is made of', '내 취향을 이루는 향과 맛'), 308, 44, SB, GOLD, T.taste + 0.18, gone);
@@ -329,9 +334,9 @@ export function makeOverlay(stage: Stage, o: Options): { draw: (t: number) => { 
       for (const a of look.arcs) {
         const i = orbs.findIndex((p) => p.axis === a.axis), from = T.taste + 0.6 + 0.07 * i, show = out(seg(t, from, from + 0.35)), alpha = Math.min(show, 1 - seg(t, T.finale + 0.02, T.finale + 0.26));
         if (i < 0 || alpha <= 0) continue;
-        const name = axes[a.axis], size = Math.max(28, Math.min(a.r * 0.33, 70, (a.r * 1.45) / width(name, 1))) * mix(0.8, 1, show), y = a.top + a.r;
-        add(name, a.x, y - size * 0.4, size, SB, WHITE, alpha);
-        add(`${Math.round(orbs[i].share * out(seg(t, from, from + 0.7)))}%`, a.x, y + size * 0.68, size * 0.8, NUM, hex(AROMA[a.axis][0]), 0.86 * alpha);
+        const name = inside(FLAVORS[a.axis].label, orbs[i].r), size = Math.max(28, name.size * (a.r / orbs[i].r)) * mix(0.8, 1, show), up = name.lines.length > 1 ? 0.98 : 0.4, y = a.top + a.r;
+        name.lines.forEach((l, j) => add(l, a.x, y + size * (1.14 * j - up), size, SB, WHITE, alpha));
+        add(`${Math.round(orbs[i].share * out(seg(t, from, from + 0.7)))}%`, a.x, y + size * (1.14 * (name.lines.length - 1) - up + 1.08), size * 0.8, NUM, hex(AROMA[a.axis][0]), 0.86 * alpha);
       }
     }
     // 내 우주 — 별들이 돌아와 도는 동안 처음의 제목이 같은 자리에 다시 떠오른다

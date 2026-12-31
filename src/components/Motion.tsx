@@ -140,24 +140,22 @@ export function Pop({ on, children }: { on: boolean; children: React.ReactNode }
 }
 
 // 두 모습(켬·끔, 고름·안 고름) 사이를 서서히 넘어간다 — 배경색과 글자색이 뚝 바뀌지 않게. 넘어가는 동안만 두 모습을 겹쳐 두고, 끝나면 지금 모습만 남긴다.
-// children 은 값을 받아 그 모습을 그린다. 크기는 지금 모습을 따른다
+// children 은 값을 받아 그 모습을 그린다. 크기는 지금 모습을 따른다.
+// 모습마다 제 겹과 제 값을 갖는다. 놓여 있던 겹에 새 값(0)을 이으면 값이 그림보다 먼저 닿아, 큰 화면이 함께 바뀔 때 한 순간 비어 보인다
 export function Tone<V extends string | number | boolean>({ on, ms = 180, style, children }: { on: V; ms?: number; style?: StyleProp<ViewStyle>; children: (on: V) => React.ReactNode }) {
-  const [look, setLook] = useState<{ now: V; was: V | null; v: Animated.Value }>(() => ({ now: on, was: null, v: new Animated.Value(1) }));
-  // 그리는 중에 바로 맞춘다 — 새 모습이 한 프레임 먼저 스치지 않게. 값은 매번 새로 만들어 앞의 움직임과 섞이지 않게 한다
-  if (look.now !== on) setLook({ now: on, was: look.now, v: new Animated.Value(0) });
-  const { now, was, v } = look;
+  const [looks, setLooks] = useState<{ key: number; on: V; v: Animated.Value }[]>(() => [{ key: 0, on, v: new Animated.Value(1) }]), now = looks[looks.length - 1];
+  if (now.on !== on) setLooks([...looks, { key: now.key + 1, on, v: new Animated.Value(0) }]); // 그리는 중에 바로 맞춘다 — 앞의 모습이 한 번 더 그려지지 않게
   useEffect(() => {
-    if (was === null) return;
-    const a = Animated.timing(v, { toValue: 1, duration: reduceMotion ? 90 : ms, easing: Easing.inOut(Easing.quad), useNativeDriver: true });
-    a.start(({ finished }) => { if (finished) setLook((l) => (l.v === v ? { ...l, was: null } : l)); });
+    if (!now.key) return;
+    const a = Animated.parallel(looks.map((l) => Animated.timing(l.v, { toValue: l === now ? 1 : 0, duration: reduceMotion ? 90 : ms, easing: Easing.inOut(Easing.quad), useNativeDriver: true })));
+    a.start(({ finished }) => { if (finished) setLooks((all) => all.filter((l) => l.key >= now.key)); });
     return () => a.stop();
-  }, [v]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [now.key]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <View style={style}>
-      <Animated.View style={{ opacity: v }}>{children(now)}</Animated.View>
-      {was !== null && (
-        <Animated.View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[StyleSheet.absoluteFill, { opacity: Animated.subtract(1, v) }]}>{children(was)}</Animated.View>
-      )}
+      {looks.map((l) => (l === now ? <Animated.View key={l.key} style={{ opacity: l.v }}>{children(l.on)}</Animated.View> : (
+        <Animated.View key={l.key} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[StyleSheet.absoluteFill, { opacity: l.v }]}>{children(l.on)}</Animated.View>
+      )))}
     </View>
   );
 }
@@ -279,14 +277,15 @@ export function Hideable({ hidden, children, style, out = 260, back = 420 }: { h
   );
 }
 
-// 0 → 1 로 한 번 차오르는 값(링·그래프 공용). native 는 크기나 위치에만 쓸 때 — 선의 길이처럼 그림 속 값은 네이티브로 움직이지 못한다
-export function useGrow(delay = 120, duration = 900, native = false) {
+// 0 → 1 로 한 번 차오르는 값(링·그래프 공용). native 는 크기나 위치에만 쓸 때 — 선의 길이처럼 그림 속 값은 네이티브로 움직이지 못한다. on 이 켜질 때까지는 비워 둔다
+export function useGrow(delay = 120, duration = 900, native = false, on = true) {
   const v = useRef(new Animated.Value(0)).current;
   useEffect(() => {
+    if (!on) return;
     const a = Animated.timing(v, { toValue: 1, duration: reduceMotion ? 0 : duration, delay: reduceMotion ? 0 : delay, easing: ease.out, useNativeDriver: native });
     a.start();
     return () => a.stop();
-  }, [v, delay, duration, native]);
+  }, [v, delay, duration, native, on]);
   return v;
 }
 

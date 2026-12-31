@@ -67,12 +67,12 @@ for (const [who, profile] of Object.entries(OUTSIDERS)) {
   test(`상세: 기록하려 하면 로그인 화면이 열리고, 로그인하면 보던 상세로 돌아와 기록할 수 있다 — ${who}`, async () => {
     if (profile) await db.setProfile(profile);
     const get = await mount(DetailPage, AuthPage);
-    await openDetail(get, { backTo: 'report' });
+    await openDetail(get, { backTo: 'scans' });
     assert.equal(button('내 우주에 기록하기'), null);
     await press(LOGIN);
     assert.deepEqual([get().st.page, BU.drunk.size], ['auth', 0]);
     await logIn(get);
-    assert.deepEqual([get().st.page, get().st.detailId, get().st.backTo], ['detail', REC.id, 'report']);
+    assert.deepEqual([get().st.page, get().st.detailId, get().st.backTo], ['detail', REC.id, 'scans']);
     assert.equal(BU.drunk.size, 0, '로그인했다고 저절로 기록하지 않는다');
 
     await press('내 우주에 기록하기');
