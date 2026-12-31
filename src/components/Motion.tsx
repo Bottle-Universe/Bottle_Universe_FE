@@ -270,12 +270,12 @@ export function FadePresence({ show, children, style, duration = 360, through }:
   );
 }
 
-// 언마운트하지 않고 잠시 거뒀다가 되돌린다(뒤에 깔린 화면의 글자와 버튼을 치울 때, 제목 자리에 검색 칸이 들어올 때). enter 는 처음 놓일 때도 서서히 나타나게
-export function Hideable({ hidden, children, style, out = 260, back = 420, enter }: { hidden: boolean; children: React.ReactNode; style?: StyleProp<ViewStyle>; out?: number; back?: number; enter?: boolean }) {
+// 언마운트하지 않고 잠시 거뒀다가 되돌린다(뒤에 깔린 화면의 글자와 버튼을 치울 때, 제목 자리에 검색 칸이 들어올 때). enter 는 처음 놓일 때도 서서히 나타나게, through 는 빈자리를 누르면 뒤에서 받게
+export function Hideable({ hidden, children, style, out = 260, back = 420, enter, through }: { hidden: boolean; children: React.ReactNode; style?: StyleProp<ViewStyle>; out?: number; back?: number; enter?: boolean; through?: boolean }) {
   const v = useRef(new Animated.Value(hidden || enter ? 0 : 1)).current;
   useEffect(() => play(Animated.timing(v, { toValue: hidden ? 0 : 1, duration: hidden ? out : back, easing: ease.inOut, useNativeDriver: true })), [hidden, v]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <Animated.View pointerEvents={hidden ? 'none' : 'auto'} accessibilityElementsHidden={hidden} importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'} style={[style, { opacity: v }]}>{children}</Animated.View>
+    <Animated.View pointerEvents={hidden ? 'none' : through ? 'box-none' : 'auto'} accessibilityElementsHidden={hidden} importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'} style={[style, { opacity: v }]}>{children}</Animated.View>
   );
 }
 

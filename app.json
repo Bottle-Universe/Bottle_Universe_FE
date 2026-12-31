@@ -19,7 +19,7 @@
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "CFBundleLocalizations": ["ko", "en"],
-        "NSPhotoLibraryAddUsageDescription": "내 우주 영상과 별 지도 이미지를 사진에 저장합니다."
+        "NSPhotoLibraryAddUsageDescription": "내 우주 영상과 이미지를 사진에 저장합니다."
       }
     },
     "android": {

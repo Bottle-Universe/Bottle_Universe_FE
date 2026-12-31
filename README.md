@@ -20,7 +20,7 @@ Expo(React Native) 기반이며 iOS·Android·웹에서 동작합니다.
 | **좋아요** | 마신 술에 하트를 누르면(전체 목록의 사진·상세) 그 술을 기반으로 비슷한 술을 추천함. 리뷰에 점수를 매긴 술이면 내 점수로 견줌. 이 기기에만 저장 |
 | **향미 우주 (별자리)** | 시음한 바틀을 향미 임베딩 좌표로 3D 투영. 별을 탭해 상세 확인, 가까운 향미 이웃 연결. 별 둘레에는 비슷한 술이 **길잡이 별**(속 빈 별)로 떠오르고, 마셔 봤으면 바로 내 별이 됨 |
 | **원산지 지구본** | 4096×2048 지도 텍스처의 3D 구. 국가를 탭하면 그 나라 컬렉션 열람. 시음할수록 국가가 흰색→초록으로. 미시음은 `???` 마스킹 |
-| **내 우주 영상** (iOS) | 첫 별에서 시작해 원산지·주종·취향까지 담은 30초 남짓한 세로 영상과, 내 별자리 아래 바다에 술 이름이 비치는 이미지를 만들어 저장·공유. 영상에는 장면에 맞춘 배경 음악이 담기고, 술마다 이름과 잔에 따라 정해진 자기 음이 울림. 소리를 끄면 소리 없는 영상으로 저장·공유. 전부 기기 안에서 만들고, 술 이름은 숨길 수 있음 |
+| **내 우주 영상** (iOS) | 로고로 열고 닫는 사이에 날짜별로 만난 술, 내 별자리, 원산지, 지금까지의 술, 내 우주의 주인공, 취향, 한 장으로 모은 카드가 끊기지 않고 흐르는 세로 영상 한 편과, 장면마다 대표 이미지 한 장(날짜별로 만난 술은 술마다 한 장)을 만듦. 영상이나 이미지를 저장·공유하고, 주인공으로 나올 술은 만들기 전에 고름. 장면에 맞춘 배경 음악이 담기고, 술마다 이름과 잔에 따라 정해진 자기 음이 울림. 소리를 끄면 소리 없는 영상으로 저장·공유. 전부 기기 안에서 만듦 |
 | **프로필** | 이름과 **내 취향** 카드, 목록 하나로 한 화면에 다 들어오는 탭. 카드는 내 술의 맛을 '달콤한 오크파' 같은 이름과 육각 그래프로 보여 주고(좋아요한 술이 셋은 되면 그 술들로, 아니면 마신 술 모두로), 누르면 맛마다 그 맛이 나는 내 술, 주종별 취향, 가장 나다운 술과 의외인 술까지 볼 수 있음. 목록에서는 **좋아요**, **관심**(마셔 보고 싶어 저장한 바틀. 마시면 마신 술로 옮겨 감), 내가 쓴 **리뷰**, 시음 기록에서 저절로 모이는 **배지**를 엶. 설정은 오른쪽 위의 톱니바퀴 |
 
 게스트로 둘러보거나 온보딩을 건너뛰면 시음 기록이 비어 있어 **별자리는 텅 비고, 지구본은 국가별 `???` 상태**에서 시작합니다. 게스트는 이름 검색·도감·추천·우주를 둘러볼 수 있고, 시음 기록·라벨 스캔·리뷰는 로그인해야 합니다. 예전 버전에서 게스트로 남긴 기록은 그 기기에서 계속 보이지만, 로그인해도 계정으로 옮겨지지 않습니다.
@@ -103,13 +103,13 @@ src/                       프론트엔드 (Expo / React Native / TypeScript)
   data/         데이터 계층 — 시드 바틀, 시음 레코드, 도감 로더, 저장 추상화(storage/db), 길잡이 별 고르기(guides), 이름을 아는 술 목록(starter), 도수 보여 주기(abv), 좋아하는 맛(tastes), 향미 점수와 닮은 정도(scores), 술의 스타일(drinkStyle), 좋아요한 술과 닮은 술(alike), 내 취향(myTaste), 기록으로 하는 이야기와 달력(myLog), 탐색 탭의 목록(bottleGuide), 배지(quests), 17만 종 이름 찾기(nameIndex·nameFiles), 큰 파일을 조각으로 읽기(pieces)
   catalog/      상품 — api(서버 요청) · photos(사진 주소) · kept·useAnswer(받은 답을 기기에 적어 두고 다시 쓰기)
   scan/         스캔 인식 클라이언트 — recognizer(백엔드 API 호출 + 응답→내부 타입 매핑)
-  three/        3D 엔진 — UniverseEngine(코어) · UniverseView(GL+터치) · textures(지도 래스터라이저) · places·sky(별 자리와 배경, 영상과 공용)
-  recap/        내 우주 영상 — timeline(장면 시간표) · scene(별과 지구) · shapes(카드·띠·행성) · overlay(영상의 글자) · score(배경 음악의 악보) · poster(이미지의 글자) · make(만들기)
+  three/        3D 엔진 — UniverseEngine(코어) · UniverseView(GL+터치) · textures(지도 래스터라이저) · places(별 자리, 영상과 공용) · sky(배경)
+  recap/        내 우주 영상 — film(장면을 고르고 한 편으로 잇기) · scenes(장면마다 무엇을 언제 놓을지) · night·earth(별자리와 지구의 자리) · heroes(주인공 고르기) · covers(술 사진과 그림) · engine·fields(그리기) · score(배경 음악의 악보) · make(처음부터 끝까지 그려 영상과 이미지로 남기기)
   screens/      화면 — 탭: Universe(우주) · Atlas(기록) · Scanner(스캔) · Find(탐색) · Account(프로필) / 그 밖: Welcome(온보딩) · Detail · ScanResult · DogamSheet
-  components/   공용 UI · 커스텀 탭바 · 아이콘(SVG) · welcome/(온보딩의 바다·별가루·맛 별자리) · buddy/(바틀 길잡이의 그림·몸짓·말풍선·오가는 길) · find/(탐색 탭의 바틀 한 줄·추천 묶음·이름 찾기) · log/(기록 탭의 첫 화면·달력·숫자 카드, 두 탭이 함께 쓰는 전체 목록) · me/(프로필 탭의 첫 화면·내 취향·배지)
+  components/   공용 UI · 커스텀 탭바 · 아이콘(SVG) · welcome/(온보딩의 바다·별가루·맛 별자리) · buddy/(바틀 길잡이의 그림·몸짓·말풍선·오가는 길) · find/(탐색 탭의 바틀 한 줄·추천 묶음·이름 찾기) · log/(기록 탭의 첫 화면·달력·숫자 카드, 두 탭이 함께 쓰는 전체 목록) · me/(프로필 탭의 첫 화면·내 취향·배지) · recap/(내 우주 영상의 주인공 고르기·영상과 이미지 보기)
   state/        전역 스토어(store.tsx) · 이벤트 버스(lib/events)
   theme/        Night Atlas 디자인 토큰
-modules/bu-video/          로컬 네이티브 모듈(iOS, Swift) — 그린 장면에 글자를 얹고 배경 음악을 섞어 MP4·PNG 로 저장
+modules/bu-video/          로컬 네이티브 모듈(iOS, Swift) — 영상에 쓸 글자를 그림으로 만들고, 그린 장면을 GPU 에서 바로 받아 배경 음악과 함께 MP4 로 만들고, 장면마다 한 장씩 이미지로 남김
 assets/
   countries-50m.json     세계 지도(topojson)
   dogam/index.json       국가별 도감 요약(번들 즉시)
@@ -118,6 +118,7 @@ assets/
   dogam/scores.json      추천에 쓰는 향미 점수표(약 3,000병, 항목 15개)
   bottles/*.png          사진이 없는 술의 병 그림
   recap/sound.m4a        내 우주 영상의 배경 음악 조각(자리는 sound.json)
+  fonts/BUWide*.ttf      내 우주 영상의 넓은 제목 글꼴
 scripts/build-dogam.js   원본 CSV → 도감 샤드 전처리기
 scripts/dogam-names.js   이름 CSV → 도감 샤드에 한국어·영어 이름 붙이기
 scripts/dogam-search.mjs 도감 샤드 → 이름 찾기용 목록
@@ -125,6 +126,7 @@ scripts/build-scores.js  서버의 향미 점수와 직접 매긴 점수(scores-
 scripts/render-guide.mjs 바틀 길잡이 그림(assets/guide-*.webp) 생성기
 scripts/render-bottles.mjs 사진이 없는 술의 병 그림(assets/bottles/*.png) 생성기
 scripts/film-sound/      내 우주 영상의 배경 음악 생성기
+scripts/make-wide-font.py 내 우주 영상의 제목 글꼴 생성기
 
 backend/                   백엔드 (Python / FastAPI) — 라벨 인식 서버
   bottleuniverse/
@@ -159,8 +161,8 @@ docs/개발계획서.md         개발 계획서
 
 ## 🎵 내 우주 영상의 배경 음악
 
-- 연주는 장면별 조각으로 미리 만들어 앱에 담아 둡니다(`assets/recap/sound.m4a`). 영상을 만들 때 기기 안에서 장면에 맞춰 이어 놓고, 그 위에 술마다의 음을 얹습니다(`src/recap/score.ts`).
-- 조각은 `node scripts/film-sound/render.mjs <녹음을 받아 둘 폴더>`로 다시 만듭니다(macOS, ffmpeg 필요). 장면은 음악의 박자에 맞춰 넘어가므로, 시간표(`src/recap/timeline.ts`)의 박을 바꾸면 조각도 다시 만들어야 합니다.
+- 연주는 조각으로 미리 만들어 앱에 담아 둡니다(`assets/recap/sound.m4a`). 영상을 만들 때 기기 안에서 장면마다 필요한 조각을 골라 처음부터 끝까지 한 곡으로 이어 놓고, 그 위에 화면과 함께 울리는 음과 술마다의 음을 얹습니다(`src/recap/score.ts`).
+- 조각은 `node scripts/film-sound/render.mjs <녹음을 받아 둘 폴더>`로 다시 만듭니다(macOS, ffmpeg 필요). 장면은 음악의 박자(한 박 0.72초)에 맞춰 넘어가므로, 박(`src/recap/time.ts`)을 바꾸면 조각도 다시 만들어야 합니다.
 - 소리는 직접 합성했거나 CC0 1.0으로 공개된 녹음입니다 — [FreePats Glass](https://github.com/freepats/glass) · [VCSL](https://github.com/sgossner/VCSL) · [VSCO 2 CE](https://github.com/sgossner/VSCO-2-CE) · [Sneaky Bass](https://github.com/sfzinstruments/karoryfer.sneakybass) · [Swirly Drums](https://github.com/sfzinstruments/karoryfer.swirly-drums)
 
 ---

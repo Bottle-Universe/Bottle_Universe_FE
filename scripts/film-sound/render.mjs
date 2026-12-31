@@ -10,7 +10,7 @@ import { biquad, both, Bus, convolve, hall, peak, put, rng, SR, wav } from './ds
 if (!process.argv[2]) throw new Error('녹음을 받아 둘 폴더를 적어 주세요');
 keepIn(process.argv[2]);
 
-// ── 시간 ── 0박은 첫 별이 켜지는 때. 조각마다 가장 흔한 영상(모든 장면이 있고 지구 장면이 7박)에서의 자리에 그린다
+// ── 시간 ── 조각은 모두 한 곡으로 이어지는 자리에 그린다(0박은 첫 별이 켜지는 때). 앱은 그 가운데 필요한 것을 편마다 골라 쓴다
 const BEAT = 0.72, BORN = 1.74, at = (beat) => BORN + beat * BEAT, FILM = at(45);
 const [GROWN, FALL, GLOBE, COUNT, WALL, ZOOM, BANDS, TASTE, FINALE, OUTRO] = [5, 5.5, 8, 12, 15, 19, 25, 27.5, 31, 39], FULL = at(OUTRO) + 1.032; // FULL: 로고가 다 커진 때
 const LEAD = 0.1; // 활은 박보다 조금 먼저 긋기 시작한다 — 조각은 박보다 이만큼 앞에서 시작한다
@@ -76,7 +76,7 @@ const PARTS = [
     deep(WALL, 0.7, 32, 1); pluck(WALL, 0.6, 32, 0.8); pluck(WALL + 0.75, 0.2, 44, 0.55); deep(WALL + 1, 0.9, 32, 0.9); pluck(WALL + 1.5, 0.4, 35, 0.75); deep(WALL + 2, 0.9, 28, 1); pluck(WALL + 2, 0.6, 40, 0.8);
     [3, 3.25, 3.5].forEach((stop, c) => {
       const from = at(WALL) + 0.18, len = at(WALL + stop) - from, step = (790 * 0.47 + 32) / 1000, last = c === 2, t = at(WALL + stop), n = [71, 75, 78][c], pan = [-0.6, 0, 0.6][c];
-      const left = (x) => { const u = 1 - x / len; return (len / 1.2) * (0.42 * u + (4.78 * u ** 2.2) / 2.2); }, passes = []; // 멈출 자리까지 남은 거리 — 앱의 wall.ts 와 같은 식이고, 카드 하나가 지나갈 때마다 유리 조각이 스친다
+      const left = (x) => { const u = 1 - x / len; return (len / 1.2) * (0.42 * u + (4.78 * u ** 2.2) / 2.2); }, passes = []; // 멈출 자리까지 남은 거리. 카드 하나가 지나갈 때마다 유리 조각이 스친다
       for (let x = 0, was = Math.floor(left(0) / step); x < len; x += 0.0024) { const k = Math.floor(left(x) / step); if (k < was) passes.push(from + x); was = k; }
       passes.forEach((x, i) => { const u = i / passes.length; tap(dry, x, n + (i % 2 ? 12 : 0), 0.13 + 0.3 * u, { pan: pan * 1.17, dur: 0.09 + 0.09 * u, release: 0.05 }); });
       tap(last ? near : dry, t, n, 0.95, { pan, ring: last ? 0.4 : 0, dur: last ? 3 : 0.12, release: 0.07, dark: 0.8 }); tap(last ? near : dry, t + 0.004, n + 12, 0.56, { pan, dur: last ? 2 : 0.09, release: 0.05 });

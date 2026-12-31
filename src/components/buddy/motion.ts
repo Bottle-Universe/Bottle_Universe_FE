@@ -164,6 +164,24 @@ export function drop() {
   parallel([to(pose.left, CHEER, 200), to(pose.right, CHEER, 200), wake(), to(pose.mouth, SAY, 160)]).start();
 }
 
+// 통통 뛰어간다(영상을 만드는 동안 막대 위에서) — 발이 닿을 때마다 눌렸다 튀어 오르고, 두 팔을 번갈아 들고, 가끔 눈웃음을 짓는다.
+// 한 바퀴를 곡선 하나로 그려 네이티브가 되풀이하므로, 자바스크립트가 영상을 그리느라 바빠도 끊기지 않는다. 돌려받은 함수로 멈춘다
+const STEP = 560;
+export function march(): () => void {
+  if (motionReduced()) return () => {};
+  busy(600_000); // 가는 동안에는 혼자 졸거나 둘러보지 않는다
+  const round = (v: Animated.Value, from: number, by: number, steps: number, curve: (k: number) => number) => { v.setValue(from); return Animated.loop(to(v, from + by, STEP * steps, curve)); };
+  const bump = (k: number, a: number, peak: number, b: number) => (k <= a || k >= b ? 0 : smooth(k < peak ? (k - a) / (peak - a) : (b - k) / (b - peak))), turn = (k: number) => 0.5 - 0.5 * Math.cos(2 * Math.PI * k);
+  const loops = [
+    round(pose.hop, 0, 1.25, 1, (k) => (k < 0.22 ? 0 : 4 * ((k - 0.22) / 0.78) * (1 - (k - 0.22) / 0.78))), round(pose.squash, 0, 1, 1, (k) => 0.62 * bump(k, 0, 0.1, 0.27) - 0.42 * bump(k, 0.24, 0.42, 0.74)),
+    round(pose.left, 4, 8, 2, turn), round(pose.right, 4, 8, 2, (k) => 1 - turn(k)), round(pose.tilt, 0, 0.42, 2, (k) => Math.sin(2 * Math.PI * k)),
+    round(pose.joy, 0, 1, 8, (k) => Math.min(1, 6 * bump(k, 0.5, 0.64, 0.78))), round(pose.lid, OPEN, -OPEN, 5, (k) => bump(k, 0.92, 0.95, 0.99)), round(pose.fizz, 0, 1, 6, (k) => Math.min(1, (k * 6 * STEP) / FIZZ_MS)),
+  ];
+  loops.forEach((l) => l.start());
+  parallel([to(pose.lookX, 0.55, 240, smooth), to(pose.lookY, 0.1, 240, smooth)]).start(); // 가는 쪽을 본다
+  return () => { until = 0; loops.forEach((l) => l.stop()); STILL.forEach(([v, still]) => v.setValue(still)); };
+}
+
 // 잡혔다 — 깜짝 놀라 쭉 늘어나며 들린다. 이어서 매달린 팔과 눈길은 carry 가 움직인다
 let thrill = false;
 export function caught() {

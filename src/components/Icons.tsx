@@ -91,6 +91,15 @@ export function ShareIcon({ size = 16, color }: IconProps) {
   );
 }
 
+// 저장 — 받침으로 내려오는 화살표
+export function SaveIcon({ size = 16, color }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 256 256" fill="none">
+      <Path d="M128 40v112M88 114l40 40 40-40M52 176v24a16 16 0 0 0 16 16h120a16 16 0 0 0 16-16v-24" stroke={color} strokeWidth={18} strokeLinecap="round" strokeLinejoin="round" />
+    </Svg>
+  );
+}
+
 // 우주 화면 전환 — 지구본
 export function GlobeFabIcon({ size = 21, color }: IconProps) {
   return (
@@ -217,7 +226,15 @@ export function SettingsIcon({ size = 18, color }: IconProps) {
   );
 }
 
-// 재생 — 영상 미리보기
+export function CloseIcon({ size = 22, color }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d="M6 6l12 12M18 6L6 18" stroke={color} strokeWidth={2} strokeLinecap="round" />
+    </Svg>
+  );
+}
+
+// 재생 — 멈춰 둔 영상
 export function PlayIcon({ size = 14, color }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">

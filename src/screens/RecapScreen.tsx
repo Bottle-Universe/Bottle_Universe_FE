@@ -1,47 +1,63 @@
-// 내 우주 영상 — 고르기(우주가 비치는 아래 시트) → 만드는 중 → 미리보기(저장·공유).
-// 영상과 이미지는 이 기기에서 만들고, 사용자가 저장하거나 공유할 때만 앱 밖으로 나간다.
-import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Animated, AppState, Easing, Image, Linking, Pressable, Share, StyleSheet, Switch, View, useWindowDimensions } from 'react-native';
+// 내 우주 영상 — 고르기(우주가 비치는 아래 시트) → 만드는 중 → 다 만들면 영상과 장면마다의 이미지를 보기(저장·공유).
+// 모두 이 기기에서 만들고, 사용자가 저장하거나 공유할 때만 앱 밖으로 나간다.
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, Easing, StyleSheet, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { useVideoPlayer, VideoView } from 'expo-video';
-import BuVideo from '../../modules/bu-video';
-import { Btn, CLOSE_BAR_H, CloseBar, Segmented, T } from '../components/ui';
-import { PlayIcon, SoundIcon } from '../components/Icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Btn, T } from '../components/ui';
 import { Cosmos } from '../components/Cosmos';
-import { FadePresence, Leaving, Panel, Swap, Veil, motionReduced, smoothNext } from '../components/Motion';
+import { motionReduced, Panel, Swap, Veil } from '../components/Motion';
+import { Buddy } from '../components/buddy/Buddy';
+import { cheer, march, useLife } from '../components/buddy/motion';
+import { FOOT } from '../components/buddy/spots';
+import type { Path } from '../components/buddy/spots';
+import { sprinkle, Trail } from '../components/buddy/Trail';
+import { HeroPicker, HeroRow } from '../components/recap/Heroes';
+import { FilmViewer, SHOW_MS } from '../components/recap/FilmViewer';
 import { getSession } from '../auth';
 import { BU } from '../data/bottles';
-import { clearRecap, makeRecap, silence } from '../recap/make';
-import type { Recap } from '../recap/make';
+import type { TastedRecord } from '../data/bottles';
+import { heroesOf } from '../recap/heroes';
+import { clearRecap, makeRecap, prepare } from '../recap/make';
+import type { Cast, Job, Recap } from '../recap/make';
 import { useBU } from '../state/store';
 import { C, paper, shadow } from '../theme/tokens';
-import { useAtlasInsets } from '../theme/useAtlasInsets';
+import { useAtlasInsets, useScreenWidth } from '../theme/useAtlasInsets';
 import { tr } from '../i18n';
 
 type Step = 'setup' | 'making' | 'ready' | 'failed';
-const SHOW_MS = 460; // 만드는 중에서 미리보기로 넘어가는 시간
+const CHOOSE = 3; // 술이 이보다 적으면 주인공을 고를 것이 없다
 
 export default function RecapScreen() {
-  const { st, set } = useBU();
-  const records = useMemo(() => BU.tastedList(), [st.dataVersion]);
-  const [step, setStep] = useState<Step>('setup');
-  const [names, setNames] = useState(true);
-  const [progress, setProgress] = useState(0);
-  const [recap, setRecap] = useState<Recap | null>(null);
-  const job = useRef<ReturnType<typeof makeRecap> | null>(null);
+  const { st, set } = useBU(), { likes } = st;
+  const records = useMemo(() => BU.tastedList(), [st.dataVersion]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [step, setStep] = useState<Step>('setup'), [picking, setPicking] = useState(false);
+  const [picked, setPicked] = useState<string[] | null>(null); // 직접 고른 주인공. null 이면 알아서 고른다
+  const heroes = useMemo(() => { const own = picked?.filter((id) => records.some((r) => r.id === id)); return own?.length ? own : heroesOf(records, likes); }, [picked, records, likes]);
+  const [made, setMade] = useState<{ recap: Recap; of: Cast } | null>(null); // 다 만든 영상과, 그것을 만들 때 쓴 것
+  const [saved, setSaved] = useState<string[]>([]); // 사진 앱에 넣은 것
+  const [pct, setPct] = useState(0), v = useRef(new Animated.Value(0)).current, job = useRef<Job | null>(null); // 얼마나 만들었는지
+  const ready = !!made && made.of.records === records && made.of.likes === likes && made.of.heroes.join() === heroes.join(); // 그사이 기록이나 좋아요, 주인공이 바뀌었으면 다시 만든다
 
   const stop = () => { job.current?.cancel(); job.current = null; };
-  useEffect(() => { clearRecap(); return () => { stop(); clearRecap(); }; }, []); // 열 때도 지운다 — 미리보기에서 앱을 끄면 파일이 남아 있다
+  useEffect(() => { clearRecap(); return () => { stop(); clearRecap(); }; }, []); // 열 때도 지운다 — 보던 중에 앱을 끄면 파일이 남아 있다
+  useEffect(() => { prepare({ records, likes, heroes }); }, [records, likes, heroes]); // 고르는 동안 사진을 미리 받아 둔다
   const close = () => set({ page: null });
 
   const make = () => {
-    setProgress(0);
-    setStep('making');
-    const mine = job.current = makeRecap({ records, likes: st.likes, names, nickname: getSession()?.user.nickname?.trim() || null, onProgress: setProgress });
-    mine.done.then((made) => {
-      if (job.current !== mine || !made) return; // 취소했거나 화면을 닫았다
-      setRecap(made);
-      setStep('ready');
+    const of: Cast = { records, likes, heroes };
+    setMade(null); setPct(0); v.setValue(0); setStep('making');
+    const mine: Job = job.current = makeRecap({
+      ...of, nickname: getSession()?.user.nickname?.trim() || null,
+      onProgress: (ratio) => {
+        if (job.current !== mine) return;
+        Animated.timing(v, { toValue: ratio, duration: 300, easing: Easing.linear, useNativeDriver: true }).start();
+        setPct(Math.floor(ratio * 100));
+      },
+    });
+    mine.done.then((recap) => {
+      if (job.current !== mine || !recap) return; // 취소했거나 화면을 닫았으면 버린다
+      setMade({ recap, of }); setStep('ready');
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     }, () => { if (job.current === mine) setStep('failed'); });
   };
@@ -49,14 +65,20 @@ export default function RecapScreen() {
   // 시트는 뒤에 그대로 둔다 — 밤하늘이 그 위로 덮였다가, 취소하면 고르던 상태로 돌아온다
   return (
     <>
-      <Setup names={names} onNames={setNames} onClose={close} onMake={make} />
+      <Setup heroes={heroes.flatMap((id) => records.find((r) => r.id === id) ?? [])} onHeroes={records.length < CHOOSE ? undefined : () => { setPicked(heroes); setPicking(true); }} onClose={close} ready={ready} onMake={ready ? () => setStep('ready') : make} />
+      <Swap id={picking ? 'heroes' : null} dy={28} sink={20} ms={360} out={220} style={StyleSheet.absoluteFill}>
+        <View style={{ flex: 1, backgroundColor: C.night }}>
+          <Cosmos />
+          <HeroPicker records={records} likes={likes} picked={picked ?? []} onPick={setPicked} onBack={() => setPicking(false)} />
+        </View>
+      </Swap>
       <Swap id={step === 'setup' ? null : 'stage'} dy={0} sink={0} ms={320} out={240} style={StyleSheet.absoluteFill}>
-        {/* 화면 전체를 덮는 밤하늘. 만들기부터 미리보기까지 배경은 그대로 있고 내용만 넘어간다 */}
+        {/* 화면 전체를 덮는 밤하늘. 만들기부터 보기까지 배경은 그대로 있고 내용만 넘어간다 */}
         <View accessibilityViewIsModal style={{ flex: 1, backgroundColor: C.night }}>
           <Cosmos />
           <Swap id={step} dy={14} sink={0} ms={SHOW_MS} out={200} style={StyleSheet.absoluteFill}>
-            {step === 'making' && <Making progress={progress} onCancel={() => { stop(); setStep('setup'); }} />}
-            {step === 'ready' && recap && <Ready recap={recap} onClose={close} onEdit={() => setStep('setup')} />}
+            {step === 'making' && <Making pct={pct} v={v} onCancel={() => { stop(); setStep('setup'); }} />}
+            {step === 'ready' && made && <FilmViewer recap={made.recap} saved={saved} onSaved={(key) => setSaved((all) => [...all, key])} onClose={() => setStep('setup')} />}
             {step === 'failed' && (
               <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, padding: 32 }}>
                 <T sb style={{ fontSize: 20 }}>{tr('Could not make the video', '영상을 만들지 못했어요')}</T>
@@ -74,7 +96,8 @@ export default function RecapScreen() {
 
 // ── 고르기 ──────────────────────────────────────────────
 
-function Setup({ names, onNames, onClose, onMake }: { names: boolean; onNames: (v: boolean) => void; onClose: () => void; onMake: () => void }) {
+// ready: 다 만들어 두어 바로 볼 수 있는지
+function Setup({ heroes, onHeroes, onClose, ready, onMake }: { heroes: TastedRecord[]; onHeroes?: () => void; onClose: () => void; ready: boolean; onMake: () => void }) {
   const { bottom } = useAtlasInsets();
   return (
     <View accessibilityViewIsModal style={StyleSheet.absoluteFill}>
@@ -88,16 +111,8 @@ function Setup({ names, onNames, onClose, onMake }: { names: boolean; onNames: (
           <Btn kind="ghost" label={tr('Close', '닫기')} onPress={onClose} />
         </View>
         <View style={{ paddingHorizontal: 20 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56 }}>
-            <View style={{ flex: 1 }}>
-              <T sb style={{ fontSize: 15 }}>{tr('Show drink names', '술 이름 보이기')}</T>
-              <T style={{ fontSize: 12.5, color: C.muted, marginTop: 2 }}>
-                {names ? tr('Also makes an image filled with your drink names', '술 이름이 비치는 이미지도 함께 만들어요') : tr('Shows only types, countries and taste', '주종, 나라, 취향만 보여요')}
-              </T>
-            </View>
-            <Switch value={names} onValueChange={onNames} trackColor={{ false: C.neutral300, true: C.gold }} style={{ alignSelf: 'center' }} accessibilityLabel={tr('Show drink names', '술 이름 보이기')} />
-          </View>
-          <Btn block label={tr('Make my video', '영상 만들기')} onPress={onMake} style={{ marginTop: 18 }} />
+          {!!onHeroes && <HeroRow heroes={heroes} onPress={onHeroes} />}
+          <Btn block label={ready ? tr('Watch my video', '영상 보기') : tr('Make my video', '영상 만들기')} onPress={onMake} style={{ marginTop: onHeroes ? 22 : 8 }} />
           <T style={{ fontSize: 12, color: C.muted, textAlign: 'center', marginTop: 10 }}>{tr('Made entirely on this iPhone', '이 아이폰 안에서만 만들어져요')}</T>
         </View>
       </Panel>
@@ -105,159 +120,34 @@ function Setup({ names, onNames, onClose, onMake }: { names: boolean; onNames: (
   );
 }
 
-// ── 만드는 중 ────────────────────────────────────────────
+// ── 만드는 중 ──────────────────────────────────────────── 길잡이가 막대 위를 통통 뛰어간다. 발밑까지가 만든 만큼이다
 
-function Making({ progress, onCancel }: { progress: number; onCancel: () => void }) {
-  const { bottom } = useAtlasInsets();
-  const v = useRef(new Animated.Value(0)).current;
-  useEffect(() => { Animated.timing(v, { toValue: progress, duration: 300, easing: Easing.linear, useNativeDriver: true }).start(); }, [v, progress]);
-  const pct = Math.floor(progress * 100);
+const STAR = 46, BAR = 8, NEAR = 96; // 길잡이의 크기 · 막대의 굵기 · 거의 다 왔다고 기뻐하는 때(%)
+function Making({ pct, v, onCancel }: { pct: number; v: Animated.Value; onCancel: () => void }) {
+  const { bottom } = useAtlasInsets(), long = Math.min(280, useScreenWidth() - 112), near = pct >= NEAR;
+  const way = useMemo<Path>(() => ({ at: [0, 1], x: [0, long], y: [0, 0], u: [STAR, STAR], turn: [4, 4] }), [long]);
+  const here = useRef(0); here.current = (pct / 100) * long;
+  useLife(true);
+  useEffect(march, []);
+  useEffect(() => { if (near) cheer(); }, [near]);
+  useEffect(() => { if (motionReduced()) return; const timer = setInterval(() => sprinkle(here.current - 18, FOOT * STAR - 8, 8), 280); return () => clearInterval(timer); }, []); // 지나온 자리에 별가루가 남는다
   return (
     <>
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-        <View accessible accessibilityRole="progressbar" accessibilityLabel={tr('Making the video', '영상 만드는 중')} accessibilityValue={{ min: 0, max: 100, now: pct }}
-          style={{ width: RING, height: RING, alignItems: 'center', justifyContent: 'center', marginBottom: 30 }}>
-          <Ring v={v} />
-          <T sb style={{ fontSize: 32, fontVariant: ['tabular-nums'] }}>{`${pct}%`}</T>
+        <View accessible accessibilityRole="progressbar" accessibilityLabel={tr('Making the video', '영상 만드는 중')} accessibilityValue={{ min: 0, max: 100, now: pct }} style={{ width: long, marginTop: STAR * 2, marginBottom: 16 }}>
+          {/* 길이를 늘이지 않고 다 찬 줄을 밀어 넣는다. 끝으로 갈수록 밝아 길잡이가 빛을 끌고 가는 듯하다 */}
+          <View style={{ height: BAR, borderRadius: BAR / 2, overflow: 'hidden', backgroundColor: C.neutral300 }}>
+            <Animated.View style={{ width: long, height: BAR, transform: [{ translateX: v.interpolate({ inputRange: [0, 1], outputRange: [-long, 0] }) }] }}>
+              <LinearGradient colors={[C.goldSoft, C.gold]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={{ flex: 1, borderRadius: BAR / 2 }} />
+            </Animated.View>
+          </View>
+          <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 1 - FOOT * STAR }}><Trail /><Buddy path={way} go={v} /></View>
         </View>
+        <T sb style={{ fontSize: 17, color: C.gold, fontVariant: ['tabular-nums'], marginBottom: 30 }}>{`${pct}%`}</T>
         <T sb style={{ fontSize: 21 }}>{tr('Capturing your universe', '우주를 담는 중')}</T>
         <T style={{ fontSize: 14, color: C.muted, marginTop: 8 }}>{tr('Keep this screen open for a moment', '잠시만 이 화면을 켜 두세요')}</T>
       </View>
       <Btn kind="ghost" label={tr('Cancel', '취소')} onPress={onCancel} style={{ alignSelf: 'center', marginBottom: bottom + 18 }} />
-    </>
-  );
-}
-
-// 진행 링 — 반원 두 개를 돌려 채운다. 회전은 네이티브가 맡아, JS 가 영상을 그리느라 바빠도 끊기지 않는다.
-const RING = 156;
-function Ring({ v }: { v: Animated.Value }) {
-  const half = (side: 'left' | 'right') => {
-    const rotate = v.interpolate({ inputRange: [0, 0.5, 1], outputRange: side === 'right' ? ['-180deg', '0deg', '0deg'] : ['-180deg', '-180deg', '0deg'] });
-    const clip = { position: 'absolute', top: 0, [side]: 0, width: RING / 2, height: RING, overflow: 'hidden' } as const;
-    return (
-      <View style={clip}>
-        <Animated.View style={{ position: 'absolute', top: 0, [side]: 0, width: RING, height: RING, transform: [{ rotate }] }}>
-          <View style={clip}>
-            <View style={{ position: 'absolute', top: 0, [side]: 0, width: RING, height: RING, borderRadius: RING / 2, borderWidth: 5, borderColor: C.gold }} />
-          </View>
-        </Animated.View>
-      </View>
-    );
-  };
-  return (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      <View style={[StyleSheet.absoluteFill, { borderRadius: RING / 2, borderWidth: 5, borderColor: C.neutral200 }]} />
-      {half('right')}
-      {half('left')}
-    </View>
-  );
-}
-
-// ── 미리보기 ─────────────────────────────────────────────
-
-function Ready({ recap, onClose, onEdit }: { recap: Recap; onClose: () => void; onEdit: () => void }) {
-  const { bottom } = useAtlasInsets();
-  const { width, height } = useWindowDimensions();
-  const [still, setStill] = useState(false); // 영상 | 이미지
-  const [muted, setMuted] = useState(false); // 소리를 끄면 저장하고 공유하는 영상에도 소리가 없다
-  const [kept, setKept] = useState<string[]>([]); // 사진 앱에 넣은 것
-  const [busy, setBusy] = useState(false);
-  const silent = useRef<Promise<string> | null>(null); // 소리 없는 영상. 처음 쓸 때 한 번만 만든다
-  const { video, image } = recap;
-  const h = Math.min(height - CLOSE_BAR_H - (image ? 56 : 0) - (bottom + 90), ((width - 44) * 16) / 9), w = (h * 9) / 16;
-  const now = still && image ? 'image' : muted ? 'silent' : 'video', done = kept.includes(now); // 지금 보이고 들리는 대로 저장하고 공유한다
-
-  const output = async () => {
-    if (now !== 'silent') return now === 'image' ? image! : video;
-    silent.current ??= silence(video);
-    try { return await silent.current; } catch (e) { silent.current = null; throw e; }
-  };
-  const save = async () => {
-    setBusy(true);
-    try {
-      await BuVideo!.save(await output(), now !== 'image');
-      setKept((k) => [...k, now]);
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-    } catch (e) {
-      if ((e as { code?: string }).code === 'ERR_PHOTOS_DENIED') {
-        Alert.alert(tr('Allow access to Photos', '사진 접근을 허용해 주세요'), tr('Turn on Photos for Bottle Universe in Settings to save.', '설정에서 사진 추가를 허용하면 저장할 수 있어요.'), [
-          { text: tr('Cancel', '취소'), style: 'cancel' },
-          { text: tr('Open Settings', '설정 열기'), onPress: () => { Linking.openSettings().catch(() => {}); } },
-        ]);
-      } else Alert.alert(tr('Could not save', '저장하지 못했어요'), tr('Check your storage and try again.', '저장 공간을 확인하고 다시 시도해 주세요.'));
-    } finally { setBusy(false); }
-  };
-  const share = async () => {
-    if (busy) return;
-    if (now === 'silent') setBusy(true); // 만드는 동안 화면을 닫아 파일이 지워지지 않게 한다
-    const url = await output().catch(() => null);
-    setBusy(false);
-    if (url) Share.share({ url }).catch(() => {});
-    else Alert.alert(tr('Could not share', '공유하지 못했어요'), tr('Check your storage and try again.', '저장 공간을 확인하고 다시 시도해 주세요.'));
-  };
-
-  return (
-    <>
-      <CloseBar onPress={busy ? () => {} : onClose} right={<Btn kind="ghost" label={tr('Change', '바꾸기')} disabled={busy} onPress={onEdit} />} />
-      {!!image && (
-        <Segmented value={still ? 'image' : 'video'} options={[{ key: 'video', label: tr('Video', '영상') }, { key: 'image', label: tr('Image', '이미지') }]} onChange={(k) => setStill(k === 'image')}
-          each={104} style={{ alignSelf: 'center', marginTop: 4, marginBottom: 12 }} />
-      )}
-      <View style={{ flex: 1, alignItems: 'center' }}>
-        <View style={{ width: w, height: h, borderRadius: 18, borderWidth: 1, borderColor: C.neutral200, overflow: 'hidden', backgroundColor: C.night }}>
-          {/* 영상은 이미지를 보는 동안에도 남겨 둔다 — 돌아왔을 때 검은 화면이 스치지 않게. 가려진 재생 버튼은 VoiceOver 도 고르지 못하게 한다 */}
-          <View pointerEvents={still ? 'none' : 'auto'} accessibilityElementsHidden={still} importantForAccessibility={still ? 'no-hide-descendants' : 'auto'} style={StyleSheet.absoluteFill}>
-            <Player uri={video} on={!still} muted={muted} onMuted={setMuted} />
-          </View>
-          <FadePresence show={still && !!image} duration={220} style={StyleSheet.absoluteFill}>
-            <Image source={{ uri: image! }} fadeDuration={0} style={{ width: w, height: h }} accessibilityLabel={tr('Image of my universe', '나의 우주 이미지')} />
-          </FadePresence>
-        </View>
-      </View>
-      <View style={{ flexDirection: 'row', gap: 10, paddingHorizontal: 22, paddingBottom: bottom + 14 }}>
-        <Btn kind="secondary" block disabled={busy || done} onPress={save} style={{ flex: 1 }}
-          label={done ? tr('Saved', '저장됨') : tr('Save', '저장')} />
-        <Btn block onPress={share} style={{ flex: 1.5 }} label={tr('Share', '공유하기')} />
-      </View>
-    </>
-  );
-}
-
-function Player({ uri, on, muted, onMuted }: { uri: string; on: boolean; muted: boolean; onMuted: (muted: boolean) => void }) {
-  const [paused, setPaused] = useState(motionReduced);
-  const player = useVideoPlayer(uri, (p) => { p.loop = true; p.muted = muted; p.keepScreenOnWhilePlaying = false; });
-  // 재생을 시작하는 순간 화면이 잠깐 멈춘다. 미리보기가 다 떠오른 다음에 시작해 전환이 끊기지 않게 한다
-  const [settled, setSettled] = useState(false);
-  useEffect(() => { const t = setTimeout(() => setSettled(true), SHOW_MS); return () => clearTimeout(t); }, []);
-  const leaving = useContext(Leaving); // 닫아도 화면은 다 물러날 때까지 남아 있다. 소리까지 남지 않게 누른 순간 멈춘다
-  useEffect(() => {
-    const sync = () => { if (settled && on && !paused && !leaving && AppState.currentState === 'active') player.play(); else player.pause(); };
-    sync();
-    const app = AppState.addEventListener('change', sync); // 공유하러 다른 앱에 다녀오면 이어서 재생한다
-    return () => app.remove();
-  }, [player, on, paused, settled, leaving]);
-  const toggle = () => { smoothNext(220); player.muted = !muted; onMuted(!muted); if (muted) setPaused(false); }; // 멈춰 둔 채로 소리를 켜면 다시 재생한다
-  return (
-    <>
-      <Pressable onPress={() => setPaused((p) => !p)} accessibilityRole="button" accessibilityLabel={paused ? tr('Play', '재생') : tr('Pause', '일시정지')}
-        style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}>
-        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-          <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} playsInline allowsVideoFrameAnalysis={false} />
-        </View>
-        <FadePresence show={paused} duration={160}>
-          <View pointerEvents="none" style={{ width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center', backgroundColor: paper(60) }}>
-            <PlayIcon size={28} color={C.text} />
-          </View>
-        </FadePresence>
-      </Pressable>
-      {on && ( // 영상의 맨 위는 늘 비어 있어(overlay.ts) 글자를 가리지 않는다
-        <Pressable onPress={toggle} hitSlop={8} accessibilityRole="button" accessibilityLabel={muted ? tr('Unmute', '소리 켜기') : tr('Mute', '소리 끄기')}
-          accessibilityHint={muted ? undefined : tr('Saves and shares the video without sound', '소리 없는 영상으로 저장하고 공유해요')}
-          style={{ position: 'absolute', top: 10, right: 10, height: 36, minWidth: 36, paddingHorizontal: 9, borderRadius: 18, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, backgroundColor: paper(60) }}>
-          <SoundIcon size={18} color={C.text} off={muted} />
-          {muted && <T sb style={{ fontSize: 13 }}>{tr('No sound', '소리 없는 영상')}</T>}
-        </Pressable>
-      )}
     </>
   );
 }

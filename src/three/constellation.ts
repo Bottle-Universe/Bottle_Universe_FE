@@ -1,9 +1,8 @@
-// Prim 최소 신장 트리. 각 별의 가장 가까운 연결 후보만 갱신한다.
-// 결과는 주종별 LineSegments 하나에 바로 넣을 수 있는 좌표 쌍이다.
-export function constellationSegments(points: readonly number[][]): Float32Array {
+// Prim 최소 신장 트리. 각 별의 가장 가까운 연결 후보만 갱신한다. 이어지는 두 점의 번호를 짝으로 돌려준다.
+export function constellationPairs(points: readonly number[][]): [number, number][] {
   const n = points.length;
-  if (n < 2) return new Float32Array(0);
-  const vertices = new Float32Array((n - 1) * 6);
+  const pairs: [number, number][] = [];
+  if (n < 2) return pairs;
   const distance = new Float64Array(n).fill(Infinity);
   const parent = new Uint32Array(n);
   let current = 0;
@@ -21,9 +20,15 @@ export function constellationSegments(points: readonly number[][]): Float32Array
       }
       if (next < 0 || distance[j] < distance[next]) next = j;
     }
-    vertices.set(points[parent[next]], edge * 6);
-    vertices.set(points[next], edge * 6 + 3);
+    pairs.push([parent[next], next]);
     current = next;
   }
+  return pairs;
+}
+
+// 주종별 LineSegments 하나에 바로 넣을 수 있는 좌표 쌍
+export function constellationSegments(points: readonly number[][]): Float32Array {
+  const pairs = constellationPairs(points), vertices = new Float32Array(pairs.length * 6);
+  pairs.forEach(([a, b], edge) => { vertices.set(points[a], edge * 6); vertices.set(points[b], edge * 6 + 3); });
   return vertices;
 }
