@@ -13,6 +13,7 @@ const POLL_MAX = 30; // 약 2분 — 이후엔 수동 새로고침(재진입)으
 export interface MyReviewState {
   review: Review | null;
   loading: boolean;
+  sure: boolean; // 서버의 답을 들어, 이 바틀에 쓴 리뷰가 있는지 없는지 아는지
   error: unknown;
   signedIn: boolean;
   reload: () => void;
@@ -82,5 +83,5 @@ export function useMyReview(productId: string | null, enabled: boolean, before?:
   const reload = useCallback(() => setTick((t) => t + 1), []);
 
   // 쓴 적이 없는 바틀인 줄 이미 알면 기다리지 않는다. 답은 그래도 받아, 다른 기기에서 쓴 리뷰가 있으면 바꿔 보여 준다
-  return { review, loading: loading && !(productId && wroteReview(productId) === false), error, signedIn, reload, apply };
+  return { review, loading: loading && !(productId && wroteReview(productId) === false), sure: !loading && !error, error, signedIn, reload, apply };
 }

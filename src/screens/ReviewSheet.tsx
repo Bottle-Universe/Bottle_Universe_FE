@@ -17,12 +17,13 @@ import { setAiConsent, useAiConsent } from '../legal/aiConsent';
 import { tr } from '../i18n';
 
 export default function ReviewSheet({
-  productId, name, cat, existing, onClose, onSaved,
+  productId, name, cat, existing, sure, onClose, onSaved,
 }: {
   productId: string;
   name: string;
   cat?: Cat | null;
   existing: Review | null;
+  sure: boolean; // 내 리뷰가 있는지 없는지 서버의 답을 들었는지
   onClose: () => void;
   onSaved: (r: Review) => void;
 }) {
@@ -35,6 +36,13 @@ export default function ReviewSheet({
   const [err, setErr] = useState<string | null>(null);
   const aiConsent = useAiConsent();
   const [consentOpen, setConsentOpen] = useState(false);
+  // 창을 연 다음에 내 리뷰가 도착하기도 한다(다른 기기에서 쓴 것). 아직 손대지 않았으면 그 내용을 이어서 고치게 하고, 적던 중이면 적던 것을 두되 저장하면 바뀐다고 알린다(over)
+  const [known, setKnown] = useState(existing), [over, setOver] = useState(false);
+  if (existing && !known) {
+    setKnown(existing);
+    if (step === 'long' || body || ratedCount(scores)) setOver(true);
+    else { setStep(existing.type); if (existing.type === 'short') setScores({ ...existing.scores }); else setBody(existing.body || ''); }
+  }
   // 슬라이더를 끄는 동안 시트 스크롤을 잠근다 — 손가락이 살짝 위아래로 흔들려도 점수 대신 화면이 움직이지 않게
   const [sliding, setSliding] = useState(false);
 
@@ -49,7 +57,7 @@ export default function ReviewSheet({
 
   const rated = ratedCount(scores);
   const bodyLen = body.trim().length;
-  const switching = !!existing && step !== existing.type;
+  const switching = !!known && (over || step !== known.type);
   const canSubmit = !busy && (step === 'short' ? rated >= SHORT_MIN_RATED : bodyLen >= LONG_MIN && bodyLen <= LONG_MAX);
 
   const setAxis = (ax: FlavorAxis, v: number | null) =>
@@ -60,8 +68,15 @@ export default function ReviewSheet({
     setBusy(true);
     setErr(null);
     try {
+      // 쓴 리뷰가 있는지 아직 모르면(답이 늦거나 받지 못했다) 먼저 묻는다 — 모르는 채로 저장하면 다른 기기에서 쓴 리뷰를 말없이 덮어쓴다
+      const had = known ?? (sure ? null : await reviewApi.getMine(productId));
+      if (had && !known) {
+        setKnown(had); setBusy(false);
+        setErr(tr('You reviewed this on another device. Saving replaces it.', '다른 기기에서 쓴 리뷰가 있어요. 저장하면 그 리뷰를 대신해요.'));
+        return;
+      }
       // 기존 리뷰가 있으면 PUT(교체), 없으면 POST(작성)
-      const r = await reviewApi.save(productId, step === 'short' ? { type: 'short', scores } : { type: 'long', body: body.trim() }, !!existing);
+      const r = await reviewApi.save(productId, step === 'short' ? { type: 'short', scores } : { type: 'long', body: body.trim() }, !!had);
       onSaved(r);
     } catch (e) {
       setErr(reviewErrorMessage(e));
@@ -175,7 +190,7 @@ export default function ReviewSheet({
                   ? (bodyLen < LONG_MIN ? tr(`${LONG_MIN - bodyLen} more characters`, `${LONG_MIN - bodyLen}자 더`) : `${bodyLen} / ${LONG_MAX}`)
                   : ''}
               </T>
-              <Btn kind="primary" label={busy ? tr('Saving…', '저장 중…') : existing ? tr('Save changes', '변경 저장') : tr('Submit', '등록')} disabled={!canSubmit} onPress={submit} />
+              <Btn kind="primary" label={busy ? tr('Saving…', '저장 중…') : known ? tr('Save changes', '변경 저장') : tr('Submit', '등록')} disabled={!canSubmit} onPress={submit} />
             </View>
           </View>
         </Panel>

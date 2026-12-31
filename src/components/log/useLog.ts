@@ -18,8 +18,7 @@ import { usePaged } from '../../lib/usePaged';
 import { canReview, reviewApi } from '../../reviews/api';
 import type { Review } from '../../reviews/api';
 import { ratings, reviewCount } from '../../reviews/mine';
-import { isSignedIn } from '../../state/authNav';
-import { useBU } from '../../state/store';
+import { isMember, useBU } from '../../state/store';
 import type { Shelf } from '../../state/store';
 
 export type Mine = TastedRecord & { meta: string };
@@ -32,7 +31,7 @@ function wantOf(p: ServerProduct): Mine {
 }
 
 export function useLog(at: Shelf | null) {
-  const { st, set, setLike, openProduct } = useBU(), lang = useLang(), member = isSignedIn(st.profile), acct = accountId(st.profile);
+  const { st, set, setLike, openProduct } = useBU(), lang = useLang(), member = isMember(st.profile), acct = accountId(st.profile);
 
   // 마신 술 — 최근 것부터
   const book = useMemo(() => {

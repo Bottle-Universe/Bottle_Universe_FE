@@ -197,6 +197,55 @@ test('syncTasted: 삭제 대기 기록은 DELETE 를 재시도하고 끝난 것�
   assert.equal(out.failed, 1);
 });
 
+// 합치는 사이에 달라지는 것 — on 은 아직 같은 계정인지, has 는 지금 기기에 있는 기록인지
+const live = (ids) => { const now = { signedIn: true, kept: new Set(ids) }; return Object.assign(now, { on: () => now.signedIn, has: (id) => now.kept.has(id) }); };
+
+test('syncTasted: 합치는 사이에 계정이 바뀌면 그 뒤로는 아무 요청도 보내지 않는다 — 새 계정의 기록을 바꾸게 된다', async () => {
+  const local = [rec('mine'), rec('rochefort')], removed = new Set(['gone']);
+  // leave 는 계정이 바뀌는 때. 그때까지 보낸 것만 남아야 한다
+  const run = async (leave, pages = 1) => {
+    const sent = [], now = live(['mine', 'rochefort']);
+    const step = (name) => { sent.push(name); if (name === leave) now.signedIn = false; };
+    mockFetch(async (c) => {
+      const page = Number(new URL(c.url).searchParams.get('cursor') ?? 1);
+      step(c.method === 'GET' ? `받기 ${page}` : c.path.endsWith(':batch') ? '올리기' : `${c.method} ${c.path.split('/').at(-2)}`);
+      if (c.method === 'GET') return reply(200, { items: [item(`new${page}`)], next_cursor: page < pages ? String(page + 1) : null });
+      return c.path.endsWith(':batch') || c.path.includes('/rochefort/') ? reply(404, err('product_not_found')) : reply(200, {});
+    });
+    const out = await C.syncTasted(local, new Set(), async (s) => { step(`이름 ${s.product.id}`); return rec(s.product.id); }, removed, now);
+    return { sent, out };
+  };
+  const all = (await run(null, 2)).sent;
+  assert.deepEqual([all.slice(0, 5), all.slice(5).sort()], [['받기 1', '받기 2', '이름 new1', '이름 new2', '올리기'], ['DELETE gone', 'PUT mine', 'PUT rochefort']], '그대로면 끝까지');
+  for (const [leave, pages, sent] of [['받기 1', 2, ['받기 1']], ['이름 new1', 2, ['받기 1', '받기 2', '이름 new1']], ['올리기', 1, ['받기 1', '이름 new1', '올리기']]]) {
+    const got = await run(leave, pages);
+    assert.deepEqual([got.sent, got.out.pushed, got.out.unavailable, got.out.removed], [sent, 0, [], []], leave);
+  }
+});
+
+test('syncTasted: 합치는 사이에 지운 기록은 올리지 않고, 올리는 도중에 지웠으면 다시 지운다. 그새 다시 기록한 술은 지우지 않는다', async () => {
+  const run = async (kept, onSend = () => {}, removed = new Set()) => {
+    const calls = [], now = live(kept), serve = batchServer(calls);
+    mockFetch(async (c) => { onSend(c, now.kept); return serve(c); });
+    const out = await C.syncTasted([rec('a'), rec('b'), rec('c')], new Set(), async () => null, removed, now);
+    return { calls, out };
+  };
+  const BATCH = 'POST /v1/users/me/products/tasted:batch', DEL_B = 'DELETE /v1/users/me/products/b/tasted';
+  let got = await run(['a', 'c']);
+  assert.deepEqual([got.calls, got.out.pushed], [[`${BATCH} [a,c]`], 2], '올리기 전에 지웠다');
+  got = await run([]);
+  assert.deepEqual(got.calls, [], '모두 지웠으면 빈 요청도 보내지 않는다');
+  got = await run(['a', 'b', 'c'], (c, kept) => { if (c.path.endsWith(':batch')) kept.delete('b'); });
+  assert.deepEqual([got.calls, got.out.removed], [[`${BATCH} [a,b,c]`, DEL_B], ['b']], '묶어 올리는 도중에 지웠다');
+  got = await run(['a', 'b', 'c', 'back'], undefined, new Set(['back', 'gone']));
+  assert.deepEqual([got.calls, got.out.removed], [[`${BATCH} [a,b,c]`, 'DELETE /v1/users/me/products/gone/tasted'], ['gone']], '삭제를 기다리던 술을 그새 다시 기록했다');
+  // 묶음이 거절되어 하나씩 올릴 때도 같다
+  UNKNOWN.add('a');
+  got = await run(['a', 'b', 'c'], (c, kept) => { if (c.method === 'PUT' && c.path.includes('/b/')) kept.delete('b'); if (c.path.endsWith(':batch')) kept.delete('c'); });
+  UNKNOWN.delete('a');
+  assert.deepEqual([got.calls.filter((c) => !c.startsWith('POST')).sort(), got.out.unavailable, got.out.removed], [[DEL_B, 'PUT /v1/users/me/products/a/tasted', 'PUT /v1/users/me/products/b/tasted'], ['a'], ['b']]);
+});
+
 // ── 관심 · 상태 · 요약 ──
 
 test('setFavorite: PUT/DELETE …/favorite → 상태, 오류는 화면용 CollectionError', async () => {

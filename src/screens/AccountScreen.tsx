@@ -5,12 +5,11 @@ import { ProfileHome } from '../components/me/ProfileHome';
 import { BU } from '../data/bottles';
 import { flavorOf } from '../data/scores';
 import { ratings } from '../reviews/mine';
-import { isSignedIn } from '../state/authNav';
-import { useBU } from '../state/store';
+import { isMember, useBU } from '../state/store';
 
 export default function AccountScreen() {
   const { st: { shelf, profile } } = useBU(), list = BU.tastedList();
   // 내 취향은 맛을 아는 술이 있어야 볼 것이 있다. 좋아요와 배지는 이 기기의 기록에서 나오고, 관심과 리뷰는 계정에 있어 로그인해야 볼 수 있다
-  const mine = shelf === 'taste' ? list.some((r) => flavorOf(r, ratings().get(r.id))) : isSignedIn(profile) || ((shelf === 'likes' || shelf === 'badges') && list.length > 0);
+  const mine = shelf === 'taste' ? list.some((r) => flavorOf(r, ratings().get(r.id))) : isMember(profile) || ((shelf === 'likes' || shelf === 'badges') && list.length > 0);
   return <ShelfStage tab="acct" open={mine ? shelf : null} Home={ProfileHome} />;
 }

@@ -9,14 +9,14 @@ import { canSync, listProducts } from './api';
 
 const MAX_PAGES = 20; // 50 × 20 = 1,000개까지
 let ids = new Set<string>(), known = false; // known 은 이 계정의 목록을 다 받아 보았는지
-let seq = 0, missed = false;
+let seq = 0, missed = false, since = new Map<string, boolean>(); // since = 목록을 받는 동안 바꾼 관심 — 먼저 보낸 요청의 답이 되돌리지 않게
 
 export const isFavorite = (id: string): boolean => ids.has(id);
 export const wantedIds = (): ReadonlySet<string> => new Set([...ids].filter((id) => !BU.drunk.has(id))); // 관심에 담았고 아직 마시지 않은 술
 export const wantedCount = (): number | null => (known ? wantedIds().size : null); // 아직 모르면 null
 
 export function clearFavorites(): void {
-  seq++; missed = false;
+  seq++; missed = false; since = new Map();
   if (!ids.size && !known) return;
   ids = new Set(); known = false;
   bus.emit('bu-favorites-updated');
@@ -25,7 +25,7 @@ export function clearFavorites(): void {
 // 서버 관심 목록 전체를 다시 받는다. 실패하면 지금 값을 유지한다.
 export async function loadFavorites(): Promise<void> {
   if (!canSync()) { clearFavorites(); return; }
-  const mySeq = ++seq;
+  const mySeq = ++seq, changed = (since = new Map());
   missed = false;
   const next = new Set<string>();
   let cursor: string | null = null;
@@ -38,6 +38,7 @@ export async function loadFavorites(): Promise<void> {
     }
   } catch { if (mySeq === seq) missed = true; return; }
   if (mySeq !== seq) return; // 그새 계정이 바뀜
+  changed.forEach((on, id) => { if (on) next.add(id); else next.delete(id); });
   ids = next; known = true;
   bus.emit('bu-favorites-updated');
 }
@@ -45,6 +46,7 @@ export const retryFavorites = (): void => { if (missed) void loadFavorites(); };
 
 // 상세에서 관심을 바꿨거나 서버 상태를 새로 받았을 때
 export function markFavorite(id: string, on: boolean): void {
+  since.set(id, on);
   if (ids.has(id) === on) return;
   if (on) ids.add(id); else ids.delete(id);
   bus.emit('bu-favorites-updated');

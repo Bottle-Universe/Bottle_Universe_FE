@@ -15,11 +15,12 @@ export interface Profile {
 }
 
 const PROFILE_KEY = 'bu:profile';
-// 로그아웃한 직후에는 'anon', 앱을 다시 켜면 'ghost' 로 불리지만 같은 게스트다. 고른 맛과 추천에서 뺀 술은 한 자리에 적어 이어지게 한다
+// 로그아웃한 직후에는 'anon', 앱을 다시 켜면 'ghost' 로 불리지만 같은 게스트다. 기록과 좋아요, 고른 맛, 추천에서 뺀 술은 한 자리에 적어 이어지게 한다
 const guest = (accountId: string) => (accountId === 'anon' ? 'ghost' : accountId);
-const tastedKey = (accountId: string) => `bu:tasted:${accountId}`;
+const tastedKey = (accountId: string) => `bu:tasted:${guest(accountId)}`;
+const LATE_GUEST = 'bu:tasted:anon'; // 1.1.0 까지는 로그아웃한 직후에 남긴 게스트 기록을 여기에 따로 적었다 — 함께 읽고, 다음에 고쳐 적을 때 한 자리로 모은다
 const recoFbKey = (accountId: string) => `bu:recofb:${guest(accountId)}`;
-const likesKey = (accountId: string) => `bu:likes:${accountId}`;
+const likesKey = (accountId: string) => `bu:likes:${guest(accountId)}`;
 const localOnlyKey = (accountId: string) => `bu:tasted-localonly:${accountId}`;
 const removedKey = (accountId: string) => `bu:tasted-removed:${accountId}`;
 const tastesKey = (accountId: string) => `bu:tastes:${guest(accountId)}`;
@@ -64,10 +65,12 @@ async function readIds(key: string): Promise<Set<string>> {
 }
 async function editIds(key: string, add: string[], drop: string[]): Promise<void> {
   if (!add.length && !drop.length) return;
-  const cur = await readIds(key);
-  add.forEach((x) => cur.add(x));
-  drop.forEach((x) => cur.delete(x));
-  try { await storage.setItem(key, JSON.stringify([...cur])); } catch { /* noop */ }
+  await inTurn(async () => {
+    const cur = await readIds(key);
+    add.forEach((x) => cur.add(x));
+    drop.forEach((x) => cur.delete(x));
+    try { await storage.setItem(key, JSON.stringify([...cur])); } catch { /* noop */ }
+  });
 }
 
 // 바틀마다의 답(바틀 id → like | dislike) 읽기
@@ -81,15 +84,29 @@ async function readMarks(key: string): Promise<Record<string, Like>> {
   } catch { return {}; }
 }
 
-// 시음 기록과 좋아요는 목록을 읽어 고친 뒤 통째로 다시 쓴다. 겹치면 늦게 끝난 쪽이 먼저 한 변경(새 기록·바뀐 이름)을 되돌리므로 차례로 한다.
+// 시음 기록과 좋아요, 삭제 대기 같은 목록은 읽어 고친 뒤 통째로 다시 쓴다. 겹치면 늦게 끝난 쪽이 먼저 한 변경(새 기록·바뀐 이름)을 되돌리므로 차례로 한다.
 let tastedJob: Promise<unknown> = Promise.resolve();
 function inTurn(job: () => Promise<void>): Promise<void> {
   const run = tastedJob.then(job);
   tastedJob = run.catch(() => {});
   return run;
 }
+async function readTasted(key: string): Promise<TastedRecord[]> {
+  try {
+    const raw = await storage.getItem(key);
+    const a = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(a)) return [];
+    // 구버전(문자열 id 배열) 방어적 파싱
+    return a.map((x: unknown) => (typeof x === 'string'
+      ? { id: x, iso: null, cat: 'whisky', cl: 'light', abv: null, n: x } as TastedRecord
+      : (x as TastedRecord))).filter((r) => r && r.id).map(migrate);
+  } catch { return []; }
+}
 async function writeTasted(id: string, recs: TastedRecord[]): Promise<void> {
-  try { await storage.setItem(tastedKey(id), JSON.stringify(recs)); } catch { /* noop */ }
+  try {
+    await storage.setItem(tastedKey(id), JSON.stringify(recs));
+    if (guest(id) === 'ghost') await storage.removeItem(LATE_GUEST);
+  } catch { /* noop */ }
 }
 
 export const db = {
@@ -118,15 +135,8 @@ export const db = {
 
   // 시음 기록 (계정별 레코드 목록) — 시드/데이터셋 바틀 공통
   async getTasted(id: string): Promise<TastedRecord[]> {
-    try {
-      const raw = await storage.getItem(tastedKey(id));
-      const a = raw ? JSON.parse(raw) : [];
-      if (!Array.isArray(a)) return [];
-      // 구버전(문자열 id 배열) 방어적 파싱
-      return a.map((x: unknown) => (typeof x === 'string'
-        ? { id: x, iso: null, cat: 'whisky', cl: 'light', abv: null, n: x } as TastedRecord
-        : (x as TastedRecord))).filter((r) => r && r.id).map(migrate).filter(uniq());
-    } catch { return []; }
+    const [recs, late] = await Promise.all([readTasted(tastedKey(id)), guest(id) === 'ghost' ? readTasted(LATE_GUEST) : []]);
+    return [...recs, ...late].filter(uniq());
   },
   setTasted: (id: string, recs: TastedRecord[]) => inTurn(() => writeTasted(id, recs)),
   addTasted: (id: string, rec: TastedRecord) => inTurn(async () => {

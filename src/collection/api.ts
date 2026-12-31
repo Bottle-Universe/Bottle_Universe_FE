@@ -15,6 +15,7 @@
 //   - 로컬(db.ts)이 화면의 원본. 서버 동기화는 덧붙이는 것 — 실패해도 로컬 기록·화면은 그대로.
 //   - 로그인(세션 있음) 상태에서만 기록하고 보낸다. 예전 버전에서 게스트로 남긴 기록은 로컬에만 둔다.
 //   - 합치기는 합집합. 단, 이 기기에서 취소한 기록(removed)은 서버에서 다시 받지 않고 DELETE 를 재시도한다.
+//   - 합치는 사이에 계정이 바뀌면 거기서 멈추고, 그새 지우거나 다시 기록한 술은 지금 상태를 따른다(Live).
 //   - 이름은 서버가 기준 — 로컬 기록의 이름이 서버와 다르면 이름만 바꾼다(한국어·영어 이름이 나중에 생기거나 고쳐진 경우).
 import { AUTH_API_URL } from '../auth/config';
 import { tr } from '../i18n';
@@ -237,11 +238,17 @@ export async function deleteScan(id: string): Promise<void> {
 
 // ── 시음 기록 동기화 ─────────────────────────────────────────────────────
 
+// 합치는 동안의 지금 상태 — 요청을 보내기 바로 앞에 묻는다
+export interface Live {
+  on: () => boolean; // 아직 같은 계정으로 로그인해 있는지. 다음 요청부터는 새 계정의 토큰으로 나가 그 계정의 기록을 바꾸므로, 아니면 바로 멈춘다
+  has: (id: string) => boolean; // 이 기기에 지금 있는 기록인지. 그새 지운 기록은 올리지 않고, 다시 기록한 술은 지우지 않는다
+}
+
 // 서버의 내 시음 목록 전체(커서 페이지 순회)
-export async function fetchTasted(): Promise<ServerTasted[]> {
+export async function fetchTasted(on: Live['on'] = () => true): Promise<ServerTasted[]> {
   const out: ServerTasted[] = [];
   let cursor: string | null = null;
-  for (let i = 0; i < MAX_PAGES; i++) {
+  for (let i = 0; i < MAX_PAGES && on(); i++) {
     const page = await listProducts('tasted', cursor);
     for (const it of page.items) out.push({ product: it.product, tastedAt: it.tastedAt });
     cursor = page.nextCursor;
@@ -289,19 +296,21 @@ export async function syncTasted(
   localOnly: ReadonlySet<string>,
   toRecord: (s: ServerTasted) => Promise<TastedRecord | null>,
   removed: ReadonlySet<string> = new Set(),
+  now: Live = { on: () => true, has: (id) => local.some((r) => r.id === id) },
 ): Promise<SyncOutcome> {
   if (!canSync()) return { pulled: [], renamed: [], pushed: 0, unavailable: [], removed: [], failed: 0 };
-  const server = await fetchTasted();
+  const server = await fetchTasted(now.on);
   const { pull, push, remove } = planSync(local, server, localOnly, removed);
   const renamed = planRename(local, server);
 
   const pulled: TastedRecord[] = [];
   for (const s of pull) {
+    if (!now.on()) break;
     const rec = await toRecord(s).catch(() => null);
     if (rec) pulled.push(rec);
   }
 
-  let pushed = 0, failed = 0, stop = false;
+  let pushed = 0, failed = 0, stop = !now.on();
   const unavailable: string[] = [];
   const done: string[] = [];
 
@@ -309,24 +318,25 @@ export async function syncTasted(
   //    아래 ②에서 1건씩 다시 보내 어느 상품이 문제인지 가린다. 서버·네트워크 오류는 1건씩 다시 두드리지 않고 다음 동기화로.
   const single: TastedRecord[] = [];
   for (let i = 0; i < push.length && !stop; i += BATCH_MAX) {
-    const chunk = push.slice(i, i + BATCH_MAX);
+    const chunk = push.slice(i, i + BATCH_MAX).filter((rec) => now.has(rec.id));
+    if (!chunk.length) continue;
     const r = await pushTastedBatch(chunk);
-    if (r === 'ok') pushed += chunk.length;
-    else if (r === 'auth') { stop = true; failed += push.length - i; }
+    if (r === 'auth' || !now.on()) { stop = true; failed += push.length - i; }
+    else if (r === 'ok') { pushed += chunk.length; remove.push(...chunk.flatMap((rec) => (now.has(rec.id) ? [] : rec.id))); } // 올리는 사이에 지웠다 — 지우라는 요청이 먼저 닿았을 수 있어 한 번 더 지운다
     else if (r === 'failed') failed += chunk.length;
     else single.push(...chunk); // 'rejected'
   }
   if (stop) return { pulled, renamed, pushed, unavailable, removed: done, failed: failed + remove.length };
 
   // ② 1건씩: 일괄에서 거절된 묶음 + 이 기기에서 취소한 기록 삭제
-  type Job = { kind: 'put'; rec: TastedRecord } | { kind: 'del'; id: string };
-  const queue: Job[] = [...single.map((rec) => ({ kind: 'put' as const, rec })), ...remove.map((id) => ({ kind: 'del' as const, id }))];
+  const queue: { id: string; rec?: TastedRecord }[] = [...single.map((rec) => ({ id: rec.id, rec })), ...remove.map((id) => ({ id }))]; // rec 이 있으면 올리고, 없으면 지운다
   const worker = async () => {
-    while (!stop && queue.length) {
-      const job = queue.shift()!;
-      const r = job.kind === 'put' ? await pushTasted(job.rec) : await removeTasted(job.id);
-      if (r === 'ok') { if (job.kind === 'put') pushed++; else done.push(job.id); }
-      else if (r === 'unavailable' && job.kind === 'put') unavailable.push(job.rec.id);
+    while (!stop && now.on() && queue.length) {
+      const { id, rec } = queue.shift()!;
+      if (now.has(id) !== !!rec) continue;
+      const r = await (rec ? pushTasted(rec) : removeTasted(id));
+      if (r === 'ok') { if (!rec) done.push(id); else { pushed++; if (now.on() && !now.has(id)) queue.push({ id }); } }
+      else if (r === 'unavailable' && rec) unavailable.push(id);
       else if (r === 'auth') { stop = true; failed++; }
       else if (r === 'failed') failed++;
     }
