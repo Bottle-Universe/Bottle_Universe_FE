@@ -17,7 +17,7 @@ import { COLS, GAP, Pic, cellOf } from '../log/Pic';
 import { Press, PressScale, Swap, Tone, motionReduced } from '../Motion';
 import { Card, SectionHeader, Segmented, T } from '../ui';
 
-const PAD = 18;
+const PAD = 18, PEEK = 34; // 길잡이가 카드 위로 내민 높이
 
 export function TasteCard({ own, likes, width, onOpen }: { own: Own[]; likes: Likes; width: number; onOpen: (id: string) => void }) {
   const [kind, setKind] = useState<Cat | null>(null), [chosen, setChosen] = useState<number | null>(null); // 고른 맛. null 이면 가장 두드러지는 맛
@@ -30,21 +30,23 @@ export function TasteCard({ own, likes, width, onOpen }: { own: Own[]; likes: Li
   const go = (c: Cat | null) => { setKind(c); setChosen(null); };
   return (
     <>
-      <Tone on={basisOf(mine)}>{(basis) => <SectionHeader title={tr('My taste', '내 취향')} right={basis} style={{ marginTop: 0 }} />}</Tone>
-      <Card solid style={{ paddingVertical: PAD }}>
-        {/* 손을 흔들며 기울 때 카드 끝에 잘리지 않을 만큼 띄운다 */}
-        <View style={{ position: 'absolute', right: 14, top: 4 }}><CardBuddy /></View>
-        <View style={{ paddingLeft: PAD, paddingRight: CARD_BUDDY.width + 20 }}>
-          <Tone on={typeOf(mine)} ms={260}>{(name) => <T sb accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={{ fontSize: 26, letterSpacing: -0.6 }}>{name}</T>}</Tone>
-          {/* 한 줄이든 두 줄이든 같은 높이로 — 아래의 것이 오르내리지 않게 */}
-          <Tone on={say(mine)} ms={260}>{(words) => <T lineBreakStrategyIOS="hangul-word" style={{ minHeight: 42, marginTop: 4, fontSize: 14.5, lineHeight: 21, letterSpacing: -0.2, color: C.muted }}>{words}</T>}</Tone>
-        </View>
-        <View style={{ marginTop: 8 }}><Graph width={width} sides={mine.sides} pick={pick} onPick={setChosen} /></View>
-        {cats.length > 1 && (
-          <Segmented<Cat | 'all'> role="button" value={cat ?? 'all'} options={[{ key: 'all', label: tr('All', '전체') }, ...cats.map(({ cat: c }) => ({ key: c, label: BU.cats[c].ko }))]}
-            onChange={(k) => go(k === 'all' ? null : k)} round={18} fontSize={13} padY={7} style={{ marginTop: 14, marginHorizontal: PAD }} />
-        )}
-      </Card>
+      <Tone on={basisOf(mine)}>{(basis) => <SectionHeader title={tr('My taste', '내 취향')} right={basis} style={{ marginTop: 0, justifyContent: 'flex-start', alignItems: 'baseline', paddingRight: CARD_BUDDY.width + 14 }} />}</Tone>
+      <View>
+        <Card solid style={{ paddingVertical: PAD }}>
+          <View style={{ paddingLeft: PAD, paddingRight: CARD_BUDDY.width + 20 }}>
+            <Tone on={typeOf(mine)} ms={260}>{(name) => <T sb accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={{ fontSize: 26, letterSpacing: -0.6 }}>{name}</T>}</Tone>
+            {/* 한 줄이든 두 줄이든 같은 높이로 — 아래의 것이 오르내리지 않게 */}
+            <Tone on={say(mine)} ms={260}>{(words) => <T lineBreakStrategyIOS="hangul-word" style={{ minHeight: 42, marginTop: 4, fontSize: 14.5, lineHeight: 21, letterSpacing: -0.2, color: C.muted }}>{words}</T>}</Tone>
+          </View>
+          <View style={{ marginTop: 8 }}><Graph width={width} sides={mine.sides} pick={pick} onPick={setChosen} /></View>
+          {cats.length > 1 && (
+            <Segmented<Cat | 'all'> role="button" value={cat ?? 'all'} options={[{ key: 'all', label: tr('All', '전체') }, ...cats.map(({ cat: c }) => ({ key: c, label: BU.cats[c].ko }))]}
+              onChange={(k) => go(k === 'all' ? null : k)} round={18} fontSize={13} padY={7} style={{ marginTop: 14, marginHorizontal: PAD }} />
+          )}
+        </Card>
+        {/* 카드 안에 두면 뛰거나 팔을 흔들 때 카드 끝에 잘린다 */}
+        <View style={{ position: 'absolute', right: 14, top: -PEEK }}><CardBuddy /></View>
+      </View>
       <Tone on={likeOf(pick, cat)} ms={220}>{(t) => <SectionHeader title={t} style={{ marginTop: 26 }} />}</Tone>
       <Shots id={`${cat}:${pick}`} list={showing(mine, pick, COLS)} onOpen={onOpen} />
     </>

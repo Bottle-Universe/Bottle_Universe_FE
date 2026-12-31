@@ -220,30 +220,56 @@ test('별이 화면 밖으로 나가면 이름도 서서히 사라지고, 돌아
   }
 });
 
-test('아이폰 — 그리기가 느려도 낸 그림을 쌓아 두지 않고, 기다리느라 서 있지도 않는다. 다시 빨라지면 촘촘히 그린다', () => {
+// 아이폰의 그리기 — 낸 그림은 따로 도는 줄에서 하나씩 그려진다(한 장에 cost ms). flushEXP 는 줄이 빌 때까지 서서 기다리고, 앱이 앞에 없으면 돌아올 때까지(away ms) 기다린다
+const TICK = 1000 / 60;
+function phone(cost) {
   Platform.OS = 'ios';
-  // 그림은 따로 도는 줄에서 하나씩 그려진다(cost ms). flushEXP 는 줄이 빌 때까지 기다린다
-  const TICK = 1000 / 60;
-  let cost = 30, till = 0, drawn = 0, waited = 0, behind = 0;
-  start(drinks(20), {}, {
-    endFrameEXP() { behind = Math.max(behind, till - clock); till = Math.max(till, clock) + cost; drawn++; },
-    flushEXP() { if (till > clock) { waited += till - clock; clock = till; } },
-  });
-  const hold = (ms) => { // 화면이 새로 그려질 때마다 한 번씩
-    drawn = waited = behind = 0;
-    for (const end = clock + ms; clock < end;) { clock = (Math.floor(clock / TICK + 1e-6) + 1) * TICK; const q = queue; queue = []; q.forEach((f) => f(clock)); }
-    return { fps: (drawn / ms) * 1000, waited: waited / ms, behind };
+  const p = { cost, away: 0, till: 0, drawn: 0, waited: 0, behind: 0 };
+  p.gl = {
+    endFrameEXP() { p.behind = Math.max(p.behind, p.till - clock); p.till = Math.max(p.till, clock) + p.cost; p.drawn++; },
+    flushEXP() { const from = clock; clock = Math.max(clock + p.away, p.till); p.away = 0; p.waited += clock - from; },
   };
-  const grab = () => eng.touchStart([{ id: 1, x: 200, y: 400 }]); // 손가락으로 잡고 있는 동안 — 가만히 두면 반으로 줄여 그린다
-  grab(); hold(500);
-  const slow = hold(3000);
+  p.hold = (ms) => { // 화면이 새로 그려질 때마다 한 번씩
+    p.drawn = p.waited = p.behind = 0;
+    for (const end = clock + ms; clock < end;) { clock = (Math.floor(clock / TICK + 1e-6) + 1) * TICK; const q = queue; queue = []; q.forEach((f) => f(clock)); }
+    return { fps: (p.drawn / ms) * 1000, waited: p.waited / ms, behind: p.behind };
+  };
+  return p;
+}
+const grab = () => eng.touchStart([{ id: 1, x: 200, y: 400 }]); // 손가락으로 잡고 있는 동안 — 가만히 두면 반으로 줄여 그린다
+
+test('아이폰 — 그리기가 느려도 낸 그림을 쌓아 두지 않고, 기다리느라 서 있지도 않는다. 다시 빨라지면 촘촘히 그린다', () => {
+  const p = phone(30); start(drinks(20), {}, p.gl);
+  grab(); p.hold(500);
+  const slow = p.hold(3000);
   assert.ok(slow.behind < 1, `앞 그림이 끝나기 전에 새로 내지 않는다 ${slow.behind.toFixed(1)}ms`);
   assert.ok(slow.fps > 26 && slow.waited < 0.12, `초에 ${slow.fps.toFixed(1)}장, 기다린 시간 ${(slow.waited * 100).toFixed(1)}%`);
   eng.setMode('globe');
-  assert.ok(hold(100).waited * 100 <= cost * 2, '지구본으로 바꿀 때 밀린 그림을 한꺼번에 기다리지 않는다');
-  cost = 4; grab(); hold(500);
-  const fast = hold(1000);
+  assert.ok(p.hold(100).waited * 100 <= p.cost * 2, '지구본으로 바꿀 때 밀린 그림을 한꺼번에 기다리지 않는다');
+  p.cost = 4; grab(); p.hold(500);
+  const fast = p.hold(1000);
   assert.ok(fast.fps > 57 && fast.waited < 0.01, `초에 ${fast.fps.toFixed(1)}장, 기다린 시간 ${(fast.waited * 100).toFixed(1)}%`);
+});
+
+test('아이폰 — 앱을 벗어났다 돌아와도, 다른 화면에 다녀와도 우주가 멈춰 있지 않는다', () => {
+  for (const mode of ['space', 'globe']) {
+    const p = phone(5); start(drinks(20), { mode }, p.gl);
+    grab(); p.hold(500);
+    p.away = 90_000; p.hold(TICK * 2); // 앱을 벗어나는 순간 앞 그림을 기다리기 시작해, 1분 반 뒤 돌아올 때까지 그대로 서 있었다
+    const back = p.hold(1000);
+    assert.ok(back.fps > 40, `${mode} 앱으로 돌아와서 초에 ${back.fps.toFixed(1)}장`);
+    p.away = 90_000; p.hold(TICK * 2); eng.setVisible(false); eng.setVisible(true); grab(); // 돌아오자마자 밀려 있던 소식(벗어났다, 돌아왔다)을 듣는다
+    const soon = p.hold(300);
+    assert.ok(soon.fps > 50, `${mode} 돌아온 직후 초에 ${soon.fps.toFixed(1)}장`);
+    eng.setVisible(false); clock += 60_000; p.away = 6; // 다른 화면을 보다가 돌아올 때 기기가 바빠 조금 기다렸다
+    eng.setVisible(true); grab();
+    const again = p.hold(1000);
+    assert.ok(again.fps > 50, `${mode} 우주 탭으로 돌아와서 초에 ${again.fps.toFixed(1)}장`);
+    p.cost = 700; p.hold(TICK); p.cost = 5; p.hold(700); // 한 장만 유난히 오래 걸렸다
+    const next = p.hold(1000);
+    assert.ok(next.fps > 40, `${mode} 오래 걸린 그림 다음에 초에 ${next.fps.toFixed(1)}장`);
+    eng.dispose(); queue = [];
+  }
 });
 
 test('지구본에서 누른 자리의 나라를 찾는다 — 날짜 변경선을 넘는 나라도, 바다는 아무 나라도 아니다', () => {

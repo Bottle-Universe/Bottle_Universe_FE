@@ -80,6 +80,8 @@ const NameLayer = memo(function NameLayer({ feed, width, hidden }: { feed: { cur
   );
 });
 
+const inFront = () => AppState.currentState !== 'background' && AppState.currentState !== 'inactive';
+
 export default function UniverseView(props: UniverseViewProps) {
   // iOS 3x에서도 3D 버퍼만 2x로 제한한다. 글자와 터치는 원래 좌표를 사용한다.
   const scale = Platform.OS === 'ios' ? Math.max(1, PixelRatio.get() / 2) : 1;
@@ -105,9 +107,9 @@ export default function UniverseView(props: UniverseViewProps) {
       toValue: 1, duration: 190, easing: Easing.out(Easing.cubic), useNativeDriver: true,
     }).start();
   }, []);
-  const [active, setActive] = useState(AppState.currentState !== 'background' && AppState.currentState !== 'inactive');
+  // 앱을 벗어나면 바로 그리기를 멈춘다 — 화면이 다시 그려지기를 기다리는 사이에 새 그림을 내면, iOS 는 앱으로 돌아올 때까지 그 자리에 서 있다
   useEffect(() => {
-    const sub = AppState.addEventListener('change', state => setActive(state === 'active'));
+    const sub = AppState.addEventListener('change', () => engineRef.current?.setVisible(propsRef.current.visible && inFront()));
     return () => sub.remove();
   }, []);
 
@@ -137,7 +139,7 @@ export default function UniverseView(props: UniverseViewProps) {
       eng.setNames(p.names);
       eng.setGuides(p.guides ?? null);
       eng.setBirth(propsRef.current.birth);
-      eng.setVisible(p.visible && AppState.currentState !== 'background' && AppState.currentState !== 'inactive'); // 초기 가시성 반영 (스캐너 탭이면 렌더 안 함)
+      eng.setVisible(p.visible && inFront()); // 초기 가시성 반영 (스캐너 탭이면 렌더 안 함)
     } catch (e) {
       console.error('[BU GLView init]', e);
     }
@@ -168,7 +170,7 @@ export default function UniverseView(props: UniverseViewProps) {
   useEffect(() => { engineRef.current?.setHidden(props.hiddenIds); }, [props.hiddenIds]);
   useEffect(() => { engineRef.current?.setOnly(props.onlyIds); }, [props.onlyIds]);
   useEffect(() => { engineRef.current?.setAutoRotate(props.autoRotate); }, [props.autoRotate]);
-  useLayoutEffect(() => { engineRef.current?.setVisible(props.visible && active); }, [props.visible, active]);
+  useLayoutEffect(() => { engineRef.current?.setVisible(props.visible && inFront()); }, [props.visible]);
   useEffect(() => { engineRef.current?.setShowCatLines(props.showCatLines); }, [props.showCatLines]);
 
   useEffect(() => () => { engineRef.current?.dispose(); engineRef.current = null; }, []);
