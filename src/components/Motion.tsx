@@ -167,8 +167,9 @@ export const Leaving = createContext(false);
 
 // 보여 줄 것이 바뀌면 앞의 것은 마지막 모습 그대로 물러나고 새것이 떠오른다. id 가 null 이면 물러나기만 한다(시트·카드·알림).
 // dy 는 떠오르는 거리, sink 는 물러나며 내려가는 거리, wait 은 앞의 것이 비켜날 때까지 기다리는 시간. 스스로 나타나는 것은 enter 를 꺼서 사라질 때만 맡긴다.
-// sheet 는 아래에서 올라오는 시트 — 이 겹은 가만히 있고, 안쪽의 막(Veil)과 판(Panel)이 다 물러날 때까지만 붙들고 있는다
-interface SwapLook { style?: StyleProp<ViewStyle>; dy?: number; sink?: number; ms?: number; out?: number; wait?: number; enter?: boolean; sheet?: boolean; through?: boolean; onLayout?: (e: LayoutChangeEvent) => void }
+// sheet 는 아래에서 올라오는 시트 — 이 겹은 가만히 있고, 안쪽의 막(Veil)과 판(Panel)이 다 물러날 때까지만 붙들고 있는다.
+// modal 은 같은 자리에 깔린 것을 모두 덮는 것 — 떠 있는 동안 VoiceOver 가 뒤의 것을 읽지 않는다. covered 는 거꾸로 다른 것에 덮여 있는 동안
+interface SwapLook { style?: StyleProp<ViewStyle>; dy?: number; sink?: number; ms?: number; out?: number; wait?: number; enter?: boolean; sheet?: boolean; modal?: boolean; covered?: boolean; through?: boolean; onLayout?: (e: LayoutChangeEvent) => void }
 export function Swap({ id, children, ...look }: SwapLook & { id: string | number | null; children: React.ReactNode }) {
   const [layers, setLayers] = useState<{ key: number; id: string | number; leaving: boolean }[]>(() => (id == null ? [] : [{ key: 0, id, leaving: false }]));
   const last = useRef(new Map<number, React.ReactNode>()).current, count = useRef(0);
@@ -184,8 +185,8 @@ export function Swap({ id, children, ...look }: SwapLook & { id: string | number
   return <>{shown.map((l) => <SwapLayer key={l.key} {...look} name={l.key} leaving={l.leaving} onGone={gone}>{last.get(l.key)}</SwapLayer>)}</>;
 }
 // 나타나고 물러나는 한 장. covered 는 다른 것에 가려져 있는 동안 — 누르거나 읽을 수 없다. onIn 은 다 나타났을 때, onGone 은 다 물러났을 때
-export function SwapLayer({ name, leaving, covered = false, onIn, onGone, children, style, dy = 16, sink = 10, ms = 300, wait = 0, sheet = false, out = sheet ? SHEET_OUT : 180, enter = true, through, onLayout }: SwapLook & {
-  name: number; leaving: boolean; covered?: boolean; onIn?: (key: number) => void; onGone: (key: number) => void; children: React.ReactNode;
+export function SwapLayer({ name, leaving, covered = false, onIn, onGone, children, style, dy = 16, sink = 10, ms = 300, wait = 0, sheet = false, modal = false, out = sheet ? SHEET_OUT : 180, enter = true, through, onLayout }: SwapLook & {
+  name: number; leaving: boolean; onIn?: (key: number) => void; onGone: (key: number) => void; children: React.ReactNode;
 }) {
   const come = useRef(new Animated.Value(enter ? 0 : 1)).current, stay = useRef(new Animated.Value(1)).current, asleep = leaving || covered, outer = useContext(Leaving);
   useEffect(() => {
@@ -200,7 +201,7 @@ export function SwapLayer({ name, leaving, covered = false, onIn, onGone, childr
   }, [leaving]); // eslint-disable-line react-hooks/exhaustive-deps
   const move = reduceMotion ? 0 : Animated.add(come.interpolate({ inputRange: [0, 1], outputRange: [dy, 0] }), stay.interpolate({ inputRange: [0, 1], outputRange: [sink, 0] }));
   return (
-    <Animated.View pointerEvents={asleep ? 'none' : through ? 'box-none' : 'auto'} accessibilityElementsHidden={asleep} importantForAccessibility={asleep ? 'no-hide-descendants' : 'auto'}
+    <Animated.View pointerEvents={asleep ? 'none' : through ? 'box-none' : 'auto'} accessibilityElementsHidden={asleep} importantForAccessibility={asleep ? 'no-hide-descendants' : 'auto'} accessibilityViewIsModal={modal && !asleep}
       onLayout={leaving ? undefined : onLayout} style={[style, !sheet && { opacity: Animated.multiply(come.interpolate({ inputRange: [0, 1], outputRange: [FAINT, 1] }), stay), transform: [{ translateY: move }] }]}>
       <Leaving.Provider value={leaving || outer}>{children}</Leaving.Provider>
     </Animated.View>

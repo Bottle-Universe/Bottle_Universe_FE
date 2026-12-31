@@ -16,10 +16,10 @@ const TABS: { key: Tab; label: () => string; Icon: typeof ScanTabIcon; round?: b
 ];
 
 // 거둘 때는 아래로 내려앉는다. 좋아요 고르기도 상세처럼 화면 전체를 쓰고 위의 뒤로로 나가므로, 그동안에는 거둔다
-export default function TabBar({ show = true }: { show?: boolean }) {
+export default function TabBar({ show = true, covered = false }: { show?: boolean; covered?: boolean }) {
   const { st, set } = useBU();
   return (
-    <Swap id={show && !st.liking ? 'tabs' : null} enter={false} sink={34} out={200} through style={[StyleSheet.absoluteFill, { zIndex: 3 }]}>
+    <Swap id={show && !st.liking ? 'tabs' : null} covered={covered} enter={false} sink={34} out={200} through style={[StyleSheet.absoluteFill, { zIndex: 3 }]}>
       {/* 보고 있는 탭을 다시 누르면 그 탭에서 열어 둔 것(탐색의 이름 검색과 길잡이가 권한 술, 기록의 전체 목록)을 닫고 처음 모습으로 */}
       <GlassTabs tabs={TABS.map((t) => ({ ...t, label: t.label() }))} value={st.tab} onChange={(tab) => set({ tab, finding: null, shelf: null })} />
     </Swap>

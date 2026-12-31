@@ -184,6 +184,26 @@ test('취소하면 고르던 화면으로 돌아가고, 늦게 온 결과는 버
   assert.ok(shows('0%') && recapMake.jobs.length === 2);
 });
 
+test('만들어 둔 영상이 그새 지워졌으면 빈 화면을 보여 주지 않고 다시 만든다', async () => {
+  await watch(); await swipe(12, 140);
+  await press('영상 보기');
+  assert.deepEqual([recapMake.jobs.length, !!button('공유하기')], [1, true], '그대로 있으면 바로 보여 준다');
+  await swipe(12, 140); recapMake.lost.add(FILM);
+  await press('영상 보기');
+  assert.ok(recapMake.jobs.length === 2 && shows('0%') && !button('공유하기'));
+  await finish(recap('again-'));
+  assert.ok(button('공유하기'));
+});
+
+test('만드는 화면과 주인공을 고르는 화면이 떠 있는 동안 VoiceOver 는 뒤의 시트를 읽지 않는다', async () => { // iOS 는 표시한 겹의 형제만 가린다. 그래서 시트와 나란히 놓인 겹에 있어야 한다
+  const beside = () => { const at = []; walk(tree(), (f) => { if (f.memoizedProps.accessibilityViewIsModal) at.push(f); }); let near = false; walk(at[0]?.return.return.return, (f) => { near ||= f.memoizedProps.label === '영상 만들기'; }); return [at.length, near]; };
+  await mount();
+  assert.deepEqual(beside(), [0, false]);
+  await press('바꾸기'); assert.deepEqual(beside(), [1, true]);
+  await press('← 뒤로'); await press('영상 만들기'); assert.deepEqual(beside(), [1, true]);
+  await press('취소'); assert.equal(beside()[0], 0);
+});
+
 // ── 영상 보기 ──
 test('한 편을 끝까지 이어서 되풀이해 보여 준다', async () => {
   await watch();
@@ -313,6 +333,13 @@ test('저장하는 동안에도 영상은 이어지고, 공유 창이 떠 있는
   assert.deepEqual(playing(), []);
   await act(async () => { shut({}); });
   assert.deepEqual(playing(), [FILM]);
+});
+
+test('공유 창을 열지 못하면 알리고, 영상은 이어진다', async (t) => {
+  const alerts = heard(t), share = Share.share; Share.share = async () => { throw new Error('share'); }; t.after(() => { Share.share = share; });
+  await watch();
+  await press('공유하기');
+  assert.deepEqual([alerts, playing(), button('공유하기').disabled], [['공유하지 못했어요'], [FILM], false]);
 });
 
 test('소리를 켠 채로 시작하고, 끄면 소리 없는 영상을 저장하고 공유한다. 다시 켜면 소리 있는 영상이다', async () => {

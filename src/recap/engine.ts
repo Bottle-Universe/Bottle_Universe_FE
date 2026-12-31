@@ -208,7 +208,7 @@ export class Engine {
   // ── 미리 그려 두는 것들 ──
   private letter(m: Word): Letter {
     const key = [m.text, m.font, m.px, m.tracking].join('\n'), known = this.words.get(key); if (known) { known.seen = this.shown; return known; }
-    const { gl } = this, [w, h, left, base] = this.glyph(m.text, m.font, m.px, m.tracking, 0, this.ink); if (!w) throw new Error(`Could not draw "${m.text}"`);
+    const { gl } = this, drawn = this.glyph(m.text, m.font, m.px, m.tracking, 0, this.ink), [w, h, left, base] = drawn.length ? drawn : [1, 1, 0, 0]; if (!drawn.length) this.ink.fill(0, 0, 2); // 그림 문자뿐인 이름처럼 글꼴에 모양이 없는 글자는 빈 채로 둔다 — 한 줄 때문에 영상을 통째로 못 만들지 않게
     const tex = this.texture(gl.LINEAR_MIPMAP_LINEAR), made = { tex, w, h, left, base, seen: this.shown }; gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, w, h, 0, gl.RG, gl.UNSIGNED_BYTE, this.ink.subarray(0, w * h * 2)); gl.generateMipmap(gl.TEXTURE_2D);
     this.words.set(key, made); return made;
   }

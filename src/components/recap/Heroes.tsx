@@ -39,7 +39,7 @@ export function HeroPicker({ records, likes, picked, onPick, onBack }: { records
   const now = useRef(picked); now.current = picked;
   const turn = useCallback((id: string) => { const had = now.current; if (had.includes(id)) onPick(had.filter((x) => x !== id)); else if (had.length < HEROES) onPick([...had, id]); }, [onPick]);
   return (
-    <View accessibilityViewIsModal style={{ flex: 1 }}>
+    <View style={{ flex: 1 }}>
       <FlatList
         data={rows} keyExtractor={(x) => x.id} extraData={picked} showsVerticalScrollIndicator={false}
         initialNumToRender={6} maxToRenderPerBatch={3} updateCellsBatchingPeriod={16} windowSize={5}

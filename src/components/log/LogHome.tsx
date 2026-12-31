@@ -5,6 +5,7 @@ import { ScrollView, View } from 'react-native';
 import { dayName, daysOf, spanOf, storiesOf } from '../../data/myLog';
 import { displayName } from '../../data/names';
 import { tr } from '../../i18n';
+import { useToday } from '../../lib/useToday';
 import { C, type as typography } from '../../theme/tokens';
 import { useAtlasInsets, useScreenWidth } from '../../theme/useAtlasInsets';
 import { SearchIcon } from '../Icons';
@@ -28,9 +29,9 @@ export function LogHome(p: HomeProps) {
 const Feed = React.memo(function Feed({ log, onOpen, onTab, scrolled }: HomeProps & { scrolled: Scrolled }) {
   const insets = useAtlasInsets(), width = useScreenWidth(), cell = cellOf(width), { records } = log, n = records.length, stories = useMemo(() => storiesOf(records), [records]);
 
-  // 달력 — 마지막으로 기록한 달부터. 보던 달의 기록을 지워 넘겨 볼 수 없는 달이 되면 가까운 달로 옮긴다. day 는 고른 날
-  const span = useMemo(() => spanOf(records), [records]), [asked, setAsked] = useState<number | null>(null), [day, setDay] = useState<number | null>(null);
-  const month = span ? Math.min(Math.max(asked ?? span.last, span.from), span.till) : 0, days = useMemo(() => daysOf(records, month), [records, month]), only = day && days.has(day) ? day : null;
+  // 달력 — 마지막으로 기록한 달부터. 보던 달의 기록을 지워 넘겨 볼 수 없는 달이 되면 가까운 달로 옮긴다. chosen 은 고른 날 — 옮겨 간 달의 같은 날이 골라지지 않게 달까지 적는다
+  const today = useToday(), span = useMemo(() => spanOf(records), [records, today]), [asked, setAsked] = useState<number | null>(null), [chosen, setChosen] = useState<{ month: number; day: number } | null>(null); // eslint-disable-line react-hooks/exhaustive-deps
+  const month = span ? Math.min(Math.max(asked ?? span.last, span.from), span.till) : 0, days = useMemo(() => daysOf(records, month), [records, month]), only = chosen?.month === month && days.has(chosen.day) ? chosen.day : null;
   const picked = only ? `${month}/${only}` : '', read = (on: string) => { const [m, d] = on.split('/').map(Number); return { m, d, of: on ? daysOf(records, m).get(d) ?? [] : records.slice(0, COLS) }; }; // 바뀌는 동안에는 앞의 것도 함께 그린다
 
   return (
@@ -49,7 +50,7 @@ const Feed = React.memo(function Feed({ log, onOpen, onTab, scrolled }: HomeProp
       )}
       {span && (
         <View style={{ marginTop: 14 }}>
-          <TastingCalendar width={width - SIDE * 2} span={span} month={month} days={days} day={only} onMonth={(m) => { setAsked(m); setDay(null); }} onDay={(d) => setDay(d === only ? null : d)} />
+          <TastingCalendar width={width - SIDE * 2} span={span} month={month} days={days} day={only} onMonth={(m) => { setAsked(m); setChosen(null); }} onDay={(day) => setChosen(day === only ? null : { month, day })} />
         </View>
       )}
 

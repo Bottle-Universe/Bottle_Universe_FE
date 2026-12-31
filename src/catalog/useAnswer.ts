@@ -19,6 +19,7 @@ export function useAnswer<T>(kind: 'p' | 'f' | 'r', id: string | null, ask: (id:
 
   useEffect(() => {
     const had = key ? answers.get(key) : null;
+    if (had && now.loading) setGot(start()); // 그리고 나서 여기까지 오는 사이에 답이 들어왔다(목록의 사진을 묻다 함께 받은 것)
     if (!key || (had && had.age < FRESH)) return;
     let live = true;
     void inLine(async () => {

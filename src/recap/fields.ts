@@ -28,7 +28,7 @@ export const FIELDS: Record<FieldName, string> = {
       sum += exp(-d * d * .5 * (1. + .8 * th / open)) * exp(-pow(th / open, 2.2)) * mix(.2, 1.04, pow(far, .8)) * smoothstep(uA[2] - .2, uA[2] + .1, rc);
     }
     float ring = (length(p) - uA[6]) / uA[7];
-    return min(sum, 1.08) * uA[0] * smoothstep(uA[4], uA[4] - .55, r) + uA[5] * exp(-ring * ring);
+    return min(sum, 1.08) * uA[0] * (1. - smoothstep(uA[4] - .55, uA[4], r)) + uA[5] * exp(-ring * ring);
   }`,
   // 결 — 위아래 가장자리에 걸친 비스듬한 타원들. A0: 세기 · A1: 흐름 · A2: 가운데를 비우는 높이 · A3: 바깥으로 물러난 정도 · A4: 살아 움직이는 정도 — 결이 천천히 굽이치고, 빛이 결을 타고 지나가고, 둘레의 은은한 빛이 숨 쉬듯 번졌다 잦아든다
   lobes: `float el(vec2 p, vec2 c, float a, float b, float g) { vec2 q = rot(g) * (p - c); return exp(-(q.x * q.x) / (a * a) - (q.y * q.y) / (b * b)); }
@@ -55,7 +55,7 @@ export const FIELDS: Record<FieldName, string> = {
   float field(vec2 p) {
     vec2 c = (p - vec2(0., uA[2])) / uA[3] / vec2(uA[7], 1.); float r = length(c), a = atan(c.x, c.y) / 1.0472, k = floor(a), t = (a - k) * 1.0472; int i = int(mod(k + 6., 6.)), j = int(mod(k + 7., 6.));
     float A = uA[8 + i], B = uA[8 + j], x = r * (A * sin(t) + B * sin(1.0472 - t)) / (A * B * .8660), even = r * (sin(t) + sin(1.0472 - t)) / .8660, rings = 0.; // 이웃한 두 꼭짓점을 잇는 선까지의 거리 — 내 모양에서, 고른 육각형에서
-    float hill = 1. - x * .78; hill += uA[4] * cos(x * 11. - uA[1] * 3.) * smoothstep(1.5, .3, x);
+    float hill = 1. - x * .78; hill += uA[4] * cos(x * 11. - uA[1] * 3.) * (1. - smoothstep(.3, 1.5, x));
     for (int n = 0; n < 12; n++) { float d = (even - uR[n].x) / uR[n].y; rings = max(rings, uR[n].z * exp(-d * d)); }
     return clamp(max(max(hill, 0.) * uA[14], rings), 0., 1.2) * uA[0];
   }`,
@@ -63,7 +63,7 @@ export const FIELDS: Record<FieldName, string> = {
   marble: `float field(vec2 p) {
     float t = uA[1]; vec2 q = rot(-.42) * p * vec2(.46, .86); vec2 w = vec2(vn(q * 1.4 + vec2(t * .3, 1.7)), vn(q * 1.4 + vec2(5.2, -t * .26))) - .5;
     float n = vn(q * 1.25 + 1.9 * w + vec2(-t * .15, t * .1)) * .66 + vn(q * 2.3 + 2.4 * w + 4.) * .34; n += .1 * sin(q.y * 4.6 + 4.4 * w.x + t * .5); float f = smoothstep(.56 - uA[2], 1.1 - uA[2] * .5, n);
-    return f * smoothstep(uA[3] + .5, uA[3] - .4, p.y + .25 * p.x) * smoothstep(uA[4] - .25, uA[4] + .35, p.y) * uA[0];
+    return f * (1. - smoothstep(uA[3] - .4, uA[3] + .5, p.y + .25 * p.x)) * smoothstep(uA[4] - .25, uA[4] + .35, p.y) * uA[0];
   }`,
 };
 

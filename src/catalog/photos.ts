@@ -39,12 +39,12 @@ export function photoOf(id: string): Promise<string | null> {
 export const warmPhoto = (id: string): void => { photoOf(id).then((uri) => { if (uri) Image.prefetch(uri, 'disk'); }); };
 
 export function usePhoto(id: string): string | null {
-  const [got, setGot] = useState(() => ({ id, uri: knownPhoto(id) }));
+  const [got, setGot] = useState(() => ({ id, uri: knownPhoto(id) })), shown = got.id === id ? got.uri : knownPhoto(id);
   useEffect(() => {
-    if (settled(id)) return;
+    if (settled(id)) { const uri = knownPhoto(id); if (uri !== shown) setGot({ id, uri }); return; } // 그리고 나서 여기까지 오는 사이에 받았으면 그것을 보여 준다
     let live = true;
     photoOf(id).then((uri) => { if (live) setGot((had) => (had.id === id && had.uri === uri ? had : { id, uri })); });
     return () => { live = false; };
-  }, [id]);
-  return got.id === id ? got.uri : knownPhoto(id);
+  }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  return shown;
 }

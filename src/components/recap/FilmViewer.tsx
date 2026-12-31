@@ -89,7 +89,7 @@ export function FilmViewer({ recap: { film, long, stills }, saved, onSaved, onCl
     setWork(null);
     if (!url) { Alert.alert(tr('Could not share', '공유하지 못했어요'), tr('Check your storage and try again.', '저장 공간을 확인하고 다시 시도해 주세요.')); return; }
     setOpen(true); // 공유 창 뒤에서 소리가 이어지지 않게 멈춰 둔다
-    await Share.share({ url }).catch(() => {});
+    await Share.share({ url }).catch(() => { Alert.alert(tr('Could not share', '공유하지 못했어요'), tr('Please try again in a moment.', '잠시 뒤 다시 시도해 주세요.')); }); // 창을 그냥 닫은 것은 실패가 아니다
     setOpen(false);
   };
 

@@ -67,7 +67,8 @@ function Shell() {
     return () => clearTimeout(t);
   }, [st.authReady, st.introOn]); // eslint-disable-line react-hooks/exhaustive-deps
   useHardwareBack(st, set, cancelSocialNickname); // Android 뒤로가기 — 열린 것부터 닫고, 마지막엔 두 번 눌러 종료
-  const uniVisible = st.tab === 'universe' && !st.page && !st.scanResultOn && !welcoming;
+  // 무엇이든 탭 화면을 통째로 덮고 있는 동안 — 뒤에 깔린 것을 VoiceOver 가 읽지 않게 한다
+  const covered = !!st.page || st.scanResultOn || welcoming || st.welcome === 'taste' || st.introOn || !!st.emailVerify, noSky = covered || st.tab !== 'universe';
 
   // 탐색과 프로필 탭을 열 때 기다리지 않게, 내 술의 맛과 추천에 드는 계산을 쉬는 틈에 미리 해 둔다. 기록이나 좋아요가 바뀌면 바뀐 만큼만 다시
   useEffect(() => (st.authReady ? littleByLittle(warmTaste(BU.tastedList(), { likes: st.likes, rated: ratings() })) : undefined), [st.authReady, st.dataVersion, st.likes]);
@@ -85,15 +86,15 @@ function Shell() {
       <StatusBar style="light" />
 
       {/* z1 — 향미 우주 (3D 컨텍스트 유지를 위해 항상 마운트, 다른 탭이 위에 덮임) */}
-      <View accessibilityElementsHidden={!uniVisible || st.introOn || !!st.emailVerify} importantForAccessibility={uniVisible && !st.introOn && !st.emailVerify ? 'auto' : 'no-hide-descendants'} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 1 }}>
+      <View accessibilityElementsHidden={noSky} importantForAccessibility={noSky ? 'no-hide-descendants' : 'auto'} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 1 }}>
         <UniverseScreen />
       </View>
 
       {/* z2 — 보조 탭. 같은 배경을 유지한 채 화면만 전환한다. */}
-      <SecondaryStage tab={st.tab} />
+      <SecondaryStage tab={st.tab} covered={covered} />
 
       {/* z3 — 플로팅 탭 바 */}
-      <TabBar show={st.authReady && !st.introOn && st.welcome !== 'sea' && !arriving && !isCropping(st)} />
+      <TabBar covered={covered} show={st.authReady && !st.introOn && st.welcome !== 'sea' && !arriving && !isCropping(st)} />
 
       {/* z4 — 스캔 결과(후보 확인) 시트 */}
       <Swap id={st.scanResultOn ? 'result' : null} sheet style={[StyleSheet.absoluteFill, { zIndex: 4 }]}>
@@ -180,8 +181,8 @@ const TAB_ORDER: Tab[] = ['universe', 'atlas', 'scan', 'find', 'acct'];
 // 큰 화면이 놓이는 동안에는 애니메이션도 멈춘다. 그동안 앞 화면을 그대로 두었다가 다 놓인 다음에 시작해, 비거나 중간을 건너뛰지 않게 한다.
 interface Scene { key: number; tab: Tab; v: Animated.Value; dir: number; ms: number } // v 는 이 화면이 나타난 정도. 물러나면 2 까지 간다
 interface Scenes { now: Scene | null; old: Scene | null }
-function SecondaryStage({ tab }: { tab: Tab }) {
-  const target = tab === 'universe' ? null : tab;
+function SecondaryStage({ tab, covered }: { tab: Tab; covered: boolean }) {
+  const target = tab === 'universe' ? null : tab, quiet = covered || !target;
   const [{ now, old }, setScenes] = useState<Scenes>(() => ({ now: target && { key: 0, tab: target, v: new Animated.Value(1), dir: 1, ms: 0 }, old: null }));
   const layer = useRef(new Animated.Value(target ? 1 : 0)).current;
   const prev = useRef(tab), count = useRef(0);
@@ -208,7 +209,7 @@ function SecondaryStage({ tab }: { tab: Tab }) {
   }, [target, now, layer]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!now) return null;
   return (
-    <Animated.View pointerEvents={target ? 'auto' : 'none'} style={{ flex: 1, zIndex: 2, backgroundColor: C.bg, opacity: layer.interpolate(APPEAR) }}>
+    <Animated.View pointerEvents={target ? 'auto' : 'none'} accessibilityElementsHidden={quiet} importantForAccessibility={quiet ? 'no-hide-descendants' : 'auto'} style={{ flex: 1, zIndex: 2, backgroundColor: C.bg, opacity: layer.interpolate(APPEAR) }}>
       <Cosmos />
       {[old, now].map((s) => s && (
         <Animated.View key={s.key} pointerEvents={s === old ? 'none' : 'auto'} accessibilityElementsHidden={s === old} importantForAccessibility={s === old ? 'no-hide-descendants' : 'auto'} style={[StyleSheet.absoluteFill, {
