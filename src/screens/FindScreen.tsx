@@ -1,11 +1,11 @@
-// 탐색 탭 — 마실 술을 찾는 곳(마신 술은 우주와 도감에 있다). 길잡이가 머리에 앉아 지금 보는 목록을 소개한다.
+// 탐색 탭 — 마실 술을 찾는 곳(마신 술은 우주와 기록에 있다). 길잡이가 머리에 앉아 지금 보는 목록을 소개한다.
 //   추천  내 취향 맞춤 추천(좋아요한 술과 드신 술), 좋아하는 맛으로 찾은 술 — 까닭이 다른 두 추천을 위아래 두 묶음으로 나눈다. 길잡이가 하늘에서 권한 술이 있으면 그 술부터
 //   입문  맛과 상관없이 처음 마시기 좋은 바틀
-// 마셔 보고 싶어 ☆ 로 저장한 관심 바틀은 도감 탭에 있다.
+// 마셔 보고 싶어 ☆ 로 저장한 관심 바틀은 기록 탭에 있다.
 // 이름으로 찾기는 이 목록 위에 겹쳐 연다(components/find/NameSearch). 무엇을 보여 줄지는 data/bottleGuide.ts 가 정한다.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import type { LayoutRectangle, NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
+import { Animated, FlatList, ScrollView, StyleSheet, View } from 'react-native';
+import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
 import { track } from '../analytics/events';
 import { wantedIds } from '../collection/favorites';
 import { BottleGroup } from '../components/find/BottleGroup';
@@ -18,7 +18,8 @@ import { cheer } from '../components/buddy/motion';
 import { roll } from '../components/buddy/seat';
 import { HEAD, seatOf } from '../components/buddy/spots';
 import { SearchIcon } from '../components/Icons';
-import { Press, Reveal, RowIn, Tone, ease, motionReduced, play, smoothNext } from '../components/Motion';
+import { Press, Reveal, RowIn, ease, motionReduced, play, smoothNext } from '../components/Motion';
+import { TextTabs } from '../components/TextTabs';
 import { Chip, SectionHeader, T } from '../components/ui';
 import { BU } from '../data/bottles';
 import type { Cat } from '../data/bottles';
@@ -31,7 +32,7 @@ import { tr, useLang } from '../i18n';
 import { weekIndex } from '../lib/week';
 import { ratings } from '../reviews/mine';
 import { useBU } from '../state/store';
-import { C, NEON, ink } from '../theme/tokens';
+import { C, NEON } from '../theme/tokens';
 import { useAtlasInsets } from '../theme/useAtlasInsets';
 
 type Shelf = 'pick' | 'basic';
@@ -95,7 +96,6 @@ export default function FindScreen() {
   useEffect(() => { if (st.welcome === 'gather') toTop(); }, [st.welcome, toTop]); // 맛을 다시 고르고 오면 맨 위에서 맞는다 — 모여드는 별을 길잡이가 제자리에서 받게
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => { y.current = e.nativeEvent.contentOffset.y; roll(y.current, seat); };
   const change = (v: Shelf) => {
-    if (v === view) return;
     turned.current = Date.now(); cheer();
     setView(v); set({ finding: null });
     track('reco', { kind: 'list_tab', view: v });
@@ -103,7 +103,7 @@ export default function FindScreen() {
   const open = useCallback((d: Starter) => {
     const how = searching ? 'name' : view;
     track('reco', how === 'pick' ? { kind: 'tap', id: d.id, cl: d.cl, by: week ? 'week' : picks.find((s) => s.rows.some((r) => r.drink.id === d.id))?.key } : { kind: 'list_tap', id: d.id, view: how });
-    // 이름을 보고 골랐으니 마시기 전이라도 상세에서 가리지 않는다. 이미 마신 술이면 내 기록이 열린다
+    // 이름을 보고 골랐으니 마시기 전이라도 상세에서 가리지 않는다. 이미 마신 술이면 남겨 둔 기록이 열린다
     set({ detailId: d.id, detailBottle: { id: d.id, ...d.names, cat: d.cat, cl: d.cl, abv: d.abv, rg: null, iso: d.iso ?? '' }, detailNamed: d.id, page: 'detail', backTo: null });
   }, [set, view, searching, week, picks]);
 
@@ -123,7 +123,7 @@ export default function FindScreen() {
           <SearchIcon size={18} color={C.muted} /><T style={{ fontSize: 15.5, color: C.muted }}>{fieldHint()}</T>
         </Press>
       </View>
-      <Tabs value={view} onChange={change} />
+      <TextTabs items={[['pick', tr('For you', '추천')], ['basic', tr('Beginner', '입문')]]} value={view} onChange={change} />
       {view === 'basic' && <Cats only={only} onChange={(c) => { turned.current = Date.now(); setOnly(c); }} />}
     </>
   );
@@ -143,32 +143,6 @@ export default function FindScreen() {
         <View pointerEvents={searching ? 'box-none' : 'none'} style={StyleSheet.absoluteFill}>
           <NameSearch v={v} from={from.current} onClose={() => set({ finding: null })} onOpen={open} />
         </View>
-      )}
-    </View>
-  );
-}
-
-// 추천 · 입문 — 떠 있는 버튼 대신 글자 탭. 밑줄은 고른 글자 아래로 미끄러져 옮겨 가며 그 너비가 된다
-function Tabs({ value, onChange }: { value: Shelf; onChange: (v: Shelf) => void }) {
-  const items: [Shelf, string][] = [['pick', tr('For you', '추천')], ['basic', tr('Beginner', '입문')]];
-  const at = items.findIndex(([k]) => k === value), v = useRef(new Animated.Value(at)).current, [spots, setSpots] = useState<Partial<Record<Shelf, LayoutRectangle>>>({});
-  useEffect(() => {
-    if (motionReduced()) { v.setValue(at); return; }
-    const a = Animated.spring(v, { toValue: at, speed: 20, bounciness: 3, useNativeDriver: true });
-    a.start();
-    return () => a.stop();
-  }, [at, v]);
-  const place = items.flatMap(([k]) => spots[k] ?? []), across = (of: (r: LayoutRectangle) => number) => v.interpolate({ inputRange: [0, 1], outputRange: place.map(of) });
-  return (
-    <View accessibilityRole="tablist" style={{ flexDirection: 'row', gap: 24, borderBottomWidth: 1, borderBottomColor: ink(10), marginTop: 6 }}>
-      {items.map(([k, label]) => (
-        <Pressable key={k} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected: k === value }} hitSlop={{ left: 10, right: 10 }} onPress={() => onChange(k)}
-          onLayout={(e) => { const { layout } = e.nativeEvent; setSpots((had) => ({ ...had, [k]: layout })); }} style={{ paddingTop: 10, paddingBottom: 14 }}>
-          <Tone on={k === value}>{(on) => <T sb style={{ fontSize: 17, letterSpacing: -0.3, color: on ? C.text : ink(52) }}>{label}</T>}</Tone>
-        </Pressable>
-      ))}
-      {place.length === items.length && (
-        <Animated.View pointerEvents="none" style={{ position: 'absolute', left: 0, bottom: -1, width: 1, height: 2, backgroundColor: C.accent, transform: [{ translateX: across((r) => r.x + r.width / 2 - 0.5) }, { scaleX: across((r) => r.width) }] }} />
       )}
     </View>
   );

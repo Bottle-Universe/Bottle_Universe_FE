@@ -19,7 +19,6 @@ const { useBU } = await import('../../src/state/store.tsx');
 const { setLang } = await import('../../src/i18n/index.ts');
 
 const h = React.createElement;
-const rec = (id, n, over = {}) => ({ id, iso: '826', cat: 'whisky', cl: 'sherry', abv: 43, n, at: 1, ...over });
 const now = Animated.timing; // 테스트의 움직임은 시작하자마자 끝난다
 // 움직임이 끝나기 전의 모습을 보려고 붙들어 둔다. 돌려주는 함수를 부르면 붙들린 것이 차례로 끝난다
 function hold() {
@@ -49,20 +48,21 @@ test('화면은 쌓인다 — 목록 위에 상세를 열면 목록은 밑에 �
 });
 
 test('상세를 여는 동안 밑의 화면은 멈춰 있고, 돌아오면 지금 상태를 보여 준다', async () => {
-  const drunk = (n) => act(async () => { BU.resetTasted(['첫', '둘째', '셋째', '넷째'].slice(0, n).map((w, i) => rec(`whisky_t${i}`, `${w} 위스키`, { at: i + 1 }))); });
+  const list = [['392', 'sake'], ['826', 'whisky'], ['840', 'whisky'], ['056', 'beer'], ['250', 'wine'], ['276', 'beer']].map(([iso, cat], i) => ({ id: `t${i}`, n: `T${i}`, iso, cat, cl: 'light', abv: 40, at: i + 1 }));
+  const drunk = (n) => act(async () => { BU.resetTasted(list.slice(0, n)); });
   get = await mount(Pages);
-  await drunk(3);
-  await go((s) => ({ introOn: false, page: 'report', dataVersion: s.dataVersion + 1 }));
-  assert.ok(text().includes('취향 리포트') && text().includes('시음 3개'), text());
-  await go({ page: 'detail', detailId: 'whisky_t0', backTo: 'report' });
-  assert.ok(text().includes('취향 리포트') && text().includes('리뷰 쓰기'), `리포트 위에 상세가 있다: ${text()}`);
+  await drunk(1);
+  await go((s) => ({ introOn: false, page: 'badges', dataVersion: s.dataVersion + 1 }));
+  assert.ok(text().includes('7개 중 1개를 받았어요'), text());
+  await go({ page: 'detail', detailId: list[0].id });
+  assert.ok(text().includes('7개 중 1개를 받았어요') && text().includes('리뷰 쓰기'), `배지 위에 상세가 있다: ${text()}`);
   const under = findProps((p) => p.accessibilityElementsHidden === true && p.pointerEvents === 'none' && 'importantForAccessibility' in p);
   assert.ok(under, '가려진 화면은 누르거나 읽을 수 없다');
-  await drunk(4);
+  await drunk(6);
   await go((s) => ({ dataVersion: s.dataVersion + 1 }));
-  assert.ok(text().includes('시음 3개'), '밑에서는 다시 그리지 않는다');
-  await go({ page: 'report', backTo: null });
-  assert.ok(text().includes('시음 4개') && !text().includes('시음 3개'));
+  assert.ok(text().includes('7개 중 1개를 받았어요'), '밑에서는 다시 그리지 않는다');
+  await go({ page: 'badges' });
+  assert.ok(text().includes('7개 중 3개를 받았어요') && !text().includes('7개 중 1개를 받았어요'), text());
   await go({ page: null });
   assert.equal(text().trim(), '');
 });
@@ -110,10 +110,28 @@ test('켬과 끔은 겹쳐 넘어가고, 끝나면 지금 모습만 남는다', 
   assert.equal(text(), '끔');
   const finish = hold();
   await go({ filterOn: true });
-  assert.equal(text(), '켬 끔');
+  assert.equal(text(), '끔 켬');
   assert.ok(button('켬'));
   await finish();
   assert.equal(text(), '켬');
+});
+
+// 이미 놓인 것에 0에서 시작하는 새 값을 물리면 한 순간 비어 보인다(기기에서 확인). 그래서 모습마다 제 값을 끝까지 지닌다
+test('넘어가는 중에 또 바뀌면 앞의 것들은 제 값을 지닌 채 물러나고, 끝나면 마지막 것만 남는다', async () => {
+  const Look = () => { const { st } = useBU(); return h(Tone, { on: st.q }, (on) => h('span', null, on)); };
+  const valueOf = (word) => findProps((p) => p.style && [p.style].flat().some((s) => s?.opacity instanceof Animated.Value) && p.children?.props?.children === word)?.style;
+  const opacity = (word) => [valueOf(word)].flat().find((s) => s?.opacity).opacity;
+  get = await mount(Look);
+  await go({ q: '하나' });
+  assert.equal(text(), '하나');
+  const first = opacity('하나'), finish = hold();
+  await go({ q: '둘' });
+  assert.deepEqual([text(), opacity('하나') === first, opacity('둘') === first], ['하나 둘', true, false]);
+  const second = opacity('둘');
+  await go({ q: '하나' });
+  assert.deepEqual([text(), opacity('둘') === second], ['하나 둘 하나', true]);
+  await finish();
+  assert.equal(text(), '하나');
 });
 
 test('바깥 화면이 물러나면 안쪽의 안쪽도 물러나는 중인 줄 안다', async () => {

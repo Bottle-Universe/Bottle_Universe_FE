@@ -1,7 +1,20 @@
-// 내 취향을 이루는 향과 맛 — 맛의 여섯 축을 행성으로 바꾼다. 행성의 크기가 그 축의 세기다.
+// 내 취향을 이루는 향과 맛 — 여섯 갈래(data/myTaste.ts SIDES)를 행성으로 바꾼다. 행성의 크기가 그 갈래의 세기다.
+import type { TastedRecord } from '../data/bottles';
+import type { Likes } from '../data/db';
+import { ownOf, reach, shiftOf, tasteOf } from '../data/myTaste';
+import type { FlavorScores } from '../reviews/axes';
 import { W } from './timeline';
 
-export interface Orb { axis: number; share: number; x: number; y: number; r: number } // share: 여섯 축을 더한 값에서 차지하는 몫(%) · x, y, r: 화면에서의 자리와 반지름(px)
+// 프로필 탭의 내 취향과 같은 계산 — sides: 갈래마다 보통 술보다 두드러지는 정도 · turn: 취향이 옮겨 간 갈래. 맛을 아는 술이 셋은 있어야 취향이라고 말한다
+export interface Palate { sides: number[]; turn: ReturnType<typeof shiftOf> }
+export function palateOf(records: TastedRecord[], likes: Likes = {}, rated?: ReadonlyMap<string, FlavorScores>): Palate | null {
+  const own = ownOf(records, rated), mine = own.length >= 3 ? tasteOf(own, likes) : null;
+  return mine && { sides: mine.sides, turn: shiftOf(own) };
+}
+// 행성의 크기 — 육각 그래프에서 뻗은 길이의 제곱. 길이 그대로면 여섯이 비슷비슷해 보인다
+export const weigh = (sides: number[] | null): number[] | null => sides && sides.map((d) => reach(d) ** 2);
+
+export interface Orb { axis: number; share: number; x: number; y: number; r: number } // axis: 갈래의 번호 · share: 여섯 갈래를 더한 값에서 차지하는 몫(%) · x, y, r: 화면에서의 자리와 반지름(px)
 
 // 몫을 정수로 나눈다 — 더하면 꼭 100이 되게, 버림한 나머지가 큰 것부터 1씩 채운다
 export function shares(radar: number[]): number[] {

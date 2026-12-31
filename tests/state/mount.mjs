@@ -8,9 +8,9 @@ Object.assign(globalThis, { Node: FakeNode, Element: FakeElement, HTMLElement: F
 function makeEl(tag, doc) {
   const el = Object.assign(new FakeElement(), {
     nodeType: 1, tagName: tag.toUpperCase(), nodeName: tag.toUpperCase(), childNodes: [], children: [], style: {}, ownerDocument: doc, _text: '',
-    appendChild(c) { this._text = ''; this.childNodes.push(c); c.parentNode = this; return c; },
+    appendChild(c) { c.parentNode?.removeChild(c); this._text = ''; this.childNodes.push(c); c.parentNode = this; return c; }, // 이미 있던 것이면 자리를 옮긴다
     removeChild(c) { this.childNodes = this.childNodes.filter((x) => x !== c); c.parentNode = null; return c; },
-    insertBefore(c, ref) { this._text = ''; const i = this.childNodes.indexOf(ref); this.childNodes.splice(i < 0 ? this.childNodes.length : i, 0, c); c.parentNode = this; return c; },
+    insertBefore(c, ref) { c.parentNode?.removeChild(c); this._text = ''; const i = this.childNodes.indexOf(ref); this.childNodes.splice(i < 0 ? this.childNodes.length : i, 0, c); c.parentNode = this; return c; },
     addEventListener() {}, removeEventListener() {}, setAttribute() {}, removeAttribute() {}, focus() {}, blur() {},
   });
   Object.defineProperty(el, 'textContent', { get() { return this._text; }, set(v) { this.childNodes = []; this._text = v == null ? '' : String(v); } });
@@ -50,18 +50,15 @@ const read = (n) => (!n ? '' : n.nodeType === 3 ? n.nodeValue : [n._text, ...(n.
 export const text = () => read(box).replace(/\u2060/g, ''); // 줄바꿈만 막는 보이지 않는 글자는 뺀다
 
 const words = (v) => (typeof v === 'string' ? v : Array.isArray(v) ? v.map(words).join('') : v?.props ? words(v.props.children) : '');
-// ok 에 맞는 첫 컴포넌트의 props(없으면 null)
-export function findProps(ok) {
-  const fiber = box[Object.keys(box).find((k) => k.startsWith('__reactContainer$'))].stateNode.current;
-  let hit = null;
-  (function visit(f) {
-    for (; f && !hit; f = f.sibling) {
-      if (f.memoizedProps && ok(f.memoizedProps)) hit = f.memoizedProps;
-      else visit(f.child);
-    }
-  })(fiber);
-  return hit;
+// ok 에 맞는 컴포넌트의 props 를 놓인 차례대로. 맞은 것의 안쪽은 더 보지 않는다
+function* hits(ok, f = box[Object.keys(box).find((k) => k.startsWith('__reactContainer$'))].stateNode.current) {
+  for (; f; f = f.sibling) {
+    if (f.memoizedProps && ok(f.memoizedProps)) yield f.memoizedProps;
+    else yield* hits(ok, f.child);
+  }
 }
+export const findProps = (ok) => hits(ok).next().value ?? null; // 첫 번째 것(없으면 null)
+export const allProps = (ok) => [...hits(ok)];
 // 접근성 이름이나 버튼 글자가 name 인 것을 찾는다(없으면 null)
 export const button = (name) => findProps((p) => p.onPress && !p.disabled && [p.accessibilityLabel, p.label, words(p.children)].includes(name));
 export async function press(name) {

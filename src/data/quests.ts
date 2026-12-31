@@ -1,20 +1,18 @@
-// quests.ts — 배지(나 탭)와, 하늘의 길잡이가 매주 바꿔 가며 권하는 술. 진행은 실제 시음 기록(BU.tastedList)에서 계산하고 따로 저장하지 않는다.
+// quests.ts — 배지(프로필 탭에서 연다)와, 하늘의 길잡이가 매주 바꿔 가며 권하는 술. 진행은 실제 시음 기록(BU.tastedList)에서 계산하고 따로 저장하지 않는다.
 // 화면과 분리해 테스트한다.
 import { BU } from './bottles';
 import type { Cat, TastedRecord } from './bottles';
 import { weekIndex, weekStart } from '../lib/week';
 import { tr } from '../i18n';
 
-export type QuestAction = 'scan' | 'globe' | null;
 export interface QuestRow {
   name: string;
-  d: string; // 설명
+  d: string; // 어떻게 받는지
   ic: string; // QIC 아이콘 키
   cur: number;
   max: number;
   done: boolean;
   pct: number; // 진행률 0-100
-  action: QuestAction; // 미달성 시 안내 액션 (스캐너/지구본)
 }
 // 이번 주에 권하는 술 — 향미 계열(flavor)이나 주종(category) 하나. name 은 짧게 부르는 이름("화이트 와인"), done 은 이번 주에 마셨는지
 export type WeekFind = 'flavor' | 'category';
@@ -42,20 +40,16 @@ export function computeQuestData(): QuestData {
   const abv55 = drunkArr.filter((r) => (r.abv ?? 0) >= 55).length;
   const maxPerCountry = drunkCtry.reduce((m, k) => Math.max(m, drunkByCtry[k]), 0);
 
-  interface Def { name: string; ic: string; d: string; cur: number; max: number; action: QuestAction }
-  const QDEF: Def[] = [
-    { name: tr('First Light', '첫 번째 별'), ic: 'news', d: tr('Record your first bottle — scan a label or look it up in Discover', '첫 바틀을 기록하세요 — 라벨을 스캔하거나 탐색 탭에서'), cur: Math.min(drunkArr.length, 1), max: 1, action: 'scan' },
-    { name: tr('World Explorer', '세계 탐험가'), ic: 'globe', d: tr('Taste bottles from 6 countries — nations turn green on the globe', '6개국의 바틀을 시음하세요 — 지구본에서 나라가 초록색으로 바뀌어요'), cur: Math.min(drunkCtry.length, 6), max: 6, action: 'globe' },
-    { name: tr('Flavor Spectrum', '향미 스펙트럼'), ic: 'plates', d: tr('Explore all four categories: sake, wine, beer, whisky', '사케, 와인, 맥주, 위스키 네 주종을 모두 시음하세요'), cur: Object.keys(catCnt).length, max: 4, action: 'globe' },
-    { name: tr('Sherry Pilgrim', '셰리 순례자'), ic: 'barrel', d: tr('Taste 5 sherry-cask bottles', '셰리 캐스크 바틀 5개를 시음하세요'), cur: Math.min(clCnt.sherry || 0, 5), max: 5, action: 'globe' },
-    { name: tr('Peat Hunter', '피트 헌터'), ic: 'flame', d: tr('Taste 3 peated · smoky bottles', '피트 · 스모키 바틀 3개를 시음하세요'), cur: Math.min(clCnt.peat || 0, 3), max: 3, action: 'globe' },
-    { name: tr('High Proof', '하이 프루프'), ic: 'gauge', d: tr('Taste 3 high-proof bottles at 55%+', '도수 55% 이상 바틀 3개를 시음하세요'), cur: Math.min(abv55, 3), max: 3, action: 'globe' },
-    { name: tr('Regional Explorer', '지역 탐험가'), ic: 'flag', d: tr('Taste 10 bottles from one country', '한 나라의 바틀 10개를 시음하세요'), cur: Math.min(maxPerCountry, 10), max: 10, action: 'globe' },
+  const QDEF: Pick<QuestRow, 'name' | 'ic' | 'd' | 'cur' | 'max'>[] = [
+    { name: tr('First Light', '첫 번째 별'), ic: 'news', d: tr('Record your first bottle', '첫 바틀 기록하기'), cur: Math.min(drunkArr.length, 1), max: 1 },
+    { name: tr('World Explorer', '세계 탐험가'), ic: 'globe', d: tr('Taste bottles from 6 countries', '6개국의 바틀 시음하기'), cur: Math.min(drunkCtry.length, 6), max: 6 },
+    { name: tr('Flavor Spectrum', '향미 스펙트럼'), ic: 'plates', d: tr('Taste sake, wine, beer and whisky', '네 주종을 모두 시음하기'), cur: Object.keys(catCnt).length, max: 4 },
+    { name: tr('Sherry Pilgrim', '셰리 순례자'), ic: 'barrel', d: tr('Taste 5 sherry-cask bottles', '셰리 캐스크 바틀 5개 시음하기'), cur: Math.min(clCnt.sherry || 0, 5), max: 5 },
+    { name: tr('Peat Hunter', '피트 헌터'), ic: 'flame', d: tr('Taste 3 peated or smoky bottles', '피트·스모키 바틀 3개 시음하기'), cur: Math.min(clCnt.peat || 0, 3), max: 3 },
+    { name: tr('High Proof', '하이 프루프'), ic: 'gauge', d: tr('Taste 3 bottles at 55% ABV or higher', '도수 55% 이상 바틀 3개 시음하기'), cur: Math.min(abv55, 3), max: 3 },
+    { name: tr('Regional Explorer', '지역 탐험가'), ic: 'flag', d: tr('Taste 10 bottles from one country', '한 나라의 바틀 10개 시음하기'), cur: Math.min(maxPerCountry, 10), max: 10 },
   ];
-  const quests = QDEF.map((q): QuestRow => {
-    const done = q.cur >= q.max;
-    return { ...q, done, pct: Math.round((q.cur / q.max) * 100), action: done ? null : q.action };
-  });
+  const quests = QDEF.map((q): QuestRow => ({ ...q, done: q.cur >= q.max, pct: Math.round((q.cur / q.max) * 100) }));
   return { drunkArr, drunkCtry, catCnt, clCnt, quests, questDone: quests.filter((q) => q.done).length };
 }
 

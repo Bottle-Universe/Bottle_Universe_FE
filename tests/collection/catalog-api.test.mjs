@@ -1,4 +1,4 @@
-// 상품·향미·추천·취향 리포트·도감 클라이언트(catalog/api.ts) + 리뷰 목록(reviews/api.ts listForProduct·listMine).
+// 상품·향미·추천·도감 클라이언트(catalog/api.ts) + 리뷰 목록(reviews/api.ts listForProduct·listMine).
 // 응답 픽스처는 실서버(api.bottleuniverse.app v0.2.0) 응답을 줄인 것. 실행: npm run test:collection
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -75,26 +75,6 @@ test('getRecommendations: 상품·유사도·다른 주종·이유(수준은 영
   assert.equal(r.items[0].product.id, 'ws_156659797');
   assert.equal(r.items[0].crossCategory, true);
   assert.deepEqual(r.items[0].reasons, [{ axis: 'sweet', base: 6.8, candidate: 4, baseLevel: 'high', candidateLevel: 'medium' }]);
-});
-
-test('getTasteReport: 로그인 필요, 축·상위 축·변화·국가를 화면 형태로', async () => {
-  mockFetch(async () => reply(200, {
-    tasted_count: 12, flavor_product_count: 9, enough_data: true,
-    axes: [{ axis: 'sweet', label: '단맛', average: 6.2, position: 0.6, level: '높음', product_count: 9 }],
-    top_axes: [{ axis: 'peat_smoky', label: '피트', average: 7.1, position: 0.7, level: '높음', product_count: 5 }],
-    summary_text: '한국어 문장', trend_text: '한국어',
-    earlier_top_axes: ['sweet'], recent_top_axes: [{ axis: 'peat_smoky' }],
-    categories: [{ value: '위스키', count: 10 }], countries: [{ iso: '826', name: '영국', count: 7 }], average_abv: 44.1,
-    recent: [{ product: { id: PID, name: 'Macallan', brand: '', category: '위스키' }, tasted_at: '2026-11-27T10:00:00Z' }],
-  }));
-  const t = await K.getTasteReport();
-  assert.equal(t.enoughData, true);
-  assert.deepEqual(t.topAxes.map((a) => [a.axis, a.level]), [['peat_smoky', 'high']]);
-  assert.deepEqual([t.earlierTop, t.recentTop], [['sweet'], ['peat_smoky']]);
-  assert.deepEqual(t.countries, [{ iso: '826', name: '영국', count: 7 }]);
-  assert.equal(t.recent[0].product.id, PID);
-  await S.clearSession();
-  await assert.rejects(K.getTasteReport(), (e) => e.kind === 'login_required');
 });
 
 test('도감: 국가 목록·국가별 상품(커서·필터)', async () => {
@@ -232,11 +212,11 @@ test('배경을 없앤 병 사진은 주소의 폴더로 가린다', () => {
 
 test('공개 정보는 받는 사이에 로그인이 끊겨도 토큰 없이 다시 받는다. 내 기록은 다시 받지 않는다', async () => {
   const late = gate(), calls = mockFetch(async (req) => { if (req.headers.Authorization) { await late.promise; return reply(200, { id: PID, name: '앞 계정의 답' }); } return reply(200, { id: PID, name: 'Macallan' }); });
-  const product = K.getProduct(PID), report = K.getTasteReport().catch((e) => e);
+  const product = K.getProduct(PID), mine = K.getCountryProducts('826', { tastedOnly: true }).catch((e) => e);
   await sleep(5);
   await S.clearSession();
   late.open();
   assert.equal((await product).name, 'Macallan');
-  assert.equal((await report).code, 'session_changed');
+  assert.equal((await mine).code, 'session_changed');
   assert.deepEqual(calls.map((c) => !!c.headers.Authorization), [true, true, false]);
 });

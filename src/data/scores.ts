@@ -112,10 +112,15 @@ export function likeness(a: Flavor, b: Flavor): number {
 export function blend(parts: [weight: number, Flavor[]][]): number[] {
   return Array.from({ length: N }, (_, i) => parts.reduce((sum, [w, l]) => sum + (l.length ? (w * l.reduce((s, f) => s + f.dev[i], 0)) / l.length : 0), 0));
 }
-// 그 맛과 한 술이 닮은 정도. 주종을 가리지 않는 맛만 본다
-export function leaning(whole: readonly number[]): (b: Flavor) => number {
+// 그 맛과 한 술이 닮은 정도 — 1 이면 두드러지는 맛의 모양이 같고, 0 이면 상관없고, -1 이면 정반대다. 주종을 가리지 않는 맛만 본다
+export function toward(whole: readonly number[]): (b: Flavor) => number {
   const size = Math.sqrt(COMMON.reduce((sum, k) => sum + whole[k] * whole[k], 0)) || 1;
-  return (b) => { let sum = 0; for (let i = 0; i < COMMON.length; i++) { const k = COMMON[i]; sum += whole[k] * b.dev[k]; } return Math.max(0, sum / (size * b.size[0])); };
+  return (b) => { let sum = 0; for (let i = 0; i < COMMON.length; i++) { const k = COMMON[i]; sum += whole[k] * b.dev[k]; } return sum / (size * b.size[0]); };
+}
+// 추천에서는 정반대도 상관없는 것과 같이 0으로 본다
+export function leaning(whole: readonly number[]): (b: Flavor) => number {
+  const near = toward(whole);
+  return (b) => Math.max(0, near(b));
 }
 
 // ── 말로 옮기기 ──

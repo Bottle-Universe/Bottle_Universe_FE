@@ -20,18 +20,18 @@ export const TONES: Record<Cat, Tone> = {
   wine: ['#ffe9ef', '#ff8ba6', '#d92a66', '#380c31'],
   sake: ['#ecfbff', '#8adbff', '#2c7fe6', '#0f1c56'],
 };
-// 향과 맛의 색 — 행성마다 하나씩
+// 향과 맛의 색 — 행성마다 하나씩, 여섯 갈래의 차례(data/myTaste.ts SIDES)로
 export const AROMA: readonly Tone[] = [
-  ['#fff0e2', '#ffa27c', '#ea4c4a', '#3a0f22'], // 과일
-  ['#fbecff', '#d9a8ff', '#8558ea', '#24155a'], // 꽃
-  ['#fff0d6', '#f4b063', '#c4592a', '#3a1710'], // 오크
-  ['#ffe9d2', '#ff8c4a', '#dc3527', '#430d1a'], // 스파이스
-  ['#f2f6ff', '#b4c6e8', '#5b77b6', '#182344'], // 스모크
   ['#fff7da', '#ffd470', '#ea9128', '#432309'], // 단맛
+  ['#fbecff', '#d9a8ff', '#8558ea', '#24155a'], // 과일·꽃
+  ['#ecfff7', '#8de6c3', '#22a07f', '#0a2e30'], // 산미
+  ['#f2f6ff', '#b4c6e8', '#5b77b6', '#182344'], // 스모키·스파이시
+  ['#fff0d6', '#f4b063', '#c4592a', '#3a1710'], // 오크·견과
+  ['#fff0e2', '#ffa27c', '#ea4c4a', '#3a0f22'], // 바디감
 ];
 
 // 띠가 말려서 될 행성 — 색이 가까운 것끼리 짝지어, 바뀌는 동안 색이 탁해지지 않게 한다. 짝이 없으면 남은 것 가운데 센 것부터
-const KIN: Record<Cat, number[]> = { wine: [0, 1, 3], beer: [5, 2, 3], whisky: [2, 3, 5], sake: [4, 1] };
+const KIN: Record<Cat, number[]> = { wine: [5, 1], beer: [0, 4], whisky: [4, 5, 0], sake: [3, 2, 1] };
 export function pairs(cats: Cat[], orbs: Orb[]): number[] {
   const free = orbs.map((o) => o.axis), take = (axis: number | undefined) => { if (axis === undefined) return -1; free.splice(free.indexOf(axis), 1); return orbs.findIndex((o) => o.axis === axis); };
   const kin = cats.map((c) => take(KIN[c].find((a) => free.includes(a))));
@@ -45,7 +45,7 @@ const SINK = 1300; // 마지막에 지평선과 띠가 화면 아래로 물러�
 export const LABEL = 1770; // 서비스 라벨의 높이 — 처음부터 끝까지 맨 아래에 있다
 const SPAN = [0, 330, 520, 660]; // 주종 수에 따라 첫 띠와 마지막 띠 사이의 거리
 
-// 원의 자리 — x: 가운데 · top: 가장 높은 곳(px) · whole: 띠(0)가 행성(1)으로 말린 정도 · axis: 이 행성이 보여 주는 맛의 축. 띠는 -1
+// 원의 자리 — x: 가운데 · top: 가장 높은 곳(px) · whole: 띠(0)가 행성(1)으로 말린 정도 · axis: 이 행성이 보여 주는 맛의 갈래. 띠는 -1
 export interface Arc { x: number; top: number; r: number; deep: number; body: number; glow: number; whole: number; axis: number; from: Tone; to: Tone; k: number }
 export interface Look { veil: number; arcs: Arc[]; wave: number } // veil: 밤하늘이 뒤의 장면을 덮은 정도 · wave: 첫 지평선에서 퍼지는 물결의 진행도(0–1)
 

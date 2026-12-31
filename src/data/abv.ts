@@ -23,10 +23,3 @@ export function abvText(b: HasAbv): string {
   const a = abvOf(b);
   return !a ? '' : a.about ? tr(`~${a.v}%`, `약 ${a.v}%`) : `${a.v}%`;
 }
-// 평균 도수 — 추정치가 하나라도 섞였으면 어림값으로
-export function averageAbv(list: readonly HasAbv[]): string {
-  const all = list.flatMap((b) => abvOf(b) ?? []);
-  if (!all.length) return '—';
-  const mean = all.reduce((sum, a) => sum + a.v, 0) / all.length;
-  return all.some((a) => a.about) ? tr(`~${Math.round(mean)}%`, `약 ${Math.round(mean)}%`) : `${mean.toFixed(1)}%`;
-}

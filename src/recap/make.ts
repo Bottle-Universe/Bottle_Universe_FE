@@ -4,13 +4,14 @@ import { Asset } from 'expo-asset';
 import { Directory, File, Paths } from 'expo-file-system';
 import { GLView } from 'expo-gl';
 import Native from '../../modules/bu-video';
-import { tasteProfile } from '../analytics/taste';
 import { getProduct } from '../catalog/api';
 import type { TastedRecord } from '../data/bottles';
 import type { Likes } from '../data/db';
 import { tr } from '../i18n';
+import { ratings } from '../reviews/mine';
 import { dress } from './cast';
 import { makeOverlay } from './overlay';
+import { palateOf } from './palate';
 import { makePoster } from './poster';
 import { RecapScene } from './scene';
 import { HALL, makeScore } from './score';
@@ -70,17 +71,17 @@ export function makeRecap(o: RecapOptions): { cancel: () => void; done: Promise<
       require('../../assets/recap/bottles/whisky.png'), require('../../assets/recap/bottles/clear.png'), require('../../assets/recap/bottles/red.png'), require('../../assets/recap/bottles/white.png'),
       require('../../assets/recap/bottles/spark.png'), require('../../assets/recap/bottles/beer.png'), require('../../assets/recap/bottles/sake.png'),
     ].map(local));
-    const stars = toStars(o.records, o.likes), { radar } = tasteProfile(o.records);
+    const stars = toStars(o.records, o.likes, ratings()), palate = palateOf(o.records, o.likes, ratings()), sides = palate?.sides ?? null;
     // 병의 라벨에 이름이 보이므로, 이름을 숨기면 카드도 만들지 않는다
-    const deck = o.names ? await dress(stars, catsOf(stars), radar, { photo: fetchPhoto(place), art: { whisky, clear, red, white, spark, beer, sake }, picture: native.picture, measure: native.measure }) : { cards: [], main: 0 };
+    const deck = o.names ? await dress(stars, catsOf(stars), sides, { photo: fetchPhoto(place), art: { whisky, clear, red, white, spark, beer, sake }, picture: native.picture, measure: native.measure }) : { cards: [], main: 0 };
     await front(); // 사진을 받는 동안 앱을 나갔을 수 있다
     if (stopped) return null;
-    const time = timeline(planOf(stars, radar, deck.main));
+    const time = timeline(planOf(stars, sides, deck.main));
     const gl = await GLView.createContextAsync();
     let scene: RecapScene | null = null;
     try {
-      const view = scene = new RecapScene(gl, stars, time, radar, deck);
-      const options = { records: o.records, names: o.names, nickname: o.nickname, art: { logo, icon }, measure: native.measure }, overlay = makeOverlay(view, options);
+      const view = scene = new RecapScene(gl, stars, time, sides, deck);
+      const options = { turn: palate?.turn ?? null, names: o.names, nickname: o.nickname, art: { logo, icon }, measure: native.measure }, overlay = makeOverlay(view, options);
       await native.mix(sound, makeScore(view, overlay.names), HALL, time.film);
       const frames = Math.round(time.film * FPS), total = frames + (o.names ? 8 : 0);
       const pixels = new Uint8Array(W * H * 4);

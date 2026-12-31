@@ -1,20 +1,10 @@
-// 취향 리포트 동점 표기(analytics/taste.ts)·추천 피드백 저장(data/db.ts). 무엇을 추천하는지는 tests/state/bottle-guide.test.mjs.
+// 추천 피드백과 옛 시드 id 로 저장된 기록 읽기(data/db.ts). 무엇을 추천하는지는 tests/state/bottle-guide.test.mjs.
 // 실행: npm run test:analytics
-import { test, beforeEach } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 const { BU } = await import('../../src/data/bottles.ts');
-const { topLabel, tasteProfile } = await import('../../src/analytics/taste.ts');
 const { db } = await import('../../src/data/db.ts');
-
-const rec = (id, at) => {
-  const b = BU.get(id);
-  assert.ok(b, `seed ${id}`);
-  return { id, iso: null, cat: b.cat, cl: b.cl, abv: b.abv, n: b.ko, at };
-};
-const use = (records) => { BU.resetTasted(records); return records; };
-
-beforeEach(() => use([]));
 
 test('추천 피드백은 계정별로 저장·복원되고 잘못된 값은 버린다', async () => {
   await db.setRecoFeedback('user-a', { whisky_wd_0695: 'dislike', whisky_wp_0297: 'like' });
@@ -43,23 +33,4 @@ test('옛 시드 id(mc12 등)로 저장된 시음 기록·추천 피드백은 �
   const seed = new Set(BU.list.map((b) => b.id));
   assert.equal(seed.size, 55);
   assert.ok(Object.values(LEGACY_IDS).every((id) => seed.has(id)));
-});
-
-// ── 동점 표기 ──
-
-test('topLabel: 단독 1위 / 2개 동점 / 3개 이상 동점 / 개수 표기', () => {
-  const L = (k) => k.toUpperCase();
-  assert.equal(topLabel({ a: 3, b: 1 }, L), 'A');
-  assert.equal(topLabel({ a: 2, b: 2, c: 1 }, L), 'A & B');
-  assert.equal(topLabel({ a: 1, b: 1, c: 1, d: 1 }, L), 'A +3 tied');
-  assert.equal(topLabel({ a: 2, b: 1 }, L, true), 'A · 2 bottles');
-  assert.equal(topLabel({ a: 1, b: 1 }, L, true), 'A & B · 1 bottle each');
-  assert.equal(topLabel({}, L), '—');
-});
-
-test('취향 리포트: 계열 4개 동점이면 한 계열로 단정하지 않는다', () => {
-  const r = use([rec('whisky_wd_0695', 1), rec('whisky_wp_0297', 2), rec('sake_0474', 3), rec('wine_028151', 4)]);
-  const tp = tasteProfile(r);
-  assert.match(tp.topClKo, /\+3 tied$/);
-  assert.equal(tp.topCatKo, 'Whisky · 2 bottles');
 });

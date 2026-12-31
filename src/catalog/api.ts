@@ -1,16 +1,15 @@
-// catalog/api.ts — 상품·향미·추천·취향 리포트·도감 API 클라이언트 (api.bottleuniverse.app v0.2.0 openapi).
+// catalog/api.ts — 상품·향미·추천·도감 API 클라이언트 (api.bottleuniverse.app v0.2.0 openapi).
 //
 //   GET /v1/products/{id}                       상품 상세(+로그인 시 me)          — 로그인 선택
 //   GET /v1/products/{id}/flavor                15축 평균·리뷰 수                 — 로그인 선택
 //   GET /v1/products/{id}/recommendations       향미가 비슷한 상품(개인화 아님)   — 로그인 선택
-//   GET /v1/users/me/taste-report               마셔 본 기록 기반 취향 리포트     — 로그인 필요
 //   GET /v1/dogam/countries                     국가별 상품 수(+로그인 시 마셔 본 수)
 //   GET /v1/dogam/countries/{iso}/products      국가별 상품 목록(lang=ko|en 이름순, category·q·tasted_only·cursor)
 //
-// 서버의 한국어 문구(label·reason_text·summary_text·level)는 화면에 그대로 쓰지 않는다 — 영어 UI 는 축 key 로
-// reviews/axes.ts 의 영어 이름을 쓰고, 수준은 LEVEL_EN 으로 바꾼다. 서버 message 도 화면에 노출하지 않는다.
+// 서버의 한국어 문구(label·reason_text·level)는 화면에 그대로 쓰지 않는다 — 축 key 로 reviews/axes.ts 의 이름을 쓴다.
+// 서버 message 도 화면에 노출하지 않는다. 취향 리포트(GET /v1/users/me/taste-report)는 쓰지 않는다 — 내 취향은 앱이 계산한다(data/myTaste.ts).
 import { AUTH_API_URL } from '../auth/config';
-import { getLang, tr } from '../i18n';
+import { getLang } from '../i18n';
 import type { Lang } from '../i18n';
 import { toNames } from '../data/names';
 import type { Names } from '../data/names';
@@ -54,13 +53,6 @@ export interface Recommendation {
   insufficient: boolean; includesAi: boolean; crossCategory: boolean; reasons: RecoReason[];
 }
 export interface Recommendations { status: string; insufficient: boolean; knownAxes: number; items: Recommendation[] }
-export interface TasteAxis { axis: FlavorAxis; average: number | null; position: number | null; level: Level | null; productCount: number }
-export interface TasteReport {
-  tastedCount: number; flavorProductCount: number; enoughData: boolean;
-  axes: TasteAxis[]; topAxes: TasteAxis[]; earlierTop: FlavorAxis[]; recentTop: FlavorAxis[];
-  categories: { value: string; count: number }[]; countries: { iso: string | null; name: string; count: number }[];
-  averageAbv: number | null; recent: { product: ProductRef; tastedAt: number | null }[];
-}
 export interface DogamCountry { iso: string; code: string; nameEn: string; total: number; categories: Record<string, number>; tasted: number | null }
 export interface DogamCountries { countryCount: number; productTotal: number; tastedCountryCount: number | null; countries: DogamCountry[] }
 export interface DogamItem { product: ProductRef; isFavorite: boolean | null; tastedAt: number | null }
@@ -111,10 +103,6 @@ const ts = (v: unknown) => { const t = typeof v === 'string' ? Date.parse(v) : N
 const isAxis = (a: unknown): a is FlavorAxis => (FLAVOR_AXES as readonly string[]).includes(a as string);
 const LEVEL: Record<string, Level> = { 낮음: 'low', 보통: 'medium', 높음: 'high', low: 'low', medium: 'medium', high: 'high' };
 const level = (v: unknown): Level | null => (typeof v === 'string' && LEVEL[v]) || null;
-// 현재 언어의 수준 이름(이름은 예전 그대로)
-export const LEVEL_EN: Record<Level, string> = {
-  get low() { return tr('Low', '낮음'); }, get medium() { return tr('Medium', '보통'); }, get high() { return tr('High', '높음'); },
-};
 
 function toRef(p: unknown): ProductRef | null {
   const o = p as O | null;
@@ -128,13 +116,6 @@ function toCountry(c: unknown): DogamCountry | null {
   for (const [k, v] of Object.entries((o.categories as O) || {})) if (typeof v === 'number') cats[k] = v;
   return { iso: str(o.iso), code: str(o.code), nameEn: str(o.name_en), total: Number(o.total) || 0, categories: cats, tasted: num(o.tasted) };
 }
-const counts = (a: unknown) => (Array.isArray(a) ? a : []).map((x) => ({ value: str((x as O).value), count: Number((x as O).count) || 0 })).filter((x) => x.value);
-function toTasteAxis(a: unknown): TasteAxis | null {
-  const o = a as O;
-  if (!o || !isAxis(o.axis)) return null;
-  return { axis: o.axis, average: num(o.average), position: num(o.position), level: level(o.level), productCount: Number(o.product_count) || 0 };
-}
-const axisList = (a: unknown) => (Array.isArray(a) ? a : []).map((x) => (typeof x === 'string' ? x : (x as O)?.axis)).filter(isAxis);
 
 // ── API ──
 export async function getProduct(id: string): Promise<ProductDetail> {
@@ -189,22 +170,6 @@ export async function getRecommendations(id: string, limit = 5): Promise<Recomme
     });
   }
   return { status: str(o.status), insufficient: base.insufficient_reviews === true, knownAxes: Number(base.known_axes) || 0, items };
-}
-
-export async function getTasteReport(): Promise<TasteReport> {
-  const r = await get('/v1/users/me/taste-report', true);
-  if (!ok(r)) fail(r);
-  const o = r.data as O;
-  const ax = (a: unknown) => (Array.isArray(a) ? a : []).map(toTasteAxis).filter((x): x is TasteAxis => !!x);
-  return {
-    tastedCount: Number(o.tasted_count) || 0, flavorProductCount: Number(o.flavor_product_count) || 0, enoughData: o.enough_data === true,
-    axes: ax(o.axes), topAxes: ax(o.top_axes), earlierTop: axisList(o.earlier_top_axes), recentTop: axisList(o.recent_top_axes),
-    categories: counts(o.categories),
-    countries: (Array.isArray(o.countries) ? (o.countries as O[]) : []).map((c) => ({ iso: c.iso != null ? str(c.iso) : null, name: str(c.name), count: Number(c.count) || 0 })),
-    averageAbv: num(o.average_abv),
-    recent: (Array.isArray(o.recent) ? (o.recent as O[]) : []).map((x) => ({ product: toRef(x.product), tastedAt: ts(x.tasted_at) }))
-      .filter((x): x is { product: ProductRef; tastedAt: number | null } => !!x.product),
-  };
 }
 
 export async function getDogamCountries(): Promise<DogamCountries> {

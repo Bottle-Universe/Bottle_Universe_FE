@@ -138,7 +138,7 @@ export function BadgeStarIcon({ size = 10, color }: IconProps) {
   );
 }
 
-// 과제 메달 아이콘 — f: 면(30% 불투명), s: 획
+// 배지와 목록 줄의 아이콘 — f: 면(30% 불투명), s: 획
 export const QIC: Record<string, { f: string; s: string }> = {
   scan: { f: 'M128 96a32 32 0 1 1 0 64 32 32 0 1 1 0-64z', s: 'M80 44H60a16 16 0 0 0-16 16v20M176 44h20a16 16 0 0 1 16 16v20M80 212H60a16 16 0 0 1-16-16v-20M176 212h20a16 16 0 0 0 16-16v-20M128 96a32 32 0 1 1 0 64 32 32 0 1 1 0-64z' },
   flask: { f: 'M92 164h72l20 42a6 6 0 0 1-5 6H77a6 6 0 0 1-5-6z', s: 'M100 40h56M112 40v52l-48 100a14 14 0 0 0 13 20h102a14 14 0 0 0 13-20L144 92V40' },
@@ -150,6 +150,7 @@ export const QIC: Record<string, { f: string; s: string }> = {
   flame: { f: 'M100 168a28 28 0 0 0 56 0c0-22-28-26-28-48-16 14-28 26-28 48z', s: 'M152 36s20 26 20 50c0 10-5 18-5 18s29 10 29 52a68 68 0 0 1-136 0c0-50 40-64 40-102 0 0 30 16 30 42' },
   gauge: { f: 'M36 160a92 92 0 0 1 184 0z', s: 'M36 160a92 92 0 0 1 184 0M128 160l44-52M56 160H36M220 160h-20' },
   flag: { f: 'M60 48c46-22 90 22 136 2v96c-46 20-90-24-136-2z', s: 'M60 220V44M60 48c46-22 90 22 136 2v96c-46 20-90-24-136-2' },
+  medal: { f: 'M128 38a62 62 0 1 1 0 124 62 62 0 1 1 0-124z', s: 'M128 38a62 62 0 1 1 0 124 62 62 0 1 1 0-124zM92 154l-14 66 50-26 50 26-14-66' },
 };
 
 export function QuestIcon({ ic, size = 17, color }: { ic: string; size?: number; color: string }) {
@@ -178,7 +179,7 @@ export function ChevronIcon({ size = 14, color }: IconProps) {
   );
 }
 
-// 설정 톱니 — 나 탭 머리의 설정 버튼
+// 설정 톱니 — 프로필 탭 머리의 설정 버튼
 export function SettingsIcon({ size = 18, color }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">

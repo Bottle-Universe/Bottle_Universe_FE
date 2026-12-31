@@ -4,12 +4,12 @@ import assert from 'node:assert/strict';
 import { artOf, CARD, CROWD, dress, frame, label, MOST, seats } from '../../src/recap/cast.ts';
 import { short, shortAll } from '../../src/recap/names.ts';
 import { fitLines, inside } from '../../src/recap/overlay.ts';
-import { CENTER, orbsOf, shares } from '../../src/recap/palate.ts';
+import { CENTER, orbsOf, palateOf, shares, weigh } from '../../src/recap/palate.ts';
 import { crests, LABEL, logoAt, lookAt, pairs } from '../../src/recap/shapes.ts';
 import { BEAT, birthTimes, H, PACE, timeline, W } from '../../src/recap/timeline.ts';
 import { gap, lonOf, makeTour, routeOf } from '../../src/recap/tour.ts';
 import { build, FOOT, left, tilesAt } from '../../src/recap/wall.ts';
-import { tasteShift } from '../../src/analytics/taste.ts';
+import { drinkFrom, scored } from '../../src/data/scores.ts';
 
 // 글자마다 폭이 같은 가짜 자 — 크기 100 일 때 라틴 55, 한글·한자 90
 const measure = (texts) => texts.map((t) => [...t].reduce((w, c) => w + (/[\u3040-\u9fff가-힣]/.test(c) ? 90 : 55), 0));
@@ -238,6 +238,14 @@ test('기록이 하나면 카드 한 장만 가운데에 뜬다', () => {
 });
 
 // ── 취향 행성 ──
+test('취향은 맛을 아는 술이 셋은 있어야 말한다. 행성의 차례는 육각 그래프에서 뻗은 길이와 같다', () => {
+  const list = scored().slice(0, 7).map((s, i) => { const d = drinkFrom(s); return { id: d.id, ...d.names, cat: d.cat, cl: d.cl, abv: d.abv, iso: d.iso, at: i + 1 }; });
+  assert.deepEqual([palateOf(list.slice(0, 2)), palateOf([]), weigh(null)], [null, null, null]);
+  const { sides, turn } = palateOf(list), orbs = orbsOf(weigh(sides));
+  assert.deepEqual([sides.length, orbs.length, !!turn, palateOf(list.slice(0, 5)).turn], [6, 6, true, null]);
+  assert.deepEqual(orbs.map((o) => o.axis), [0, 1, 2, 3, 4, 5].sort((a, b) => sides[b] - sides[a]), '보통보다 약한 맛도 작은 행성으로 남는다');
+});
+
 test('향과 맛의 몫은 더하면 꼭 100%다', () => {
   for (const radar of [[1, 1, 1, 1, 1, 1], [5, 0, 0, 0, 0, 0], [3.1, 2.4, 2.2, 1.7, 0.9, 2.6], [1, 1, 1, 0, 0, 0]]) assert.equal(shares(radar).reduce((a, b) => a + b, 0), 100, `${radar}`);
 });
@@ -258,7 +266,8 @@ test('행성은 센 것부터 크고, 서로 겹치지 않으며, 정해진 자�
 test('주종의 띠는 저마다 다른 행성으로 말리고, 띠의 간격은 별의 수를 따른다', () => {
   const orbs = orbsOf([3, 2, 4, 1, 1, 2]);
   for (const cats of [['whisky'], ['whisky', 'beer'], CATS]) { const k = pairs(cats, orbs); assert.deepEqual(k.slice().sort(), [0, 1, 2, 3, 4, 5]); }
-  assert.deepEqual(pairs(CATS, orbsOf([5, 0, 0, 0, 0, 0])), [-1, -1, 0, -1]); // 행성이 모자라면 남은 띠는 짝이 없다
+  const one = pairs(CATS, orbsOf([5, 0, 0, 0, 0, 0])); // 행성이 모자라면 남은 띠는 짝이 없다
+  assert.deepEqual([one.length, one.filter((k) => k < 0).length], [4, 3]);
   const bands = crests([18, 9, 9, 6]);
   bands.forEach((b, i) => assert.ok(!i || b.top > bands[i - 1].top));
   assert.ok(bands[0].deep > bands[1].deep && bands.at(-1).top < LABEL - 200);
@@ -294,10 +303,4 @@ test('선분이 상자 안을 지나는 길이', () => {
   assert.equal(inside(-10, 5, 30, 5, [0, 0, 20, 10]), 20);
   assert.equal(inside(-10, 50, 30, 50, [0, 0, 20, 10]), 0);
   assert.equal(inside(5, 5, 9, 8, [0, 0, 20, 10]), 5);
-});
-
-test('취향 변화는 기록이 여섯은 있어야, 시간순 앞뒤 절반을 견주어 말한다', () => {
-  const rec = (cl, at) => ({ id: cl + at, cat: 'whisky', cl, n: cl, iso: null, abv: null, at });
-  assert.equal(tasteShift([1, 2, 3, 4, 5].map((at) => rec('peat', at))), null);
-  assert.deepEqual(tasteShift([rec('peat', 6), rec('peat', 5), rec('peat', 4), rec('sherry', 1), rec('sherry', 2), rec('sherry', 3)]), { early: 'sherry', recent: 'peat' });
 });

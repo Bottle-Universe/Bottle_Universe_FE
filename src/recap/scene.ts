@@ -11,7 +11,7 @@ import { dogamIndex } from '../data/dogam';
 import type { Cat } from '../data/bottles';
 import { C, CAT_INK } from '../theme/tokens';
 import type { Card, Deck } from './cast';
-import { orbsOf } from './palate';
+import { orbsOf, weigh } from './palate';
 import type { Orb } from './palate';
 import { display, horizon, logoAt, lookAt, orbAt, Shapes } from './shapes';
 import { broadside, catsOf, CHART, frameOf } from './stars';
@@ -178,8 +178,8 @@ export class RecapScene {
   private seen = new Map<number, Float32Array>();
   private pose = new THREE.Matrix4(); private turn = new THREE.Matrix4();
 
-  // radar: 맛의 여섯 축. 기록이 적어 알 수 없으면 null · deck: 술 카드
-  constructor(gl: ExpoWebGLRenderingContext, stars: Star[], time: Timeline, radar: number[] | null, deck: Deck) {
+  // sides: 내 취향의 여섯 갈래. 기록이 적어 알 수 없으면 null · deck: 술 카드
+  constructor(gl: ExpoWebGLRenderingContext, stars: Star[], time: Timeline, sides: number[] | null, deck: Deck) {
     this.gl = gl; this.stars = stars; this.time = time;
     this.ren = createRenderer(gl);
     this.ren.setSize(W, H, false);
@@ -223,7 +223,7 @@ export class RecapScene {
     const wide = 4.65 * Math.max(...stars.map((s) => Math.hypot(s.sky[0] - this.heart[0], s.sky[2] - this.heart[2]))), tall = 2.35 * (span[1][1] - span[1][0]); // 가로·세로로 꼭 들어차는 거리
     const many = stars.length > FEW; // 많으면 앱에서처럼 별 사이에서 시작해 물러나고, 몇 개뿐이면 처음부터 모두 보인다. 제목과 라벨에는 닿지 않는다
     this.span = [Math.max(7, tall * 0.95, wide * (many ? 0.58 : 1)), Math.max(8, tall, wide * (many ? 0.92 : 1.06))];
-    this.orbs = time.taste < time.end ? orbsOf(radar) : [];
+    this.orbs = time.taste < time.end ? orbsOf(weigh(sides)) : [];
 
     this.addStars(dot, glow);
     this.addLines();
@@ -294,7 +294,7 @@ export class RecapScene {
     set('aBorn', 1, (_, i) => [this.births[i]]);
     set('aFall', 1, (s, i) => [s.globe ? this.falls[i] : 0]);
     set('aLand', 1, (s, i) => [s.globe ? this.tour.lands[i] : 1]);
-    set('aOrb', 4, (s, i) => { // 그 별에서 가장 두드러지는 향의 행성에서 떠난다
+    set('aOrb', 4, (s, i) => { // 그 별에서 가장 두드러지는 맛의 행성에서 떠난다
       const k = this.orbs.findIndex((o) => s.taste && s.taste[o.axis] >= Math.max(...s.taste)), turn = i * 2.4, late = (i * 0.618) % 1;
       if (k < 0) return [0, 0, late, 0];
       const [x, y] = orbAt(this.orbs[k], k, this.time.finale, this.time), r = this.orbs[k].r * 0.75 * Math.sqrt((i * 0.377) % 1);

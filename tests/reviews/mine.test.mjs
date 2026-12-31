@@ -1,11 +1,11 @@
-// 내가 리뷰에 매긴 점수 모아 두기(src/reviews/mine.ts) — 추천이 점수표보다 먼저 보는 값. 계정이 바뀔 때 받고 비우기, 리뷰를 쓰거나 지웠을 때 바로 바꾸기.
+// 내가 쓴 리뷰 모아 두기(src/reviews/mine.ts) — 추천과 내 취향이 점수표보다 먼저 보는 점수, 프로필 탭과 기록 탭에 적는 개수. 계정이 바뀔 때 받고 비우기, 리뷰를 쓰거나 지웠을 때 바로 바꾸기.
 // 이 점수로 추천이 어떻게 달라지는지는 tests/state/alike.test.mjs. 실행: npm run test:reviews
 import { test, afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { loginBody, mockFetch, reply, sleep } from '../auth/helpers.mjs';
 
 const S = await import('../../src/auth/session.ts');
-const { clearRatings, keepRating, loadRatings, ratings, retryRatings } = await import('../../src/reviews/mine.ts');
+const { clearRatings, keepRating, loadRatings, ratings, retryRatings, reviewCount } = await import('../../src/reviews/mine.ts');
 const { emptyScores } = await import('../../src/reviews/axes.ts');
 const { bus } = await import('../../src/lib/events.ts');
 
@@ -67,6 +67,33 @@ test('받지 못하면 지금 값을 지키고, 로그아웃하면 비운다. �
   const calls = mockFetch(async () => reply(200, { items: [], next_cursor: null }));
   await loadRatings();
   assert.deepEqual([got(), calls.length], [{}, 0], '로그인하지 않았으면 묻지 않는다');
+});
+
+test('몇 개를 썼는지 센다 — 분석을 기다리는 글 리뷰도 한 개다. 목록을 받기 전에는 모른다고 하고, 받는 동안 쓰거나 지운 것까지 센다', async () => {
+  assert.equal(reviewCount(), null);
+  keepRating('z', review({ sweet: 5 }));
+  assert.equal(reviewCount(), null, '한 개를 썼다고 모두 한 개인 것은 아니다');
+  let open; const gate = new Promise((r) => { open = r; });
+  mockFetch(async () => { await gate; return reply(200, { items: [raw('a', { sweet: 7 }), raw('b', {}, { type: 'long', analysis: { status: 'pending' } }), raw('c', { sweet: 1 })], next_cursor: null }); });
+  const loading = loadRatings();
+  keepRating('c', null);
+  keepRating('d', review({ body: 4 }));
+  open(); await loading;
+  assert.equal(reviewCount(), 3);
+  told = 0;
+  keepRating('e', { scores: emptyScores() });
+  assert.deepEqual([reviewCount(), told, ratings().has('e')], [4, 1, false], '점수가 아직 없는 글 리뷰도 바로 센다');
+  keepRating('e', { scores: emptyScores() });
+  keepRating('b', null);
+  assert.deepEqual([reviewCount(), told], [3, 2]);
+  clearRatings();
+  assert.equal(reviewCount(), null);
+});
+
+test('쓴 리뷰가 없는 것도 아는 것이다 — 처음 받았을 때만 알린다', async () => {
+  mockFetch(async () => reply(200, { items: [], next_cursor: null }));
+  await loadRatings(); await loadRatings();
+  assert.deepEqual([reviewCount(), told], [0, 1]);
 });
 
 test('받지 못했으면 다음 기회에 다시 받는다. 받았거나 로그아웃했으면 다시 묻지 않는다', async () => {

@@ -65,7 +65,7 @@ export const Animated = {
   Text,
   timing: () => ({ start: (cb) => cb?.({ finished: true }), stop: () => {} }),
   spring: () => ({ start: (cb) => cb?.({ finished: true }), stop: () => {} }),
-  parallel: () => ({ start: (cb) => cb?.({ finished: true }), stop: () => {} }),
+  parallel: (all) => ({ start: (cb) => { let left = all.length; if (!left) cb?.({ finished: true }); all.forEach((a) => a.start((r) => { if (!--left) cb?.(r); })); }, stop: () => all.forEach((a) => a.stop()) }), // 저마다 시작하고, 다 끝나야 끝난다
   sequence: () => ({ start: (cb) => cb?.({ finished: true }), stop: () => {} }),
   loop: () => ({ start: () => {}, stop: () => {} }),
   delay: () => ({ start: (cb) => cb?.({ finished: true }), stop: () => {} }),

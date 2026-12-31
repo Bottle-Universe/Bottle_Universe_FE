@@ -1,12 +1,11 @@
 // 도수 보여 주기 — 와인의 추정 도수에는 "약"을 붙이고, 라벨의 도수를 아는 와인과 다른 술은 그대로. 실행: npm run test:state
 import { test, afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { abvOf, abvText, averageAbv } from '../../src/data/abv.ts';
+import { abvOf, abvText } from '../../src/data/abv.ts';
 import { catLine } from '../../src/data/tastes.ts';
 import { FAMILIAR, starterOf } from '../../src/data/starter.ts';
 import { basicSections } from '../../src/data/bottleGuide.ts';
 import { skyFilters } from '../../src/three/skyFilters.ts';
-import { tasteProfile } from '../../src/analytics/taste.ts';
 import { setLang } from '../../src/i18n/index.ts';
 
 beforeEach(() => setLang('ko'));
@@ -36,15 +35,6 @@ test('실제 도수로 볼 수 있는 값은 그대로 — 맥주·위스키, �
   assert.equal(abvText(wine(13.5, 'user:wine:1')), '13.5%');
   assert.equal(abvText(wine(14.1)), '14.1%');
   for (const none of [null, undefined, 0]) assert.deepEqual([abvOf(wine(none)), abvText(wine(none)), catLine(wine(none))], [null, '', '와인'], String(none));
-});
-
-test('평균 도수 — 추정치가 섞이면 어림값, 아니면 소수 한 자리. 취향 리포트도 같다', () => {
-  const beer = { ...wine(5, 'beer_1'), cat: 'beer', cl: 'lager' }, whisky = { ...wine(40, 'whisky_1'), cat: 'whisky', cl: 'light' };
-  assert.equal(averageAbv([beer, whisky, wine(null)]), '22.5%', '모르는 술은 빼고');
-  assert.equal(averageAbv([beer, wine(13.8)]), '약 10%');
-  assert.equal(averageAbv([beer, wine(8, 'wine_124788')]), '5.3%', '라벨을 아는 와인은 어림하지 않는다');
-  assert.equal(averageAbv([]), '—');
-  assert.equal(tasteProfile([beer, wine(13.8)]).avgAbv, '약 10%');
 });
 
 test('도수로 별을 거를 때도 라벨의 도수를 쓴다', () => {

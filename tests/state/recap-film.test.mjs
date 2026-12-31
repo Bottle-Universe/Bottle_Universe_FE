@@ -14,7 +14,7 @@ const { broadside, catsOf, CHART, frameOf, planOf, SKY, toStars } = await import
 const { dress } = await import('../../src/recap/cast.ts');
 const { FOCUS, H, MIDDLE, PACE, POLE, timeline, VIEW, W } = await import('../../src/recap/timeline.ts');
 const { GLOBE_R } = await import('../../src/three/places.ts');
-const { tasteProfile } = await import('../../src/analytics/taste.ts');
+const { palateOf } = await import('../../src/recap/palate.ts');
 const { setLang } = await import('../../src/i18n/index.ts');
 
 afterEach(() => { setLang('en'); });
@@ -38,10 +38,10 @@ const sample = (n, dated = true) => Array.from({ length: n }, (_, i) => {
 const bottle = (_uri, _texts, px) => { px.fill(255); for (let y = 20; y < 780; y++) for (let x = 80; x < 160; x++) px.fill(30, (y * 240 + x) * 4, (y * 240 + x) * 4 + 3); return [240, 792]; };
 
 async function setup(records, { names = true, nickname = null, likes = {} } = {}) {
-  const stars = toStars(records, likes), { radar } = tasteProfile(records);
+  const stars = toStars(records, likes), palate = palateOf(records, likes), sides = palate?.sides ?? null;
   const props = { photo: async () => null, picture: bottle, measure, art: {} };
-  const deck = names ? await dress(stars, catsOf(stars), radar, props) : { cards: [], main: 0 }, time = timeline(planOf(stars, radar, deck.main));
-  const stage = new RecapScene(gl, stars, time, radar, deck), options = { records, names, nickname, measure, art: { logo: 'logo', icon: 'icon' } };
+  const deck = names ? await dress(stars, catsOf(stars), sides, props) : { cards: [], main: 0 }, time = timeline(planOf(stars, sides, deck.main));
+  const stage = new RecapScene(gl, stars, time, sides, deck), options = { turn: palate?.turn ?? null, names, nickname, measure, art: { logo: 'logo', icon: 'icon' } };
   const { draw, names: called } = makeOverlay(stage, options);
   return { stage, time, options, overlay: draw, called };
 }
