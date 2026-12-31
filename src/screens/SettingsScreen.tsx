@@ -1,5 +1,5 @@
 // 설정 — 프로필 탭의 톱니바퀴로 여는 풀스크린 화면.
-// 계정(로그인·로그아웃), 앱(언어), 데모·관리 도구(인사이트 콘솔·데모 시음 기록)를 한곳에 모은다.
+// 계정(로그인·로그아웃)과 앱(언어)을 한곳에 모은다. 데모·관리 도구(인사이트 콘솔·데모 시음 기록)는 DEMO_TOOLS_ENABLED 를 켰을 때만 보인다.
 import React, { useState } from 'react';
 import { Alert, Platform, ScrollView, View } from 'react-native';
 import { Cosmos } from '../components/Cosmos';
@@ -13,7 +13,7 @@ import { openPrivacyPolicy, openSupportPage } from '../legal/privacy';
 import { setAiConsent, useAiConsent } from '../legal/aiConsent';
 import { AiConsentModal } from '../components/AiConsentModal';
 import * as auth from '../auth';
-import { PRODUCT_DESCRIPTION_ENABLED, PUBLIC_REVIEWS_ENABLED } from '../auth/features';
+import { DEMO_TOOLS_ENABLED, PRODUCT_DESCRIPTION_ENABLED, PUBLIC_REVIEWS_ENABLED } from '../auth/features';
 import { C, ink } from '../theme/tokens';
 import { Lang, setLang, tr, useLang } from '../i18n';
 
@@ -223,7 +223,7 @@ export default function SettingsScreen() {
           <ListRow title={tr('Support & contact', '지원 및 문의')} onPress={openSupportPage} />
         </Card>
 
-        {prof && (
+        {DEMO_TOOLS_ENABLED && prof && (
           <>
             <SectionHeader title={tr('Demo & tools', '데모·관리 도구')} />
             <Card>

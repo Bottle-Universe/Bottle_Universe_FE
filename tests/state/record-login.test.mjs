@@ -14,7 +14,8 @@ process.env.EXPO_PUBLIC_AUTH_API_URL = 'http://api.test';
 const { button, mount, press, settle, text, unmount } = await import('./mount.mjs');
 const { default: DetailScreen } = await import('../../src/screens/DetailScreen.tsx?flags=pub0,desc0');
 const { default: UniverseScreen } = await import('../../src/screens/UniverseScreen.tsx?flags=pub0,desc0');
-const { default: SettingsScreen } = await import('../../src/screens/SettingsScreen.tsx?flags=pub0,desc0');
+const { default: SettingsScreen } = await import('../../src/screens/SettingsScreen.tsx'); // 스토어에 올리는 값(features.ts) 그대로
+const { default: SettingsWithDemo } = await import('../../src/screens/SettingsScreen.tsx?flags=demo1');
 const { default: ScanResult } = await import('../../src/screens/ScanResult.tsx');
 const { default: AuthScreen } = await import('../../src/screens/AuthScreen.tsx');
 const { SkyBuddy } = await import('../../src/components/buddy/SkyBuddy.tsx');
@@ -179,8 +180,17 @@ test('추천 카드: 로그인 화면만 열고, 그냥 돌아와도 버튼을 �
   assert.deepEqual((await readEvents()).filter((e) => e.kind === 'guide_tasted'), []);
 });
 
-test('설정: 시연용 시음 기록은 로그인한 사람에게만 보인다', async () => {
-  const DEMO = '데모 시음 기록 불러오기', get = await mount(SettingsScreen);
+test('설정: 스토어에 올리는 앱에는 데모·관리 도구가 없다. 로그인해도 마찬가지다', async () => {
+  const get = await mount(SettingsScreen);
+  for (const member of [false, true]) {
+    if (member) await logIn(get);
+    assert.ok(text().includes('개인정보처리방침') && text().includes(member ? '로그아웃' : '로그인'), text());
+    for (const hidden of ['데모', '관리 도구', '인사이트 콘솔', 'PPT']) assert.ok(!text().includes(hidden), hidden);
+  }
+});
+
+test('설정: 발표하려고 데모 도구를 켜도 시연용 시음 기록은 로그인한 사람에게만 보인다', async () => {
+  const DEMO = '데모 시음 기록 불러오기', get = await mount(SettingsWithDemo);
   assert.ok(text().includes('인사이트 콘솔') && !text().includes(DEMO));
   await logIn(get);
   assert.ok(text().includes('인사이트 콘솔') && text().includes(DEMO));
