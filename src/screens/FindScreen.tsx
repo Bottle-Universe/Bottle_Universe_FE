@@ -1,7 +1,7 @@
 // 탐색 탭 — 마실 술을 찾는 곳(마신 술은 우주와 기록에 있다). 길잡이가 머리에 앉아 지금 보는 목록을 소개한다.
 //   추천  내 취향 맞춤 추천(좋아요한 술과 드신 술), 좋아하는 맛으로 찾은 술 — 까닭이 다른 두 추천을 위아래 두 묶음으로 나눈다. 길잡이가 하늘에서 권한 술이 있으면 그 술부터
 //   입문  맛과 상관없이 처음 마시기 좋은 바틀
-// 마셔 보고 싶어 ☆ 로 저장한 관심 바틀은 기록 탭에 있다.
+// 마셔 보고 싶어 ☆ 로 저장한 관심 바틀은 프로필 탭에 있다.
 // 이름으로 찾기는 이 목록 위에 겹쳐 연다(components/find/NameSearch). 무엇을 보여 줄지는 data/bottleGuide.ts 가 정한다.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, FlatList, ScrollView, StyleSheet, View } from 'react-native';

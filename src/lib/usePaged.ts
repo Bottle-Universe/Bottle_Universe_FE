@@ -51,8 +51,7 @@ export function usePaged<T>(name: string | null, stamp: string | number, fetchPa
       setS(next);
     }
     if (name === null) return;
-    const t = setTimeout(() => load(null), was.current ? RELOAD_MS : 0);
-    was.current = true;
+    const t = setTimeout(() => { was.current = true; load(null); }, was.current ? RELOAD_MS : 0);
     return () => clearTimeout(t);
   }, [name, stamp, load]);
   useEffect(() => () => { seq.current++; }, []); // 화면이 사라진 뒤에 온 답은 버린다

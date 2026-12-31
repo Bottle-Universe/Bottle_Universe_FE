@@ -2,7 +2,7 @@
 import { test, afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { act } from 'react';
-import { loginBody, mockFetch, reply } from '../auth/helpers.mjs';
+import { mockFetch, reply } from '../auth/helpers.mjs';
 import * as asyncStore from '../auth/stubs/async-storage.mjs';
 import { lists } from '../auth/stubs/atlas.mjs';
 import { native } from '../auth/stubs/expo.mjs';
@@ -14,7 +14,6 @@ native.BuVideo = {}; // 영상을 만들 수 있는 기기. 앱 코드를 읽기
 
 const { button, findProps, mount, press, settle, text, unmount } = await import('./mount.mjs');
 const { default: UniverseScreen } = await import('../../src/screens/UniverseScreen.tsx?flags=pub0,desc0');
-const { clearSession, setSession } = await import('../../src/auth/session.ts');
 const { BU } = await import('../../src/data/bottles.ts');
 const { setLang } = await import('../../src/i18n/index.ts');
 
@@ -25,7 +24,7 @@ const picked = (name) => findProps((p) => p.accessibilityLabel === name && p.acc
 let get;
 const sky = (n) => act(async () => { BU.resetTasted(stars(n)); get().set((s) => ({ introOn: false, dataVersion: s.dataVersion + 1 })); });
 beforeEach(async () => { setLang('ko'); asyncStore.__reset(); mockFetch(async () => reply(404, { error: { code: 'not_found' } })); get = await mount(UniverseScreen); });
-afterEach(async () => { await unmount(); await clearSession(); BU.resetTasted([]); setLang('en'); });
+afterEach(async () => { await unmount(); BU.resetTasted([]); setLang('en'); });
 
 // 화면에 놓인 차례대로의 버튼 이름
 const names = () => { const all = []; findProps((p) => { if (p.onPress && p.accessibilityLabel && !all.includes(p.accessibilityLabel)) all.push(p.accessibilityLabel); return false; }); return all; };
@@ -146,22 +145,4 @@ test('별이 없는 하늘에는 공유도 안내도 없고, 길잡이는 이름
   assert.ok(!button(SHARE) && !button('필터') && !HINT.test(text()));
   assert.ok(button('바틀 길잡이') && text().includes('바틀 길잡이'));
   assert.ok(button('별자리') && button('지구본'), '전환 버튼은 같은 자리에');
-});
-
-test('마신 별의 카드에는 하트가 있어 바로 좋아요를 켜고 끈다. 방금 기록한 별도 같은 카드다', async () => {
-  const on = () => findProps((p) => p.accessibilityLabel === '좋아요' && p.accessibilityState)?.accessibilityState.selected;
-  await unmount(); await setSession(loginBody()); get = await mount(UniverseScreen); // 기록은 로그인한 사람만 남긴다
-  await sky(3);
-  await act(async () => { get().registerTasting({ id: 'whisky_new', iso: '826', cat: 'whisky', cl: 'light', abv: 40, n: 'New Whisky', at: 9 }); });
-  await act(async () => { get().set({ birth: null }); });
-  assert.deepEqual([on(), !!button('자세히')], [false, true]);
-  const photo = () => findProps((p) => p.height && 'uri' in p && 'cat' in p)?.name;
-  assert.equal(photo(), 'New Whisky', '고른 술의 사진이 카드에');
-  await press('좋아요');
-  assert.deepEqual([on(), get().st.likes], [true, { whisky_new: 'like' }]);
-  await act(async () => { get().set({ sel: 'whisky_t0' }); });
-  assert.deepEqual([on(), photo()], [false, 'Whisky 0'], '별마다 따로');
-  await act(async () => { get().set({ sel: 'whisky_new' }); });
-  await press('좋아요');
-  assert.deepEqual([on(), get().st.likes], [false, {}]);
 });

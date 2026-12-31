@@ -1,33 +1,33 @@
-// 배지 — 다음에 받을 배지는 어디까지 왔는지를 둘레에 채워 위에, 받은 배지는 빛나는 메달로 아래에 놓는다. 프로필 탭의 '배지' 줄에서 연다.
+// 배지 — 다음에 받을 배지는 어디까지 왔는지를 둘레에 채워 위에, 받은 배지는 메달로 아래에 놓는다. 프로필 탭의 '배지' 칸에서 연다.
 // 진행은 시음 기록에서 계산한다(data/quests.ts).
 import React, { useMemo } from 'react';
 import { Animated, ScrollView, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
-import { Cosmos } from '../components/Cosmos';
-import { CheckIcon, QuestIcon } from '../components/Icons';
-import { useGrow } from '../components/Motion';
-import { CLOSE_BAR_H, Card, CloseBar, Divider, SectionHeader, T, useBarScroll } from '../components/ui';
-import { computeQuestData } from '../data/quests';
-import type { QuestRow } from '../data/quests';
-import { tr, useLang } from '../i18n';
-import { useBU } from '../state/store';
-import { C, ink, type as typography } from '../theme/tokens';
+import { computeQuestData } from '../../data/quests';
+import type { QuestRow } from '../../data/quests';
+import { tr, useLang } from '../../i18n';
+import { useBU } from '../../state/store';
+import { C, ink, type as typography } from '../../theme/tokens';
+import { useAtlasInsets } from '../../theme/useAtlasInsets';
+import { QuestIcon } from '../Icons';
+import { shelfName } from '../log/useLog';
+import { useGrow } from '../Motion';
+import { CLOSE_BAR_H, Card, CloseBar, Divider, SectionHeader, T, useBarScroll } from '../ui';
 
 const MEDAL = 48;
 
-export default function BadgesScreen() {
-  const { st, set } = useBU(), lang = useLang(), bar = useBarScroll(), { quests, questDone } = useMemo(() => computeQuestData(), [st.dataVersion, lang]);
+export function Badges({ back, onBack }: { back: string; onBack: () => void }) {
+  const { st } = useBU(), insets = useAtlasInsets(), lang = useLang(), bar = useBarScroll(), { quests, questDone } = useMemo(() => computeQuestData(), [st.dataVersion, lang]);
   const next = quests.filter((q) => !q.done).sort((a, b) => b.pct - a.pct), got = quests.filter((q) => q.done);
   return (
-    <View style={{ flex: 1, backgroundColor: C.bg }}>
-      <Cosmos />
-      <ScrollView style={{ flex: 1 }} onScroll={bar.onScroll} scrollEventThrottle={bar.scrollEventThrottle} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: CLOSE_BAR_H, paddingHorizontal: 20, paddingBottom: 48 }}>
-        <T sb accessibilityRole="header" style={{ fontSize: 28, letterSpacing: -0.6 }}>{tr('Badges', '배지')}</T>
-        <T style={{ ...typography.sub, color: C.muted, marginTop: 2 }}>{tr(`${questDone} of ${quests.length} earned`, `${quests.length}개 중 ${questDone}개를 받았어요`)}</T>
+    <View style={{ flex: 1 }}>
+      <ScrollView onScroll={bar.onScroll} scrollEventThrottle={bar.scrollEventThrottle} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: CLOSE_BAR_H - 4, paddingHorizontal: 20, paddingBottom: insets.bottom + 90 }}>
+        <T sb accessibilityRole="header" style={typography.title}>{shelfName('badges')}</T>
+        <T style={{ ...typography.sub, color: C.muted }}>{tr(`${questDone} of ${quests.length} earned`, `${quests.length}개 중 ${questDone}개를 받았어요`)}</T>
         <Group title={tr('Up next', '다음 배지')} list={next} />
         <Group title={tr('Earned', '받은 배지')} list={got} />
       </ScrollView>
-      <CloseBar onPress={() => set({ page: null })} scrolled={bar.scrolled} />
+      <CloseBar label={back} onPress={onBack} scrolled={bar.scrolled} />
     </View>
   );
 }
@@ -45,15 +45,15 @@ function Group({ title, list }: { title: string; list: QuestRow[] }) {
 function Badge({ q }: { q: QuestRow }) {
   return (
     <View accessible accessibilityLabel={`${q.name}, ${q.d}, ${q.done ? tr('earned', '받음') : `${q.cur} / ${q.max}`}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 13, paddingLeft: 16, paddingRight: 18 }}>
-      <View style={{ width: MEDAL, height: MEDAL, borderRadius: MEDAL / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: q.done ? C.accent : 'transparent' }}>
+      <View style={{ width: MEDAL, height: MEDAL, borderRadius: MEDAL / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: q.done ? C.goldSolid : 'transparent' }}>
         {!q.done && <Ring pct={q.pct} />}
-        <QuestIcon ic={q.ic} size={22} color={q.done ? C.night : ink(70)} />
+        <QuestIcon ic={q.ic} size={22} color={q.done ? C.gold : ink(70)} />
       </View>
       <View style={{ flex: 1 }}>
         <T sb numberOfLines={1} style={{ fontSize: 15.5, letterSpacing: -0.2 }}>{q.name}</T>
         <T numberOfLines={2} lineBreakStrategyIOS="hangul-word" style={{ fontSize: 13, lineHeight: 18, color: C.muted, marginTop: 2 }}>{q.d}</T>
       </View>
-      {q.done ? <CheckIcon size={16} color={C.gold} /> : <T style={{ fontFamily: 'PretendardSemiBold', fontSize: 14, color: C.muted }}>{`${q.cur} / ${q.max}`}</T>}
+      {!q.done && <T style={{ fontFamily: 'PretendardSemiBold', fontSize: 14, color: C.muted }}>{`${q.cur} / ${q.max}`}</T>}
     </View>
   );
 }

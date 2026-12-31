@@ -1,9 +1,8 @@
-// 내 취향 — 내 술의 맛에 이름("달콤한 오크파")을 붙이고 육각 그래프와 한마디로 보여 준다. 그래프에서 맛을 누르면 그 맛이 나는 내 술이 카드 아래에 놓이고, 주종을 고르면 그 주종의 모양으로 이어서 바뀐다.
+// 내 취향 — 내 술의 맛에 이름("달콤한 오크파")과 한마디를 붙이고 육각 그래프로 보여 준다. 그래프에서 맛을 누르면 그 맛이 나는 내 술이 카드 아래에 놓이고, 주종을 고르면 그 주종의 모양으로 이어서 바뀐다.
 // 무엇을 보고 어떻게 말하는지는 data/myTaste.ts 가 정한다. 맛을 아는 술이 없으면 아무것도 놓지 않는다.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import Svg, { Circle, Defs, Line, Polygon, RadialGradient, Stop } from 'react-native-svg';
-import { usePhoto } from '../../catalog/photos';
 import { BU } from '../../data/bottles';
 import type { Cat, TastedRecord } from '../../data/bottles';
 import type { Likes } from '../../data/db';
@@ -11,11 +10,12 @@ import { SIDES, basisOf, kindsOf, likeOf, reach, say, showing, strongest, tasteO
 import type { Own } from '../../data/myTaste';
 import { displayName } from '../../data/names';
 import { getLang, tr } from '../../i18n';
-import { C, ink, type as typography } from '../../theme/tokens';
-import { BottleThumb } from '../BottleDisplay';
+import { C, ink } from '../../theme/tokens';
+import { useScreenWidth } from '../../theme/useAtlasInsets';
 import { CARD_BUDDY, CardBuddy } from '../buddy/CardBuddy';
+import { COLS, GAP, Pic, cellOf } from '../log/Pic';
 import { Press, PressScale, Swap, Tone, motionReduced } from '../Motion';
-import { Card, Chip, SectionHeader, T } from '../ui';
+import { Card, SectionHeader, Segmented, T } from '../ui';
 
 const PAD = 18;
 
@@ -30,26 +30,23 @@ export function TasteCard({ own, likes, width, onOpen }: { own: Own[]; likes: Li
   const go = (c: Cat | null) => { setKind(c); setChosen(null); };
   return (
     <>
+      <Tone on={basisOf(mine)}>{(basis) => <SectionHeader title={tr('My taste', '내 취향')} right={basis} style={{ marginTop: 0 }} />}</Tone>
       <Card solid style={{ paddingVertical: PAD }}>
-        <View style={{ position: 'absolute', right: 6, top: 2 }}><CardBuddy /></View>
-        <View style={{ paddingLeft: PAD, paddingRight: CARD_BUDDY.width + 12 }}>
-          <Tone on={basisOf(mine)}>{(basis) => <T numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ ...typography.sub, lineHeight: 20, color: C.muted }}>{tr('My taste', '내 취향')} · {basis}</T>}</Tone>
+        {/* 손을 흔들며 기울 때 카드 끝에 잘리지 않을 만큼 띄운다 */}
+        <View style={{ position: 'absolute', right: 14, top: 4 }}><CardBuddy /></View>
+        <View style={{ paddingLeft: PAD, paddingRight: CARD_BUDDY.width + 20 }}>
           <Tone on={typeOf(mine)} ms={260}>{(name) => <T sb accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={{ fontSize: 26, letterSpacing: -0.6 }}>{name}</T>}</Tone>
-        </View>
-        <View style={{ marginTop: 4 }}><Graph width={width} sides={mine.sides} pick={pick} onPick={setChosen} /></View>
-        <Tone on={say(mine).full} ms={260}>
           {/* 한 줄이든 두 줄이든 같은 높이로 — 아래의 것이 오르내리지 않게 */}
-          {(words) => <View style={{ minHeight: 52, justifyContent: 'center', paddingHorizontal: 16 }}><T sb lineBreakStrategyIOS="hangul-word" style={{ fontSize: 17, lineHeight: 25, letterSpacing: -0.4, textAlign: 'center' }}>{words}</T></View>}
-        </Tone>
+          <Tone on={say(mine)} ms={260}>{(words) => <T lineBreakStrategyIOS="hangul-word" style={{ minHeight: 42, marginTop: 4, fontSize: 14.5, lineHeight: 21, letterSpacing: -0.2, color: C.muted }}>{words}</T>}</Tone>
+        </View>
+        <View style={{ marginTop: 8 }}><Graph width={width} sides={mine.sides} pick={pick} onPick={setChosen} /></View>
         {cats.length > 1 && (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 16 }} contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', gap: 8, paddingHorizontal: PAD }}>
-            <Chip label={tr('All', '전체')} on={!cat} onPress={() => go(null)} />
-            {cats.map(({ cat: c, n }) => <Chip key={c} label={`${BU.cats[c].ko} ${n}`} on={cat === c} onPress={() => go(cat === c ? null : c)} />)}
-          </ScrollView>
+          <Segmented<Cat | 'all'> role="button" value={cat ?? 'all'} options={[{ key: 'all', label: tr('All', '전체') }, ...cats.map(({ cat: c }) => ({ key: c, label: BU.cats[c].ko }))]}
+            onChange={(k) => go(k === 'all' ? null : k)} round={18} fontSize={13} padY={7} style={{ marginTop: 14, marginHorizontal: PAD }} />
         )}
       </Card>
-      <Tone on={likeOf(pick, cat)} ms={220}>{(t) => <SectionHeader title={t} style={{ marginTop: 24 }} />}</Tone>
-      <Shots id={`${cat}:${pick}`} list={showing(mine, pick, SHOTS)} width={width} onOpen={onOpen} />
+      <Tone on={likeOf(pick, cat)} ms={220}>{(t) => <SectionHeader title={t} style={{ marginTop: 26 }} />}</Tone>
+      <Shots id={`${cat}:${pick}`} list={showing(mine, pick, COLS)} onOpen={onOpen} />
     </>
   );
 }
@@ -70,7 +67,6 @@ function Graph({ width: W, sides, pick, onPick }: { width: number; sides: number
         <Svg width={W} height={H} pointerEvents="none">
           <Defs><RadialGradient id="myTaste" gradientUnits="userSpaceOnUse" cx={CX} cy={CY} r={R}><Stop offset="0" stopColor={C.gold} stopOpacity={0.06} /><Stop offset="1" stopColor={C.gold} stopOpacity={0.5} /></RadialGradient></Defs>
           <Polygon points={ring(1)} fill={ink(3)} stroke={ink(16)} strokeWidth={1} />
-          {[0.75, 0.25].map((r) => <Polygon key={r} points={ring(r)} fill="none" stroke={ink(7)} strokeWidth={1} />)}
           {SIDES.map((_, k) => { const [x, y] = spot(k, 1); return <Line key={k} x1={CX} y1={CY} x2={x} y2={y} stroke={ink(7)} strokeWidth={1} />; })}
           <Polygon points={shape(v)} fill="none" stroke={C.gold} strokeOpacity={0.12} strokeWidth={10} strokeLinejoin="round" />
           <Polygon points={shape(v)} fill="url(#myTaste)" stroke={C.gold} strokeWidth={2.2} strokeLinejoin="round" />
@@ -86,7 +82,7 @@ function Graph({ width: W, sides, pick, onPick }: { width: number; sides: number
           <View key={k} pointerEvents="box-none" style={{ position: 'absolute', ...at }}>
             <Press accessibilityRole="button" accessibilityLabel={`${s.label}, ${levelOf(sides[k])}`} accessibilityState={{ selected: k === pick }} hitSlop={8} onPress={() => onPick(k)}>
               <Tone on={k === pick}>
-                {(on) => <View style={{ height: 30, justifyContent: 'center', borderRadius: 15, paddingHorizontal: 10, backgroundColor: on ? C.accent : 'transparent' }}><T sb={on} maxFontSizeMultiplier={1.15} style={{ fontSize: 13.5, letterSpacing: -0.2, color: on ? C.night : ink(78) }}>{s.label}</T></View>}
+                {(on) => <View style={{ height: 30, justifyContent: 'center', borderRadius: 15, paddingHorizontal: 10, backgroundColor: on ? C.goldSolid : 'transparent' }}><T sb={on} maxFontSizeMultiplier={1.15} style={{ fontSize: 13.5, letterSpacing: -0.2, color: on ? C.gold : ink(78) }}>{s.label}</T></View>}
               </Tone>
             </Press>
           </View>
@@ -122,28 +118,21 @@ function useMorph(to: number[]): number[] {
 }
 
 // ── 그 맛이 나는 내 술 ── 맛이나 주종을 바꾸면 앞의 사진은 그대로 흐려지고 새 사진이 떠오른다
-const SHOTS = 3, GAP = 12, RIM = 6, NAME_H = 36; // 한 줄에 놓는 수, 사이, 사진 둘레의 상자, 이름 두 줄
-function Shots({ id, list, width, onOpen }: { id: string; list: TastedRecord[]; width: number; onOpen: (id: string) => void }) {
-  const w = (width - GAP * (SHOTS - 1)) / SHOTS, photo = Math.round(w * 1.08), [h, setH] = useState(photo + RIM * 2 + 8 + NAME_H);
+function Shots({ id, list, onOpen }: { id: string; list: TastedRecord[]; onOpen: (id: string) => void }) {
+  const cell = cellOf(useScreenWidth()), [h, setH] = useState(cell.h + 26); // 사진과 이름 한 줄
   return (
     <View style={{ height: h }}>
       <Swap id={id} dy={0} sink={0} style={{ position: 'absolute', left: 0, right: 0, top: 0 }} onLayout={(e) => setH(e.nativeEvent.layout.height)}>
-        {list.length ? <View style={{ flexDirection: 'row', gap: GAP }}>{list.map((r) => <Shot key={r.id} r={r} w={w} photo={photo} onOpen={onOpen} />)}</View> : (
-          <Card solid style={{ minHeight: photo + RIM * 2, alignItems: 'center', justifyContent: 'center', padding: 18 }}>
+        {list.length ? (
+          <View style={{ flexDirection: 'row', gap: GAP }}>
+            {list.map((r) => <PressScale key={r.id} accessibilityRole="button" accessibilityLabel={displayName(r)} onPress={() => onOpen(r.id)} style={{ width: cell.w }}><Pic r={r} h={cell.h} small /></PressScale>)}
+          </View>
+        ) : (
+          <Card solid style={{ minHeight: cell.h + 26, alignItems: 'center', justifyContent: 'center', padding: 18 }}>
             <T lineBreakStrategyIOS="hangul-word" style={{ fontSize: 14, lineHeight: 21, color: C.muted, textAlign: 'center' }}>{tr('You haven’t met one like this yet', '아직 이런 맛의 술은 만나지 않았어요')}</T>
           </Card>
         )}
       </Swap>
     </View>
-  );
-}
-
-function Shot({ r, w, photo, onOpen }: { r: TastedRecord; w: number; photo: number; onOpen: (id: string) => void }) {
-  const uri = usePhoto(r.id), name = displayName(r);
-  return (
-    <PressScale accessibilityRole="button" accessibilityLabel={name} onPress={() => onOpen(r.id)} style={{ width: w }}>
-      <View style={{ borderRadius: 18, padding: RIM, backgroundColor: C.solid }}><BottleThumb cat={r.cat} uri={uri} name={name} height={photo} /></View>
-      <T sb numberOfLines={2} lineBreakStrategyIOS="hangul-word" style={{ minHeight: NAME_H, fontSize: 13, lineHeight: 18, letterSpacing: -0.2, marginTop: 8, paddingHorizontal: 3 }}>{name}</T>
-    </PressScale>
   );
 }

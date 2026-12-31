@@ -42,18 +42,18 @@ test('좋아요한 술이 셋이면 그 술들로, 모자라면 마신 술 모�
 
 test('한 병이 아주 두드러져도 취향을 통째로 끌고 가지 않는다', () => {
   const plain = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => own(id, { floral_herbal: 0.4, peat_smoky: -0.8 }, 'beer')), smoky = own('smoky', { peat_smoky: 8.2 }, 'beer');
-  assert.equal(say(tasteOf([...plain, smoky], {})).full, '꽃·허브 향이 나는 술');
-  assert.equal(say(tasteOf([plain[0], smoky, own('s2', { peat_smoky: 6 }, 'beer')], {})).full, '피트·스모크 향이 나는 술', '여러 병이면 말한다');
+  assert.equal(say(tasteOf([...plain, smoky], {})), '꽃·허브 향이 나는 술');
+  assert.equal(say(tasteOf([plain[0], smoky, own('s2', { peat_smoky: 6 }, 'beer')], {})), '피트·스모크 향이 나는 술', '여러 병이면 말한다');
 });
 
 test('취향을 말로 — 두드러지는 향 하나와 혀로 느끼는 맛 둘까지. 두드러지지 않으면 말하지 않는다', () => {
-  const both = (over, cat = null) => { const t = { dev: dev(over), cat }; setLang('en'); const en = say(t); setLang('ko'); return [say(t).full, say(t).short, en.full]; };
-  assert.deepEqual(both({ oak_vanilla: 1.6, sweet: 1.2, body: 0.9 }), ['오크·바닐라 향이 나는\n달콤하고 묵직한 술', '달콤하고 묵직한 술', 'Sweet, full-bodied drinks\nwith oak & vanilla']);
-  assert.deepEqual(both({ fruity: 0.9, body: -2, sweet: -1.1 }, 'sake'), ['과일향이 나는\n가볍고 드라이한 사케', '가볍고 드라이한 사케', 'Light-bodied, dry sakes\nwith fruit']);
-  assert.deepEqual(both({ spicy: 1, acidity: 1.4 }), ['스파이시한 향이 나는\n새콤한 술', '새콤한 술', 'Tart drinks\nwith spice']);
-  assert.deepEqual(both({ peat_smoky: 3 }, 'whisky'), ['피트·스모크 향이 나는 위스키', '피트·스모크 향이 나는 위스키', 'Whiskies with peat & smoke']);
-  assert.deepEqual(both({ body: 1 }, 'beer'), ['묵직한 맥주', '묵직한 맥주', 'Full-bodied beers']);
-  assert.deepEqual(both({ acidity: -2, sweet: 0.4, fruity: 0.1 }), ['맛이 두루 고른 술', '맛이 두루 고른 술', 'Evenly balanced drinks'], '산미가 약한 것은 말하지 않는다');
+  const both = (over, cat = null) => { const t = { dev: dev(over), cat }; setLang('en'); const en = say(t); setLang('ko'); return [say(t), en]; };
+  assert.deepEqual(both({ oak_vanilla: 1.6, sweet: 1.2, body: 0.9 }), ['오크·바닐라 향이 나는\n달콤하고 묵직한 술', 'Sweet, full-bodied drinks\nwith oak & vanilla']);
+  assert.deepEqual(both({ fruity: 0.9, body: -2, sweet: -1.1 }, 'sake'), ['과일향이 나는\n가볍고 드라이한 사케', 'Light-bodied, dry sakes\nwith fruit']);
+  assert.deepEqual(both({ spicy: 1, acidity: 1.4 }), ['스파이시한 향이 나는\n새콤한 술', 'Tart drinks\nwith spice']);
+  assert.deepEqual(both({ peat_smoky: 3 }, 'whisky'), ['피트·스모크 향이 나는 위스키', 'Whiskies with peat & smoke']);
+  assert.deepEqual(both({ body: 1 }, 'beer'), ['묵직한 맥주', 'Full-bodied beers']);
+  assert.deepEqual(both({ acidity: -2, sweet: 0.4, fruity: 0.1 }), ['맛이 두루 고른 술', 'Evenly balanced drinks'], '산미가 약한 것은 말하지 않는다');
   assert.deepEqual([likeOf(5, 'whisky'), likeOf(1, null)], ['묵직한 위스키', '과일·꽃 향이 나는 술']);
   setLang('en');
   assert.deepEqual([likeOf(5, 'whisky'), likeOf(1, null)], ['Full-bodied whiskies', 'Fruity, floral drinks']);

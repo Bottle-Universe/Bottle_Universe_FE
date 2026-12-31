@@ -1,4 +1,4 @@
-// 사진이 없는 술에 대신 놓는 주종별 병 그림의 생성기 — assets/bottles 에 병(<주종>.png, 흐린 것은 <주종>-dim.png)과 그 뒤의 은은한 빛(-glow)을 만든다. 크롬과 playwright-core(개발 의존성)만 쓴다.
+// 사진이 없는 술에 대신 놓는 주종별 병 그림의 생성기 — assets/bottles 에 병(<주종>.png, 흐린 것은 <주종>-dim.png)과 가려 둔 술의 뒤에 두는 은은한 빛(dim-glow.png)을 만든다. 크롬과 playwright-core(개발 의존성)만 쓴다.
 //
 //   node scripts/render-bottles.mjs            assets/bottles 에 쓴다
 //   node scripts/render-bottles.mjs /tmp/look  다른 폴더에 써서 먼저 본다
@@ -23,8 +23,8 @@ const SHAPE = {
 };
 const GLASS = [[0, '#090b16', 0.94], [0.08, null, 0.94], [0.17, '#171628', 0.94], [0.73, null, 0.38], [0.94, '#181524', 0.94], [1, '#080b18', 0.94]]; // 색이 null 이면 주종 색
 
-const glow = (tint) => `
-  <defs><radialGradient id="aura"><stop offset="0" stop-color="${tint}" stop-opacity="0.35"/><stop offset="1" stop-color="${tint}" stop-opacity="0"/></radialGradient></defs>
+const glow = `
+  <defs><radialGradient id="aura"><stop offset="0" stop-color="${muted}" stop-opacity="0.35"/><stop offset="1" stop-color="${muted}" stop-opacity="0"/></radialGradient></defs>
   <circle cx="180" cy="120" r="90" fill="url(#aura)"/>`;
 const bottle = (tint, shape) => `
   <defs><linearGradient id="glass" x1="0%" x2="100%" y1="0%" y2="0%">${GLASS.map(([at, color, alpha]) => `<stop offset="${at}" stop-color="${color ?? tint}" stop-opacity="${alpha}"/>`).join('')}</linearGradient></defs>
@@ -53,7 +53,6 @@ const draw = async (name, inside, scale) => {
 for (const [cat, shape] of Object.entries(SHAPE)) {
   await draw(cat, bottle(token(cat), shape), SHARP);
   await draw(`${cat}-dim`, bottle(muted, shape), SHARP);
-  await draw(`${cat}-glow`, glow(token(cat)), SOFT);
 }
-await draw('dim-glow', glow(muted), SOFT);
+await draw('dim-glow', glow, SOFT);
 await browser.close();

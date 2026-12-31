@@ -11,7 +11,7 @@ const settled = (id: string): boolean => { const had = photoBook.get(id); return
 // 받지 못한 사진 — 그새 주소가 바뀌었을 수 있으니 다음에 다시 묻는다
 export const lostPhoto = (uri: string): void => photoBook.doubt((_, url, age) => url === uri && age > HOUR);
 
-// 사진이 많은 화면(시음 달력, 도감의 줄)에서도 서버에는 셋까지만 한꺼번에 묻는다. 자리가 나면 나중에 물은 것, 곧 지금 보고 있는 화면의 사진부터
+// 사진이 많은 화면(시음 달력, 마신 술의 목록)에서도 서버에는 셋까지만 한꺼번에 묻는다. 자리가 나면 나중에 물은 것, 곧 지금 보고 있는 화면의 사진부터
 const AT_ONCE = 3, waiting: (() => void)[] = [];
 let asking = 0;
 async function inTurn<T>(ask: () => Promise<T>): Promise<T> {

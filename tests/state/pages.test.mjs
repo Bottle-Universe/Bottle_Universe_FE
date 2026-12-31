@@ -48,21 +48,19 @@ test('화면은 쌓인다 — 목록 위에 상세를 열면 목록은 밑에 �
 });
 
 test('상세를 여는 동안 밑의 화면은 멈춰 있고, 돌아오면 지금 상태를 보여 준다', async () => {
-  const list = [['392', 'sake'], ['826', 'whisky'], ['840', 'whisky'], ['056', 'beer'], ['250', 'wine'], ['276', 'beer']].map(([iso, cat], i) => ({ id: `t${i}`, n: `T${i}`, iso, cat, cl: 'light', abv: 40, at: i + 1 }));
-  const drunk = (n) => act(async () => { BU.resetTasted(list.slice(0, n)); });
+  const named = (name) => ({ profile: { name, joined: 1 } });
   get = await mount(Pages);
-  await drunk(1);
-  await go((s) => ({ introOn: false, page: 'badges', dataVersion: s.dataVersion + 1 }));
-  assert.ok(text().includes('7개 중 1개를 받았어요'), text());
-  await go({ page: 'detail', detailId: list[0].id });
-  assert.ok(text().includes('7개 중 1개를 받았어요') && text().includes('리뷰 쓰기'), `배지 위에 상세가 있다: ${text()}`);
+  await go({ introOn: false, page: 'settings', ...named('별지기') });
+  assert.ok(text().includes('별지기'), text());
+  await act(async () => { BU.resetTasted([{ id: 't0', n: 'T0', iso: '826', cat: 'whisky', cl: 'light', abv: 40, at: 1 }]); });
+  await go((s) => ({ page: 'detail', detailId: 't0', dataVersion: s.dataVersion + 1 }));
+  assert.ok(text().includes('별지기') && text().includes('리뷰 쓰기'), `설정 위에 상세가 있다: ${text()}`);
   const under = findProps((p) => p.accessibilityElementsHidden === true && p.pointerEvents === 'none' && 'importantForAccessibility' in p);
   assert.ok(under, '가려진 화면은 누르거나 읽을 수 없다');
-  await drunk(6);
-  await go((s) => ({ dataVersion: s.dataVersion + 1 }));
-  assert.ok(text().includes('7개 중 1개를 받았어요'), '밑에서는 다시 그리지 않는다');
-  await go({ page: 'badges' });
-  assert.ok(text().includes('7개 중 3개를 받았어요') && !text().includes('7개 중 1개를 받았어요'), text());
+  await go(named('달지기'));
+  assert.ok(text().includes('별지기') && !text().includes('달지기'), '밑에서는 다시 그리지 않는다');
+  await go({ page: 'settings' });
+  assert.ok(text().includes('달지기') && !text().includes('별지기'), text());
   await go({ page: null });
   assert.equal(text().trim(), '');
 });

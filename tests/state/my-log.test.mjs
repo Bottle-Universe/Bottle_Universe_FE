@@ -1,9 +1,8 @@
-// 내 기록의 계산(src/data/myLog.ts) — 술병에 담기는 높이, 숫자 이야기, 달력, 나다운 술과 의외인 술. 화면은 log.test.mjs. 실행: npm run test:state
+// 내 기록의 계산(src/data/myLog.ts) — 숫자로 본 기록, 술병에 담기는 높이, 달력, 나다운 술과 의외인 술. 화면은 stories·calendar·me-cards.test.mjs. 실행: npm run test:state
 import { test, afterEach, beforeEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { ageOf, dayName, daysOf, farOf, kmOf, monthName, monthOf, mostly, pairOf, pour, sinceOf, spanOf, storiesOf, vintageOf, weeksOf } from '../../src/data/myLog.ts';
-import { kindsOf } from '../../src/data/myTaste.ts';
+import { ageOf, dayName, daysOf, farOf, kmOf, monthName, monthOf, pairOf, pour, spanOf, storiesOf, vintageOf, weeksOf } from '../../src/data/myLog.ts';
 import { originOf } from '../../src/three/places.ts';
 import { setLang } from '../../src/i18n/index.ts';
 import { FLAVOR_AXES } from '../../src/reviews/axes.ts';
@@ -17,13 +16,16 @@ let made = 0;
 const rec = (over = {}) => ({ id: `r${++made}`, n: `r${made}`, cat: 'whisky', cl: 'sherry', abv: 43, iso: null, at: day(2026, 12, 1), ...over });
 const both = (f) => { const ko = f(); setLang('en'); const en = f(); setLang('ko'); return [ko, en]; };
 
-test('자주 만난 주종을 한마디로 — 똑같이 만났으면 똑같다고 하고, 하나뿐이면 시작했다고 한다', () => {
-  const words = (counts) => both(() => mostly(kindsOf(Object.entries(counts).flatMap(([cat, n]) => Array.from({ length: n }, () => rec({ cat }))))));
-  assert.deepEqual(words({ whisky: 4, wine: 3, beer: 3, sake: 1 }), ['위스키를 가장 자주 만났어요', 'You’ve met whisky most often']);
-  assert.deepEqual(words({ wine: 2, whisky: 2, beer: 1 }), ['와인과 위스키를 똑같이 만났어요', 'Wine and whisky, neck and neck']);
-  assert.deepEqual(words({ sake: 2, beer: 2, wine: 2, whisky: 1 }), ['골고루 만났어요', 'A little of everything']);
-  assert.deepEqual(words({ beer: 1 }), ['맥주로 시작했어요', 'You started with beer']);
-  assert.deepEqual([words({ wine: 3 }), words({ sake: 3 })], [['지금까지 모두 와인이에요', 'It’s been all wine so far'], ['지금까지 모두 사케예요', 'It’s been all sake so far']]);
+test('자주 만난 주종 — 똑같이 만났으면 나란히 적고, 셋 이상이 같으면 골고루. 한 가지뿐이면 가장 자주라고 하지 않는다', () => {
+  const words = (counts) => {
+    const list = Object.entries(counts).flatMap(([cat, n]) => Array.from({ length: n }, (_, i) => rec({ cat, n: `${cat} ${i}` })));
+    return both(() => { const s = storiesOf(list).find((x) => x.key === 'kinds'); return [s.title, s.num + s.unit, s.note]; });
+  };
+  assert.deepEqual(words({ whisky: 4, wine: 3, beer: 3, sake: 1 }), [['가장 자주 만난 술', '위스키', '11개 중 4개'], ['Met most often', 'Whisky', '4 of 11']]);
+  assert.deepEqual(words({ wine: 2, whisky: 2, beer: 1 }), [['가장 자주 만난 술', '와인·위스키', '2개씩'], ['Met most often', 'Wine·Whisky', '2 each']]);
+  assert.deepEqual(words({ sake: 2, beer: 2, wine: 2, whisky: 1 }), [['가장 자주 만난 술', '골고루', '사케·와인·맥주 2개씩'], ['Met most often', 'A mix', 'Sake·Wine·Beer 2 each']]);
+  assert.deepEqual(words({ beer: 1 }), [['시작은', '맥주', 'beer 0'], ['It began with', 'Beer', 'beer 0']]);
+  assert.deepEqual(words({ wine: 3 }), [['지금까지 모두', '와인', '3개'], ['All so far', 'Wine', '3 bottles']]);
 });
 
 test('술병에 담기는 높이는 병 수에 비례한다. 한두 병뿐인 주종도 이름이 들어갈 높이는 되고, 모두 더하면 병에 꼭 맞는다', () => {
@@ -66,13 +68,13 @@ test('거리는 큰 수일수록 큰 단위로 줄여 적는다', () => {
   assert.deepEqual([say(8743), say(25_960), say(302_851), say(1_234_567)], [['8,700 km', '8,700 km'], ['2.6만 km', '26K km'], ['30만 km', '303K km'], ['123만 km', '1.2M km']]);
 });
 
-test('숫자 이야기는 할 말이 있는 것만, 늘 같은 차례로', () => {
+test('숫자로 본 기록은 할 말이 있는 것만, 늘 같은 차례로', () => {
   const keys = (list) => storiesOf(list).map((s) => s.key), story = (list, key) => storiesOf(list).find((s) => s.key === key), scotch = (n) => Array.from({ length: n }, () => rec({ iso: '826' }));
   const aged = [rec({ n: 'A 12 Year Old' }), rec({ n: 'B 18 Year Old' }), rec({ n: 'C' })], wines = [rec({ cat: 'wine', n: 'Barolo 2015' }), rec({ cat: 'wine', n: 'Rioja 1998' }), rec({ cat: 'wine', n: 'House red' })];
-  assert.deepEqual([keys([]), keys([rec({ iso: '410' })]), keys([...wines, ...aged, ...scotch(2)])], [[], [], ['oak', 'far', 'old']], '가까운 곳의 한 병은 할 말이 없다');
+  assert.deepEqual([keys([]), keys([rec({ iso: '410' })]), keys([...wines, ...aged, ...scotch(2)])], [[], ['kinds'], ['oak', 'far', 'old', 'kinds']], '가까운 곳의 한 병은 거리로 할 말이 없다');
   assert.deepEqual([story(aged, 'oak').num, story(aged, 'oak').unit, story(aged, 'oak').note], ['30', '년', '내 위스키 2병의 나이를 더하면']);
   assert.equal(story(aged.slice(0, 1), 'oak').note, 'A 12 Year Old', '한 병뿐이면 그 이름을 적는다');
-  assert.deepEqual([story(wines, 'old').num, story(wines, 'old').of, keys(wines.slice(0, 1))], ['1998', wines[1], []], '견줄 와인이 없으면 가장 오래됐다고 하지 않는다');
+  assert.deepEqual([story(wines, 'old').num, story(wines, 'old').of, keys(wines.slice(0, 1))], ['1998', wines[1], ['kinds']], '견줄 와인이 없으면 가장 오래됐다고 하지 않는다');
   const notes = [scotch(4), scotch(50), scotch(100)].map((l) => story(l, 'far')); // 달까지 38만 4,400 km, 영국에서 서울까지 약 8,900 km
   assert.match(notes[0].note, /^달까지 가는 길의 9%$/);
   assert.ok(Math.abs(notes[0].part - farOf(scotch(4)) / 384_400) < 1e-9);
@@ -92,7 +94,6 @@ test('첫 기록부터 이번 달까지 넘겨 본다. 날짜를 모르는 기�
   const list = [rec({ at: day(2026, 10, 3) }), rec({ at: day(2026, 3, 30) }), rec({ at: undefined })], m = (n) => monthOf(day(2026, n, 1));
   assert.deepEqual([spanOf(list), spanOf(list.slice(2)), spanOf([])], [{ from: m(3), till: m(12), last: m(10) }, null, null]);
   assert.equal(spanOf([rec({ at: day(2027, 2, 1) })]).till, monthOf(day(2027, 2, 1)), '기기의 시계보다 앞선 기록도 볼 수 있다');
-  assert.deepEqual([both(() => sinceOf(list)), sinceOf(list.slice(2)), sinceOf([])], [['2026년 3월', 'March 2026'], null, null]);
 });
 
 test('같은 날의 술은 한 칸에, 먼저 기록한 것부터', () => {

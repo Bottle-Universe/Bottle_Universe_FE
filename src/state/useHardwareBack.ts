@@ -47,7 +47,7 @@ export function backStep(
     if (s.uniMode === 'globe') { set({ uniMode: 'space' }); return true; }
   }
   if (s.liking) { set({ tab: 'find' }); return true; } // 좋아요 고르기를 연 탐색 탭으로
-  if (s.shelf) { set({ tab: 'acct' }); return true; } // 기록 탭의 한 갈래를 연 프로필 탭으로
+  if (s.shelf) { set({ shelf: null }); return true; } // 열어 둔 전체 목록을 닫고 그 탭의 첫 화면으로
   if (s.tab === 'find' && s.finding) { set({ finding: null }); return true; } // 이름 검색이나 길잡이가 권한 술을 닫고 추천으로
   if (s.tab !== 'universe') { set({ tab: 'universe' }); return true; }
   return false;

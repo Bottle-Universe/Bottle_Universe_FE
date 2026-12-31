@@ -4,7 +4,7 @@
 // before 는 받은 리뷰를 화면에 놓기 바로 앞에 부른다 — 리뷰가 부드럽게 들어오고 바뀌게 할 때 쓴다.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Review, ReviewError, canReview, reviewApi } from './api';
-import { keepRating } from './mine';
+import { keepRating, wroteReview } from './mine';
 import { isSyncableId } from '../collection/api';
 
 const POLL_MS = 4000;
@@ -23,7 +23,7 @@ export function useMyReview(productId: string | null, enabled: boolean, before?:
   const signedIn = canReview();
   const syncable = isSyncableId(productId);
   const [review, setReview] = useState<Review | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(!!productId && syncable && enabled && signedIn); // 처음 그릴 때부터 — 받기 전에 '리뷰 없음'이 스치지 않게
   const [error, setError] = useState<unknown>(null);
   const seq = useRef(0); // 마지막으로 반영한 요청 순번 — 이보다 오래된 응답은 버린다
   const [tick, setTick] = useState(0);
@@ -81,5 +81,6 @@ export function useMyReview(productId: string | null, enabled: boolean, before?:
 
   const reload = useCallback(() => setTick((t) => t + 1), []);
 
-  return { review, loading, error, signedIn, reload, apply };
+  // 쓴 적이 없는 바틀인 줄 이미 알면 기다리지 않는다. 답은 그래도 받아, 다른 기기에서 쓴 리뷰가 있으면 바꿔 보여 준다
+  return { review, loading: loading && !(productId && wroteReview(productId) === false), error, signedIn, reload, apply };
 }

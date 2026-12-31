@@ -50,17 +50,18 @@ const read = (n) => (!n ? '' : n.nodeType === 3 ? n.nodeValue : [n._text, ...(n.
 export const text = () => read(box).replace(/\u2060/g, ''); // 줄바꿈만 막는 보이지 않는 글자는 뺀다
 
 const words = (v) => (typeof v === 'string' ? v : Array.isArray(v) ? v.map(words).join('') : v?.props ? words(v.props.children) : '');
-// ok 에 맞는 컴포넌트의 props 를 놓인 차례대로. 맞은 것의 안쪽은 더 보지 않는다
-function* hits(ok, f = box[Object.keys(box).find((k) => k.startsWith('__reactContainer$'))].stateNode.current) {
+// ok 에 맞는 컴포넌트의 props 를 놓인 차례대로. 맞은 것의 안쪽은 더 보지 않는다. live 면 다른 것에 가려 거둬 둔 곳은 건너뛴다
+function* hits(ok, live = false, f = box[Object.keys(box).find((k) => k.startsWith('__reactContainer$'))].stateNode.current) {
   for (; f; f = f.sibling) {
+    if (live && f.memoizedProps?.accessibilityElementsHidden) continue;
     if (f.memoizedProps && ok(f.memoizedProps)) yield f.memoizedProps;
-    else yield* hits(ok, f.child);
+    else yield* hits(ok, live, f.child);
   }
 }
 export const findProps = (ok) => hits(ok).next().value ?? null; // 첫 번째 것(없으면 null)
 export const allProps = (ok) => [...hits(ok)];
-// 접근성 이름이나 버튼 글자가 name 인 것을 찾는다(없으면 null)
-export const button = (name) => findProps((p) => p.onPress && !p.disabled && [p.accessibilityLabel, p.label, words(p.children)].includes(name));
+// 접근성 이름이나 버튼 글자가 name 인 것을 찾는다(없으면 null). 가려져 있는 것은 치지 않는다
+export const button = (name) => hits((p) => p.onPress && !p.disabled && [p.accessibilityLabel, p.label, words(p.children)].includes(name), true).next().value ?? null;
 export async function press(name) {
   const hit = button(name);
   assert.ok(hit, `버튼 없음: ${name}\n화면: ${text()}`);

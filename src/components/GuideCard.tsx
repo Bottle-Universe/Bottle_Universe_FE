@@ -15,13 +15,9 @@ import { useBU, isMember } from '../state/store';
 import { openAuthPatch, recordLabel } from '../state/authNav';
 import { C, NEON } from '../theme/tokens';
 import { BottleThumb } from './BottleDisplay';
-import { Btn, KEEP_WORDS, T } from './ui';
-import { keepUnits, tr } from '../i18n';
-
-// 속 빈 별 — 추천을 뜻하는 표시. 하늘의 모양과 같은 고리
-export function HollowDot({ color, size = 11 }: { color: string; size?: number }) {
-  return <View style={{ width: size, height: size, borderRadius: size / 2, borderWidth: 1.6, borderColor: color }} />;
-}
+import { PHOTO_H, StarCard, cardLine } from './StarCard';
+import { T } from './ui';
+import { tr } from '../i18n';
 
 // front = 우주 화면이 맨 앞에 있는지
 export default function GuideCard({ guide: g, front, close }: { guide: Guide; front: boolean; close: React.ReactNode }) {
@@ -63,25 +59,17 @@ export default function GuideCard({ guide: g, front, close }: { guide: Guide; fr
   const name = displayName(g.names), orig = originalName(g.names);
   return (
     <View accessibilityLiveRegion="polite">
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <HollowDot color={NEON[g.cat]} />
-        <T style={{ fontSize: 12, color: C.muted, flex: 1 }}>{tr('Suggested', '추천')} · {BU.cats[g.cat].ko}</T>
-        {close}
-      </View>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 4 }}>
-        <View style={{ flex: 1 }}>
-          <T sb lineBreakStrategyIOS="hangul-word" style={[KEEP_WORDS, { fontSize: 20, lineHeight: 26 }]}>{keepUnits(name)}</T>
-          {!!orig && <T numberOfLines={1} style={{ fontSize: 12.5, lineHeight: 17, color: C.neutral400 }}>{orig}</T>}
-          <T style={{ fontSize: 14, lineHeight: 20, marginTop: 5, color: C.muted }}>{guideReason(g)}</T>
-        </View>
-        <View style={{ width: 60 }}>
-          <BottleThumb key={g.id} cat={g.cat} uri={info?.imageUrl ?? g.product.image_url} name={name} height={78} />
-        </View>
-      </View>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 14 }}>
-        <Btn kind="primary" disabled={busy} label={busy ? tr('Adding…', '별로 만드는 중…') : recordLabel(member, tr('I’ve had this', '마셔봤어요'))} onPress={taste} />
-        <Btn kind="secondary" disabled={busy} label={tr('Details', '자세히')} onPress={detail} />
-      </View>
+      <StarCard
+        kind={tr('Suggested', '추천') + ' · ' + BU.cats[g.cat].ko} color={NEON[g.cat]} name={name} close={close}
+        photo={<BottleThumb key={g.id} cat={g.cat} uri={info?.imageUrl ?? g.product.image_url} name={name} height={PHOTO_H} />}
+        buttons={[
+          { kind: 'primary', disabled: busy, label: busy ? tr('Adding…', '별로 만드는 중…') : recordLabel(member, tr('I’ve had this', '마셔봤어요')), onPress: taste },
+          { disabled: busy, label: tr('Details', '자세히'), onPress: detail },
+        ]}
+      >
+        {!!orig && <T numberOfLines={1} style={{ ...cardLine, color: C.neutral400 }}>{orig}</T>}
+        <T style={cardLine}>{guideReason(g)}</T>
+      </StarCard>
     </View>
   );
 }

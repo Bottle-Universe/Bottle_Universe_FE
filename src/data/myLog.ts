@@ -1,30 +1,29 @@
-// myLog.ts — 내 기록. 시음 기록을 이야기로 바꾼다: 자주 만난 주종, 숫자 이야기(오크통에서 보낸 시간·건너온 거리·오래된 빈티지), 달력, 나다운 술과 의외인 술.
-// 기록에 적힌 이름·산지·날짜와 향미 점수만으로 계산하고, 알 수 없는 것은 짐작하지 않고 뺀다. 화면(기록 탭의 달력, 프로필 탭의 카드)과 분리해 테스트한다.
+// myLog.ts — 내 기록. 시음 기록을 이야기로 바꾼다: 숫자로 본 기록(오크통에서 보낸 시간·건너온 거리·오래된 빈티지·자주 만난 주종)과 달력은 기록 탭에, 나다운 술과 의외인 술은 프로필 탭에 놓인다.
+// 기록에 적힌 이름·산지·날짜와 향미 점수만으로 계산하고, 알 수 없는 것은 짐작하지 않고 뺀다. 화면과 분리해 테스트한다.
 import { BU } from './bottles';
 import type { Cat, TastedRecord } from './bottles';
+import { kindsOf } from './myTaste';
 import type { MyTaste } from './myTaste';
 import { displayName, listName } from './names';
 import { toward } from './scores';
-import { getLang, josa, locale, tr } from '../i18n';
+import { getLang, locale, tr } from '../i18n';
 import { originOf } from '../three/places';
 
 const names = (r: TastedRecord) => [r.n, r.ne, r.nk].filter((s): s is string => !!s);
 
-// 첫 기록을 남긴 달 — "2026년 3월"
-export function sinceOf(records: readonly TastedRecord[]): string | null {
-  const first = Math.min(...records.flatMap((r) => r.at || []));
-  return Number.isFinite(first) ? new Date(first).toLocaleDateString(locale(), { year: 'numeric', month: 'long' }) : null;
-}
-
-// ── 술병 그래프 ──
+// ── 숫자로 본 기록 ── 할 말이 있는 것만 카드가 된다. num 은 크게 적는 수(kinds 는 주종의 이름), part 는 달까지 온 몫, of 는 누르면 열리는 술, kinds 는 술병에 담을 것
 export type Kinds = { cat: Cat; n: number }[];
-// 어떤 주종을 자주 만났는지 한마디로. 똑같이 만났으면 똑같다고 한다
-export function mostly(kinds: Kinds): string {
-  const [a, b, c] = kinds.map((k) => ({ n: k.n, name: BU.cats[k.cat].ko, low: BU.cats[k.cat].ko.toLowerCase() }));
-  if (!b) return a.n === 1 ? tr(`You started with ${a.low}`, `${a.name}${josa(a.name, '으로', '로')} 시작했어요`) : tr(`It’s been all ${a.low} so far`, `지금까지 모두 ${a.name}${josa(a.name, '이에요', '예요')}`);
-  if (c?.n === a.n) return tr('A little of everything', '골고루 만났어요');
-  if (b.n === a.n) return tr(`${a.name} and ${b.low}, neck and neck`, `${a.name}${josa(a.name, '과', '와')} ${b.name}${josa(b.name, '을', '를')} 똑같이 만났어요`);
-  return tr(`You’ve met ${a.low} most often`, `${a.name}${josa(a.name, '을', '를')} 가장 자주 만났어요`);
+export interface Story { key: 'oak' | 'far' | 'old' | 'kinds'; title: string; num: string; unit: string; note: string; part?: number; of?: TastedRecord; kinds?: Kinds }
+
+// 자주 만난 주종 — 똑같이 만났으면 나란히 적고, 셋 이상이 같으면 골고루. 한 가지뿐이면 가장 자주라고 하지 않는다
+function often(records: readonly TastedRecord[]): Story | null {
+  const kinds = kindsOf(records), top = kinds.filter((k) => k.n === kinds[0].n).map((k) => BU.cats[k.cat].ko), n = kinds[0]?.n, all = top.join('·');
+  const say = (title: string, num: string, note: string): Story => ({ key: 'kinds', title, num, unit: '', note, kinds }), each = tr(`${n} each`, `${n}개씩`);
+  if (!n) return null;
+  if (kinds.length === 1) return n === 1 ? say(tr('It began with', '시작은'), all, displayName(records[0])) : say(tr('All so far', '지금까지 모두'), all, tr(`${n} bottles`, `${n}개`));
+  const title = tr('Met most often', '가장 자주 만난 술');
+  if (top.length > 2) return say(title, tr('A mix', '골고루'), `${all} ${each}`);
+  return say(title, all, top.length > 1 ? each : tr(`${n} of ${records.length}`, `${records.length}개 중 ${n}개`));
 }
 // 병에 담긴 술의 높이(모두 더하면 room) — 병 수에 비례한다. 한두 병뿐인 주종도 이름이 들어가게 적어도 least 만큼은 준다
 export function pour(counts: readonly number[], room: number, least: number): number[] {
@@ -37,9 +36,6 @@ export function pour(counts: readonly number[], room: number, least: number): nu
     rest = rest.filter((i) => !thin.includes(i));
   }
 }
-
-// ── 숫자 이야기 ── 할 말이 있는 것만 카드가 된다
-export interface Story { key: 'oak' | 'far' | 'old'; title: string; num: string; unit: string; note: string; part?: number; of?: TastedRecord }
 
 // 위스키의 나이 — 이름에 연수가 적힌 것만. 숫자만 있으면(배치 번호, 캐스크 번호) 나이로 보지 않는다
 const AGE = /(?<!\d)(\d{1,2})[ -]?(?:years?\b|yrs?\b|y\.?o\b|년|年)/i;
@@ -88,7 +84,7 @@ function far(records: readonly TastedRecord[]): Story | null {
   return { key: 'far', title: tr('Traveled to reach Seoul', '서울까지 건너온 거리'), num, unit, part: Math.min(1, part),
     note: part < 1 ? tr(`${p}% of the way to the Moon`, `달까지 가는 길의 ${p}%`) : part < 2 ? tr('All the way to the Moon, and more', '달까지 가고도 남는 거리') : tr(`${Math.floor(part)} trips to the Moon`, `달까지 ${Math.floor(part)}번 갈 거리`) };
 }
-export const storiesOf = (records: readonly TastedRecord[]): Story[] => [oak(records), far(records), old(records)].filter((s): s is Story => !!s);
+export const storiesOf = (records: readonly TastedRecord[]): Story[] => [oak(records), far(records), old(records), often(records)].filter((s): s is Story => !!s);
 
 // ── 시음 달력 ── 달은 해마다 열두 달씩 이어서 센 번호로 다룬다 — 이웃한 달로 넘기고 견주기 쉽다
 export const monthOf = (t: number): number => { const d = new Date(t); return d.getFullYear() * 12 + d.getMonth(); };
@@ -96,6 +92,11 @@ const dateIn = (m: number, day = 1) => new Date(Math.floor(m / 12), m % 12, day)
 // "10월", 올해가 아니면 "2025년 10월"
 export const monthName = (m: number): string => dateIn(m).toLocaleDateString(locale(), { month: 'long', ...(dateIn(m).getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) });
 export const dayName = (m: number, day: number): string => dateIn(m, day).toLocaleDateString(locale(), { month: 'long', day: 'numeric' });
+// 상세와 우주의 별 카드에 적는 시음한 날 — "✦ 2026년 12월 13일 시음"
+export function tastedDay(at: number): string {
+  const day = new Date(at).toLocaleDateString(locale(), { year: 'numeric', month: 'short', day: 'numeric' });
+  return tr(`✦ Tasted ${day}`, `✦ ${day} 시음`);
+}
 // 한 줄에 이레씩, 일요일부터. 그 달이 아닌 칸은 null
 export function weeksOf(m: number): (number | null)[][] {
   const lead = dateIn(m).getDay(), days = dateIn(m + 1, 0).getDate();
@@ -107,8 +108,8 @@ export function spanOf(records: readonly TastedRecord[]): { from: number; till: 
   return all.length ? { from: Math.min(...all), till: Math.max(last, monthOf(Date.now())), last } : null;
 }
 // 그 달에 기록한 날마다 그날의 술 — 먼저 기록한 것부터
-export function daysOf(records: readonly TastedRecord[], m: number): Map<number, TastedRecord[]> {
-  const days = new Map<number, TastedRecord[]>();
+export function daysOf<R extends TastedRecord>(records: readonly R[], m: number): Map<number, R[]> {
+  const days = new Map<number, R[]>();
   records.filter((r) => r.at && monthOf(r.at) === m).sort((a, b) => a.at! - b.at!).forEach((r) => { const d = new Date(r.at!).getDate(); days.set(d, [...(days.get(d) ?? []), r]); });
   return days;
 }

@@ -23,11 +23,13 @@ export const C = {
   gold: '#ffc98e',
   goldSoft: 'rgba(255,201,142,0.3)',
   goldTint: 'rgba(255,214,170,0.13)',
+  goldSolid: '#3a3028', // 옅은 금색을 밤하늘 위에 놓은 색 그대로 — 버튼 안에 뒤의 별이 점처럼 비치지 않게
   green: '#83dfbd',
   sea: '#101b31',
   land: '#253149',
   border: '#8594ad',
   unkInk: '#cad5e5',
+  mat: 'rgba(65,45,5,0.2)', // 흰 종이에 놓은 술 사진을 통째로 덮는 옅은 색 — 흰 바탕이 차분한 종이색(#d9d5cd)이 된다
 } as const;
 
 // 카테고리 색 — 다크 위 브라이트 (칩·점·통계 공용)

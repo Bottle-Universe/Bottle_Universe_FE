@@ -1,4 +1,4 @@
-// 글자 탭 — 한 화면을 몇 갈래로 나눈다. 탐색의 추천·입문, 기록의 도감·달력·리뷰·관심.
+// 글자 탭 — 한 화면을 몇 갈래로 나눈다. 탐색의 추천·입문.
 // 떠 있는 버튼 대신 글자에 밑줄만 긋는다. 밑줄은 고른 글자 아래로 미끄러져 옮겨 가며 그 너비가 된다.
 import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Pressable, ScrollView, View } from 'react-native';
