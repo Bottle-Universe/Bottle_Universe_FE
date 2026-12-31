@@ -131,7 +131,7 @@ test('관심 — 마셔 보고 싶은 술을 개수와 함께 본다. 하트와 
   await press('관심'); await settle();
   assert.deepEqual([cells(), picked('관심'), picked('도감')], [['srv_1 srv_2 srv_3'], true, false]);
   assert.ok(text().includes('마셔 보고 싶은 술 4개') && text().includes('관심 바틀 1') && !button('관심 바틀 1 좋아요') && !button('이름순으로 보기') && !button('전체'), text());
-  assert.equal(rows()[0].cells[0].photo, 'https://x/1.jpg', '사진 주소는 목록과 함께 받아 따로 묻지 않는다');
+  assert.ok(findProps((p) => p.source === 'https://x/1.jpg') && !asked.some((c) => c.path === '/v1/products/srv_1'), '사진 주소는 목록과 함께 받아 따로 묻지 않는다');
   await press('더 보기');
   assert.deepEqual([cells(), !!button('더 보기')], [['srv_1 srv_2 srv_3', 'srv_4'], false]);
   await press('기록 검색'); await type('기록 검색', '바틀 4');

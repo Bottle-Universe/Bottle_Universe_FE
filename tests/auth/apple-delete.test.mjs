@@ -34,6 +34,7 @@ const { setAuthHttpTimeoutForTest } = await import('../../src/auth/api.ts');
 const { clearSession, getSession, setSession } = await import('../../src/auth/session.ts');
 const { db } = await import('../../src/data/db.ts');
 const { track, readEvents, clearEvents } = await import('../../src/analytics/events.ts');
+const { answers, photoBook } = await import('../../src/catalog/kept.ts');
 const { setAiConsent, setAiConsentScope, getAiConsent, __resetAiConsentForTest } = await import('../../src/legal/aiConsent.ts');
 const { setLang } = await import('../../src/i18n/index.ts');
 
@@ -374,9 +375,10 @@ test('[2차 3번] 204 이후 저장소/임시파일 삭제 실패 시 cleanup �
   await new Promise((r) => setTimeout(r, 10));
   fsStub.files.add('file:///tmp/stuck-capture.jpg');
   await trackTempFileUri(uid, 'file:///tmp/stuck-capture.jpg');
+  for (const [key, kept] of [['bu:photos', photoBook], ['bu:answers', answers]]) { kept.put('p:beer_0290', 'x'); asyncStore.store.set(key, '[]'); } // 찾아본 상품
 
   secure.control.failDelete = true;
-  asyncStore.failRemoveKeys.add(`bu:tasted:${uid}`);
+  asyncStore.failRemoveKeys.add(`bu:tasted:${uid}`); asyncStore.failRemoveKeys.add('bu:photos');
   fsStub.failDelete.add('file:///tmp/stuck-capture.jpg');
 
   mockFetch(async () => new Response(null, { status: 204 }));
@@ -397,6 +399,7 @@ test('[2차 3번] 204 이후 저장소/임시파일 삭제 실패 시 cleanup �
   assert.deepEqual(await db.getTasted(uid), []);
   assert.deepEqual(await readEvents(), []);
   assert.equal(asyncStore.store.has('bu:events'), false);
+  assert.deepEqual([asyncStore.store.has('bu:photos'), asyncStore.store.has('bu:answers'), photoBook.get('p:beer_0290'), answers.get('p:beer_0290')], [false, false, null, null]);
   assert.equal(asyncStore.store.has(`bu:ai-consent:v2:user:${uid}`), false);
   assert.equal(fsStub.files.has('file:///tmp/stuck-capture.jpg'), false);
   assert.equal(asyncStore.store.has(`bu:temp-files:v1:${uid}`), false);

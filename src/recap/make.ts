@@ -4,7 +4,7 @@ import { Asset } from 'expo-asset';
 import { Directory, File, Paths } from 'expo-file-system';
 import { GLView } from 'expo-gl';
 import Native from '../../modules/bu-video';
-import { getProduct } from '../catalog/api';
+import { photoOf } from '../catalog/photos';
 import type { TastedRecord } from '../data/bottles';
 import type { Likes } from '../data/db';
 import { tr } from '../i18n';
@@ -46,7 +46,7 @@ const local = async (file: number) => (await Asset.fromModule(file).downloadAsyn
 // 상품 사진을 내려받는다. 없거나 늦으면 null — 영상 만들기가 네트워크를 오래 기다리지 않는다
 const fetchPhoto = (into: Directory) => async (id: string): Promise<string | null> => {
   const get = async () => {
-    const url = (await getProduct(id)).imageUrl;
+    const url = await photoOf(id);
     return url?.startsWith('https://') ? (await File.downloadFileAsync(url, new File(into, `${id.replace(/\W/g, '_')}.img`), { idempotent: true })).uri : null;
   };
   let late: ReturnType<typeof setTimeout>;

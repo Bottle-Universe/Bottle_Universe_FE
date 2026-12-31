@@ -45,10 +45,10 @@ export interface Story { key: 'oak' | 'far' | 'old'; title: string; num: string;
 const AGE = /(?<!\d)(\d{1,2})[ -]?(?:years?\b|yrs?\b|y\.?o\b|년|年)/i;
 export const ageOf = (r: TastedRecord): number | null => (r.cat === 'whisky' && Number(names(r).map((s) => s.match(AGE)?.[1]).find(Boolean))) || null;
 function oak(records: readonly TastedRecord[]): Story | null {
-  const aged = records.filter(ageOf), sum = aged.reduce((s, r) => s + ageOf(r)!, 0);
+  const aged = records.flatMap((r) => { const age = ageOf(r); return age ? [{ r, age }] : []; }), sum = aged.reduce((s, x) => s + x.age, 0);
   if (!sum) return null;
   return { key: 'oak', title: tr('Time spent in oak', '오크통에서 보낸 시간'), num: sum.toLocaleString(locale()), unit: tr(' years', '년'),
-    note: aged.length === 1 ? displayName(aged[0]) : tr(`Ages of my ${aged.length} whiskies`, `내 위스키 ${aged.length}병의 나이를 더하면`) };
+    note: aged.length === 1 ? displayName(aged[0].r) : tr(`Ages of my ${aged.length} whiskies`, `내 위스키 ${aged.length}병의 나이를 더하면`) };
 }
 
 // 와인의 빈티지 — 이름에 적힌 해 가운데 가장 늦은 것. 양조장을 세운 해나 포도나무를 심은 해가 함께 적히기도 한다("Vignes de 1939"). NV 는 빈티지가 없는 와인
@@ -59,9 +59,10 @@ export function vintageOf(r: TastedRecord): number | null {
   return years ? Math.max(...years) : null;
 }
 function old(records: readonly TastedRecord[]): Story | null {
-  const wines = records.filter(vintageOf).sort((a, b) => vintageOf(a)! - vintageOf(b)!);
+  const wines = records.flatMap((r) => { const year = vintageOf(r); return year ? [{ r, year }] : []; });
   if (wines.length < 2) return null; // 견줄 것이 있어야 가장 오래됐다고 한다
-  return { key: 'old', title: tr('My oldest vintage', '가장 오래된 빈티지'), num: String(vintageOf(wines[0])), unit: tr('', '년'), note: listName(wines[0], 'wine'), of: wines[0] };
+  const { r, year } = wines.reduce((a, b) => (b.year < a.year ? b : a));
+  return { key: 'old', title: tr('My oldest vintage', '가장 오래된 빈티지'), num: String(year), unit: tr('', '년'), note: listName(r, 'wine'), of: r };
 }
 
 // 산지에서 서울까지의 거리(km)를 모두 더한 것

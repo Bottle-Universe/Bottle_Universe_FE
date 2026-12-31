@@ -2,6 +2,7 @@
 // 크기 BASE 로 한 번만 그리고, 놓이는 자리(spots.ts)에 맞춰 통째로 옮기고 줄인다.
 import React, { useMemo } from 'react';
 import { Animated, Image, View } from 'react-native';
+import { Image as Sheet } from 'expo-image';
 import Svg, { Ellipse, Path as Line } from 'react-native-svg';
 import { Glow } from '../welcome/light';
 import { ART } from './art';
@@ -35,7 +36,8 @@ const Half = React.memo(function Half({ side, frame }: { side: -1 | 1; frame: An
   return (
     <View style={{ ...box, left: box.left + cut, width: w - TRIM, overflow: 'hidden' }}>
       <Animated.View style={{ transform: move }}>
-        <Image source={side < 0 ? ART.left : ART.right} fadeDuration={0} style={{ width: w * COLS, height: (h * FRAMES) / COLS }} />
+        {/* 큰 그림이라 RN 의 Image 로 놓으면 나타날 때마다 화면을 멈추고 새로 푼다. 한 번 풀어 둔 것을 다시 쓴다 */}
+        <Sheet source={side < 0 ? ART.left : ART.right} cachePolicy="memory" allowDownscaling={false} style={{ width: w * COLS, height: (h * FRAMES) / COLS }} />
       </Animated.View>
     </View>
   );

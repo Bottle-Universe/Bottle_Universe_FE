@@ -125,5 +125,10 @@ export const FAMILIAR: Starter[] = [...byId.values(), ...BU.list.filter((b) => !
 
 // 기록한 술이 앱이 이름을 아는 술이면 그 술. 스캔이나 검색으로 기록하면 id 가 달라 이름으로도 견준다
 const known = new Map(FAMILIAR.flatMap((s) => [[s.id, s], [`${s.cat} ${nameKey(s.names)}`, s]])), wines = FAMILIAR.filter((s) => s.cat === 'wine');
-export const familiar = (r: Pick<TastedRecord, 'id' | 'cat' | 'n' | 'nk' | 'ne'>): Starter | undefined =>
-  known.get(r.id) ?? known.get(`${r.cat} ${nameKey(r)}`) ?? (r.cat === 'wine' ? wines.find((s) => sameDrink(s, r)) : undefined);
+// 와인은 이름을 하나하나 견주어야 해서 오래 걸린다. 추천과 프로필이 기록 전부를 물으므로 기록마다 한 번만 찾는다(기록의 이름이 바뀌면 새 기록이 된다 — bottles.ts renameTasted)
+const met = new WeakMap<object, Starter | null>();
+export function familiar(r: Pick<TastedRecord, 'id' | 'cat' | 'n' | 'nk' | 'ne'>): Starter | undefined {
+  let hit = met.get(r);
+  if (hit === undefined) met.set(r, (hit = known.get(r.id) ?? known.get(`${r.cat} ${nameKey(r)}`) ?? (r.cat === 'wine' ? wines.find((s) => sameDrink(s, r)) : null) ?? null));
+  return hit ?? undefined;
+}

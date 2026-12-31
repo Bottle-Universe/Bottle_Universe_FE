@@ -7,6 +7,7 @@
 import { storage } from '../data/storage';
 import { db } from '../data/db';
 import { clearEvents } from '../analytics/events';
+import { clearKept } from '../catalog/kept';
 import { _clearAiConsentUnsafe } from '../legal/aiConsent';
 import { AuthError } from './errors';
 import { runAuthExclusive } from './mutex';
@@ -156,12 +157,14 @@ async function _finalizeAccountCleanupUnsafe(
   const fileOut = await deleteTempFilesForAccount(record.accountId, isOtherUser ? [] : (opts?.extraFileUris ?? []));
   if (fileOut.firstError) errors.push(fileOut.firstError);
 
-  // 5) 공용 활동 이벤트 저장소 — 다른 계정이 활성/저장 상태면 건드리지 않는다.
+  // 5) 공용 활동 이벤트 저장소와, 찾아본 상품의 적어 둔 답 — 다른 계정이 활성/저장 상태면 건드리지 않는다.
   if (!isOtherUser) {
-    try {
-      await clearEvents({ strict: true });
-    } catch (e) {
-      errors.push(e);
+    for (const clear of [() => clearEvents({ strict: true }), clearKept]) {
+      try {
+        await clear();
+      } catch (e) {
+        errors.push(e);
+      }
     }
   }
 

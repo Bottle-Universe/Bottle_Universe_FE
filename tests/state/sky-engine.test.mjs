@@ -15,6 +15,7 @@ const { UniverseEngine } = await import('../../src/three/UniverseEngine.ts');
 const { nameBox, nameWidth } = await import('../../src/three/nearNames.ts');
 const { BU } = await import('../../src/data/bottles.ts');
 const { bus } = await import('../../src/lib/events.ts');
+const { Platform } = await import('react-native');
 
 const W = 402, H = 874, AREA = { top: 194, bottom: 690, hole: { left: 316, right: 402, top: 640, bottom: 760 } };
 const KINDS = [['whisky', 'peat'], ['whisky', 'sherry'], ['whisky', 'light'], ['sake', 'ginjo'], ['beer', 'lager'], ['wine', 'red']];
@@ -23,14 +24,15 @@ const drinks = (n) => Array.from({ length: n }, (_, i) => { const [cat, cl] = KI
 let eng = null, shown = [];
 // 화면 주기 하나(60Hz)씩 시간을 넘긴다
 const run = (ms, each) => { for (let t = 0; t < ms; t += 1000 / 60) { clock += 1000 / 60; const q = queue; queue = []; q.forEach((f) => f(clock)); each?.(shown); } return shown; };
-function start(records, opts = {}) {
+function start(records, opts = {}, gl = {}) {
   BU.resetTasted(records); shown = [];
   eng = new UniverseEngine({ onPresented() {}, onBirthEnd() {}, onLabels: (l) => { shown = l; } }, { mode: 'space', focusId: '', cats: 'sake,whisky,wine,beer', hiddenIds: '', onlyIds: '', autoRotate: false, showCatLines: true, ...opts });
-  eng.init(Object.assign(fakeGL(), {}), W, H);
+  eng.init(Object.assign(fakeGL(), gl), W, H);
   eng.setNames(AREA); eng.setVisible(true);
   return eng;
 }
-afterEach(() => { eng?.dispose(); eng = null; queue = []; BU.resetTasted([]); });
+const OS = Platform.OS;
+afterEach(() => { eng?.dispose(); eng = null; queue = []; BU.resetTasted([]); Platform.OS = OS; });
 const star = (id) => { for (const g of Object.values(eng._points)) { const i = g.bs.findIndex((b) => b.id === id); if (i >= 0) return g.geo.attributes.color.array[i * 4 + 3]; } return null; };
 const lines = () => eng._catLines.map((l) => l.obj.material.opacity);
 const tap = (x, y) => { let got; const off = bus.on('bottle-select', ({ id }) => { got = id; }); eng.touchStart([{ id: 1, x, y }]); eng.touchEnd([], [{ id: 1, x, y }]); off(); return got; };
@@ -216,4 +218,36 @@ test('별이 화면 밖으로 나가면 이름도 서서히 사라지고, 돌아
     assert.deepEqual(shown.map((l) => [l.id, l.o]), [[id, 1]], `돌아온 자리 ${Math.round(at(id))}`);
     eng.dispose(); queue = [];
   }
+});
+
+test('아이폰 — 그리기가 느려도 낸 그림을 쌓아 두지 않고, 기다리느라 서 있지도 않는다. 다시 빨라지면 촘촘히 그린다', () => {
+  Platform.OS = 'ios';
+  // 그림은 따로 도는 줄에서 하나씩 그려진다(cost ms). flushEXP 는 줄이 빌 때까지 기다린다
+  const TICK = 1000 / 60;
+  let cost = 30, till = 0, drawn = 0, waited = 0, behind = 0;
+  start(drinks(20), {}, {
+    endFrameEXP() { behind = Math.max(behind, till - clock); till = Math.max(till, clock) + cost; drawn++; },
+    flushEXP() { if (till > clock) { waited += till - clock; clock = till; } },
+  });
+  const hold = (ms) => { // 화면이 새로 그려질 때마다 한 번씩
+    drawn = waited = behind = 0;
+    for (const end = clock + ms; clock < end;) { clock = (Math.floor(clock / TICK + 1e-6) + 1) * TICK; const q = queue; queue = []; q.forEach((f) => f(clock)); }
+    return { fps: (drawn / ms) * 1000, waited: waited / ms, behind };
+  };
+  const grab = () => eng.touchStart([{ id: 1, x: 200, y: 400 }]); // 손가락으로 잡고 있는 동안 — 가만히 두면 반으로 줄여 그린다
+  grab(); hold(500);
+  const slow = hold(3000);
+  assert.ok(slow.behind < 1, `앞 그림이 끝나기 전에 새로 내지 않는다 ${slow.behind.toFixed(1)}ms`);
+  assert.ok(slow.fps > 26 && slow.waited < 0.12, `초에 ${slow.fps.toFixed(1)}장, 기다린 시간 ${(slow.waited * 100).toFixed(1)}%`);
+  eng.setMode('globe');
+  assert.ok(hold(100).waited * 100 <= cost * 2, '지구본으로 바꿀 때 밀린 그림을 한꺼번에 기다리지 않는다');
+  cost = 4; grab(); hold(500);
+  const fast = hold(1000);
+  assert.ok(fast.fps > 57 && fast.waited < 0.01, `초에 ${fast.fps.toFixed(1)}장, 기다린 시간 ${(fast.waited * 100).toFixed(1)}%`);
+});
+
+test('지구본에서 누른 자리의 나라를 찾는다 — 날짜 변경선을 넘는 나라도, 바다는 아무 나라도 아니다', () => {
+  start(drinks(1), { mode: 'globe' });
+  const at = (lat, lon) => { const [x, y, z] = BU.ll(lat, lon); return eng.pickCountry({ x, y, z, length: () => Math.hypot(x, y, z) })?.id ?? null; };
+  assert.deepEqual([[46.6, 2.4], [39, -98], [36.4, 127.9], [66.3, -172.5], [-17.8, 178], [0, -30]].map((p) => at(...p)), ['250', '840', '410', '643', '242', null]);
 });

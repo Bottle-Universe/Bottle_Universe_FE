@@ -22,7 +22,7 @@ import { displayName } from '../data/names';
 import { atlasIndex, atlasTotal, countryPins } from '../data/atlas';
 import { dotTexture, glowTexture, ringTexture, MapTexture } from './textures';
 import type { Feature } from './textures';
-import { countryFeatures, flavorPos, globePos, GLOBE_R, pointInRings } from './places';
+import { countryFeatures, flavorPos, globePos, GLOBE_R, inFeature } from './places';
 import { makeSky } from './sky';
 
 const NEON: Record<string, string> = CAT_INK;
@@ -157,6 +157,7 @@ export class UniverseEngine {
   private dragTime = 0;
   private spin = 0;
   private frameQueued = false;
+  private drawMs = 0; // 그림 하나를 내고 나서 다 그려지기까지 걸리는 시간 어림
   private _pinch: number | null = null;
   private _cent: [number, number] | null = null;
 
@@ -312,10 +313,14 @@ export class UniverseEngine {
     const now = this.now();
     const idle = !this._pts.size && !this.birth && !this.guides?.busy && !this._fx.length && !this.fading && now - this._idleAt > 800;
     if (!this.pendingPresentation && idle && now - this.lastFrame < 1000 / 30 - 1) return;
+    // iOS EXGL은 제출과 표시가 비동기다. 앞에 낸 그림이 다 그려진 다음에 새로 낸다 — 쌓이면 하늘과 지구본이 손가락보다 늦게 따라오고, 둘을 바꿀 때 밀린 만큼 멈춘다.
+    // 그리기가 느릴 때(오래되거나 뜨거워진 기기)는 끝날 즈음까지 건너뛴다. 끝나기를 기다리며 서 있으면 누름과 화면 전환까지 늦어진다.
+    if (!this.pendingPresentation && this.frameQueued && now - this.lastFrame < this.drawMs - 4) return;
     try {
-      // iOS EXGL은 제출과 표시가 비동기다. 오래된 회전 프레임을 쌓지 않는다.
       if (this.frameQueued) {
         this.gl.flushEXP?.();
+        const done = this.now();
+        this.drawMs = done - now > 2 ? done - this.lastFrame : this.drawMs * 0.9; // 기다리지 않았으면 조금씩 줄여, 다시 빨라졌는지 본다
         this.frameQueued = false;
       }
       this.frame(this.now());
@@ -532,12 +537,7 @@ export class UniverseEngine {
     const len = p.length() || 1;
     const lat = Math.asin(Math.max(-1, Math.min(1, p.y / len))) * 180 / Math.PI;
     const lon = Math.atan2(-p.z, p.x) * 180 / Math.PI;
-    for (const f of this._features) {
-      for (const rings of f.polys) {
-        if (pointInRings(rings, lon, lat) || pointInRings(rings, lon - 360, lat) || pointInRings(rings, lon + 360, lat)) return f;
-      }
-    }
-    return null;
+    return this._features.find((f) => [lon, lon - 360, lon + 360].some((x) => inFeature(f, x, lat))) ?? null;
   }
 
   private emitCountry(f: Feature | null) {
@@ -1180,7 +1180,7 @@ export class UniverseEngine {
     this.ren.render(this.scene, this.cam);
     if (this._frameCount === 1) console.log('[BU] first render done, calling endFrameEXP');
     this.gl.endFrameEXP();
-    this.frameQueued = Platform.OS === 'ios' && this.mode === 'globe' && !this.pendingPresentation;
+    this.frameQueued = Platform.OS === 'ios' && !this.pendingPresentation;
     if (this.pendingPresentation) {
       // 새 장면이 렌더버퍼에 반영된 뒤 전환을 마친다.
       this.gl.flushEXP?.();

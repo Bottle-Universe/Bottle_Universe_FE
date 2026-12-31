@@ -109,8 +109,10 @@ export function PressScale({ children, style, hold, scaleTo = 0.97, ...rest }: O
 // dim 은 지금 쓸 수 없는 버튼 — 서서히 흐려졌다가 다시 또렷해진다
 const ScalingPressable = Animated.createAnimatedComponent(Pressable);
 export function Press({ children, style, scaleTo = 0.96, dim = false, onPressIn, onPressOut, ...rest }: Omit<PressableProps, 'style'> & { style?: StyleProp<ViewStyle>; scaleTo?: number; dim?: boolean }) {
-  const { scale, fade, down, up } = useSquish(scaleTo), o = useRef(new Animated.Value(dim ? DIM : 1)).current, [both] = useState(() => Animated.multiply(o, fade));
+  const { scale, fade, down, up } = useSquish(scaleTo), o = useRef(new Animated.Value(dim ? DIM : 1)).current, [both] = useState(() => Animated.multiply(o, fade)), was = useRef(dim);
   useEffect(() => {
+    if (was.current === dim) return;
+    was.current = dim;
     const a = Animated.timing(o, { toValue: dim ? DIM : 1, duration: 180, easing: Easing.inOut(Easing.quad), useNativeDriver: true });
     a.start();
     return () => a.stop();

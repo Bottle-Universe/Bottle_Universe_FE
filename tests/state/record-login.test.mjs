@@ -23,6 +23,7 @@ const { meet } = await import('../../src/components/buddy/place.ts');
 const { useBU } = await import('../../src/state/store.tsx');
 const { clearEvents, readEvents } = await import('../../src/analytics/events.ts');
 const { clearSession, setSession } = await import('../../src/auth/session.ts');
+const { clearKept } = await import('../../src/catalog/kept.ts');
 const { forgetGuides } = await import('../../src/data/guides.ts');
 const { BU } = await import('../../src/data/bottles.ts');
 const { db } = await import('../../src/data/db.ts');
@@ -58,7 +59,7 @@ const ids = (list) => list.map((r) => r.id);
 
 beforeEach(async () => {
   setLang('ko');
-  await clearSession(); secure.__reset(); asyncStore.__reset(); await clearEvents();
+  await clearSession(); secure.__reset(); asyncStore.__reset(); await clearEvents(); await clearKept();
   BU.resetTasted([]); forgetGuides(); server.record = async () => null; serve();
 });
 afterEach(async () => { await unmount(); BU.resetTasted([]); });
@@ -118,7 +119,7 @@ test('비슷한 바틀에서 기록하면 나라와 도수까지 적는다 — �
     }
     const { iso, abv, rg, cat, n } = BU.getTasted('w_new');
     assert.deepEqual([get().st.tab, get().st.birth?.id, iso, abv, rg ?? null, cat, n], ['universe', 'w_new', ok ? '826' : '', ok ? 46 : 0, ok ? 'Islay' : null, 'whisky', 'New Make'], `${when} ${ok}`);
-    await unmount(); BU.resetTasted([]); asyncStore.__reset();
+    await unmount(); BU.resetTasted([]); asyncStore.__reset(); await clearKept();
   }
 });
 

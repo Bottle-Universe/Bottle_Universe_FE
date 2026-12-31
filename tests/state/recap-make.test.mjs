@@ -27,6 +27,7 @@ native.BuVideo = {
   picture: (uri, _texts, px) => { if (/sea\.jpg$/.test(uri)) act('sea'); px.fill(255); for (let y = 20; y < 780; y++) for (let x = 80; x < 160; x++) px.fill(30, (y * 240 + x) * 4, (y * 240 + x) * 4 + 3); return [240, 792]; }, // 흰 바탕의 병
 };
 const { clearRecap, makeRecap, silence } = await import('../../src/recap/make.ts');
+const { clearKept } = await import('../../src/catalog/kept.ts');
 const { setLang } = await import('../../src/i18n/index.ts');
 
 const RECORDS = [['a1', 'Lagavulin 16', 'whisky', 'peat', '826'], ['b2', '獺祭 二割三分', 'sake', 'ginjo', '392'], ['c3', 'Yebisu', 'beer', 'lager', '392']]
@@ -37,7 +38,7 @@ const left = () => [...fs.files, ...fs.folders];
 const until = async (ready) => { while (!ready()) await sleep(5); };
 const photos = (wait) => mockFetch(async (c) => { await wait; return reply(200, { id: c.path.split('/').pop(), name: 'x', image_url: 'https://img.test/x.jpg' }); });
 
-beforeEach(() => { setLang('ko'); log = []; on = {}; fs.__reset(); glStub.__reset(); AppState.__set('active'); photos(); });
+beforeEach(async () => { await clearKept(); setLang('ko'); log = []; on = {}; fs.__reset(); glStub.__reset(); AppState.__set('active'); photos(); });
 afterEach(() => { AppState.__set('active'); setLang('en'); });
 
 test('기록마다 사진을 받고, 모든 프레임을 차례로 쓴 뒤 이미지까지 만든다', async () => {

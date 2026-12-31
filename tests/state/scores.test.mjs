@@ -4,8 +4,9 @@ import { test, afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { BU } from '../../src/data/bottles.ts';
 import { styleOf } from '../../src/data/drinkStyle.ts';
+import { nameKey } from '../../src/data/localNames.ts';
 import { displayName } from '../../src/data/names.ts';
-import { CLEAR, drinkFrom, flavorOf, likeness, meets, scored, scoredOf, startling, strong, traits } from '../../src/data/scores.ts';
+import { CLEAR, drinkFrom, flavorOf, likeness, meets, sameIn, scored, scoredOf, startling, strong, traits, warmScores } from '../../src/data/scores.ts';
 import { FAMILIAR } from '../../src/data/starter.ts';
 import { TASTES } from '../../src/data/tastes.ts';
 import { FLAVOR_AXES, emptyScores } from '../../src/reviews/axes.ts';
@@ -67,6 +68,26 @@ test('같은 술이면 id 나 적힌 이름이 조금 달라도 표의 점수로
   const known = new Set(FAMILIAR.map((d) => d.id)), rest = all.filter((s) => !known.has(s.id) && s.lead >= 0);
   const lost = rest.filter((s) => { const d = drinkFrom(s), hit = flavorOf(record(d, { id: 'scan_2' })); return !hit || name(hit.id ? hit : s) !== name(s); });
   assert.ok(rest.length > 150 && lost.length <= rest.length * 0.05, `${rest.length}병 가운데 못 찾은 ${lost.map(name)}`);
+});
+
+test('쉬는 틈에 조금씩 만든 이름표도 표를 처음부터 하나씩 견준 것과 같은 술을 찾는다', () => {
+  for (const _ of warmScores());
+  const slow = (r) => all.find((s) => s.cat === r.cat && nameKey(drinkFrom(s).names) === nameKey(r));
+  for (let i = 0; i < all.length; i += 60) {
+    const s = all[i], names = drinkFrom(s).names, r = { id: 'scan_3', cat: s.cat, ...names }, hit = sameIn(r);
+    assert.ok(hit && (hit === slow(r) || FAMILIAR.some((d) => d.id === hit.id)), s.id); // 앱이 이름을 아는 술이 먼저다
+  }
+  for (const r of [other('Nobody Knows This One', 'whisky'), other('Cloudy Bay Sauvignon Blanc', 'beer')]) assert.equal(sameIn(r), undefined, '이름이 같아도 주종이 다르면 다른 술이다');
+});
+
+test('한 번 찾은 맛은 기억해 두지만, 기록의 이름을 고치면 그 이름으로 다시 찾는다', () => {
+  const { nk, ne, n } = drink('라가불린 16년').names;
+  BU.resetTasted([{ ...other('Mystery Spirit', 'whisky'), id: 'scan_7' }]);
+  const seen = () => flavorOf(BU.getTasted('scan_7'));
+  assert.deepEqual([seen(), seen()], [null, null]);
+  BU.renameTasted([{ id: 'scan_7', n, nk, ne }]);
+  assert.equal(seen(), score('라가불린 16년'));
+  BU.resetTasted([]);
 });
 
 test('표에 없는 술은 같은 스타일의 평균으로 본다. 무슨 스타일인지 모르면 모른다고 한다', () => {

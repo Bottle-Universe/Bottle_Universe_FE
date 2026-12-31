@@ -5,10 +5,10 @@
 //     'bu-atlas-updated' 를 보낸다. 지구본 색·과제·계정 통계는 이 값을 쓴다.
 // 국가별 바틀 목록·검색
 //   - countryPage(iso, {cursor, cat, q}): 서버가 앱 언어 이름순으로 50개씩(주종 필터, q = 상품명·지역명 부분 검색).
-//     서버에 못 닿으면 앱 데이터에서 같은 조건으로 걸러 한 번에 돌려준다(source='local').
+//     서버에 못 닿으면 앱 데이터에서 같은 조건으로 거른 앞부분(LOCAL_ROWS)과 개수를 돌려준다(source='local').
 //   - loadCountryList: 위 목록을 (언어, 국가, 주종, 검색어)별로 10분간 기억(시트에서 주종·검색어를 바꿨다 돌아오면 즉시).
 import { bus } from '../lib/events';
-import { dogamIndex, loadCountry, regionEn } from './dogam';
+import { dogamIndex, eachBottle, regionEn } from './dogam';
 import type { Cat, DogamBottle } from './dogam';
 import { CatalogError, getCountryProducts, getDogamCountries } from '../catalog/api';
 import type { DogamItem } from '../catalog/api';
@@ -73,10 +73,11 @@ export function serverRow(it: DogamItem): DogamBottle {
 // total = 이 조건의 전체 개수. 검색(q)은 서버가 결과 개수를 주지 않아 -1(모름).
 export interface CountryPage { source: AtlasSource; rows: DogamBottle[]; cursor: string | null; total: number }
 
+export const LOCAL_ROWS = 300; // 앱 데이터 목록은 이만큼만 보여 준다(큰 나라는 9만 개)
 // 앱 데이터(오프라인 대비)에서 검색어 일치 — 이름(원래·한국어·영어)·지역(원문·영어 표기)
 const localMatch = (b: DogamBottle, q: string) => matchesName(b, q, b.rg, regionEn(b.rg));
 
-// 국가별 바틀 한 페이지 — 서버 우선(이름순 50개, 주종 필터·검색어), 실패하면 앱 데이터 전체(같은 조건으로 거름)
+// 국가별 바틀 한 페이지 — 서버 우선(이름순 50개, 주종 필터·검색어), 실패하면 앱 데이터(같은 조건으로 거름)
 export async function countryPage(iso: string, opts: { cursor?: string | null; cat?: Cat | null; q?: string; limit?: number; lang?: Lang } = {}): Promise<CountryPage> {
   const q = (opts.q || '').trim();
   try {
@@ -89,16 +90,23 @@ export async function countryPage(iso: string, opts: { cursor?: string | null; c
   }
 }
 
-// 앱 데이터(오프라인 대비)에서 같은 조건으로 거른 전체 목록
-async function localPage(iso: string, cat: Cat | null, q: string): Promise<CountryPage> {
-  const all = await loadCountry(iso).catch(() => [] as DogamBottle[]);
-  const rows = all.filter((b) => (!cat || b.cat === cat) && (!q || localMatch(b, q.trim())));
-  return { source: 'local', rows, cursor: null, total: rows.length };
+// 앱 데이터(오프라인 대비)에서 같은 조건으로 거른 목록의 앞부분과 전체 개수.
+// 검색어가 없으면 개수는 요약에 있어 앞부분만 읽고, 검색하면 세느라 끝까지 읽는다. more 가 false 를 돌려주면 다 세지 않고 그친다
+async function localPage(iso: string, cat: Cat | null, q: string, more: (found: number) => boolean = () => true): Promise<CountryPage> {
+  const all = dogamIndex.countries[iso], known = (cat ? all?.cats[cat] : all?.total) ?? 0, need = q ? Infinity : Math.min(known, LOCAL_ROWS);
+  const rows: DogamBottle[] = [];
+  let found = 0;
+  await eachBottle(iso, (b) => {
+    if ((!cat || b.cat === cat) && (!q || localMatch(b, q)) && ++found <= LOCAL_ROWS) rows.push(b);
+    return found < need && more(found);
+  });
+  return { source: 'local', rows, cursor: null, total: q || !found ? found : known };
 }
 
 // 서버 응답(약 7초)을 기다리는 동안 먼저 보여 줄 앱 데이터 목록. 기억하지 않는다 — 서버 값이 오면 바로 교체된다.
-export async function previewCountryList(iso: string, cat: Cat | null, q = ''): Promise<CountryList> {
-  return { ...(await localPage(iso, cat, q)), at: Date.now() };
+// 화면에 놓을 만큼 찾았거나 그사이 다른 것을 찾으면(wanted 가 false) 더 읽지 않는다
+export async function previewCountryList(iso: string, cat: Cat | null, q = '', wanted: () => boolean = () => true): Promise<CountryList> {
+  return { ...(await localPage(iso, cat, q.trim(), (found) => found < LOCAL_ROWS && wanted())), at: Date.now() };
 }
 
 // ── 국가별 목록 캐시 ─────────────────────────────────────────────────────
@@ -149,8 +157,9 @@ export function loadCountryList(iso: string, cat: Cat | null, more = false, q = 
 // 지구본 핀용 — 핀은 지도 위 점이라 앱 데이터 앞부분(maxLocal개)을 바로 쓴다. 앱 데이터에 없는 나라만 서버 첫 페이지.
 // 서버 국가별 목록은 한 번에 약 7초라(2026-11-28 측정) 핀까지 서버로 부르면 시트 목록 요청과 겹쳐 둘 다 느려진다.
 export async function countryPins(iso: string, maxLocal: number, maxServer: number): Promise<DogamBottle[]> {
-  const local = await loadCountry(iso).catch(() => [] as DogamBottle[]);
-  if (local.length) return local.slice(0, maxLocal);
+  const local: DogamBottle[] = [];
+  await eachBottle(iso, (b) => local.push(b) < maxLocal);
+  if (local.length) return local;
   try {
     const p = await countryPage(iso, { limit: Math.min(50, maxServer) });
     return p.rows.slice(0, maxServer);

@@ -8,8 +8,8 @@ import type { Guide } from '../data/guides';
 import { displayName, originalName } from '../data/names';
 import { drinkOf, starterRecord } from '../data/starter';
 import { getProduct } from '../catalog/api';
+import { useAnswer } from '../catalog/useAnswer';
 import { detailToRecord, serverToRecord } from '../collection/records';
-import { useRemote } from '../lib/useRemote';
 import { track } from '../analytics/events';
 import { useBU, isMember } from '../state/store';
 import { openAuthPatch, recordLabel } from '../state/authNav';
@@ -28,7 +28,7 @@ export default function GuideCard({ guide: g, front, close }: { guide: Guide; fr
   const { st, set, markTasted, registerTasting, openProduct } = useBU();
   const member = isMember(st.profile);
   // 사진과 원산지는 상품 상세에만 있다. 미리 받아 두면 [마셔봤어요]를 눌렀을 때 기다리지 않는다
-  const info = useRemote(`guide:${g.id}`, () => getProduct(g.id)).data;
+  const info = useAnswer('p', g.id, getProduct).data;
   const [busy, setBusy] = useState(false);
   const live = useRef(true), tapped = useRef(false), here = useRef(front);
   here.current = front;

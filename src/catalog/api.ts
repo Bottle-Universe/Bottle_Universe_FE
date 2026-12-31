@@ -1,6 +1,6 @@
 // catalog/api.ts — 상품·향미·추천·도감 API 클라이언트 (api.bottleuniverse.app v0.2.0 openapi).
 //
-//   GET /v1/products/{id}                       상품 상세(+로그인 시 me)          — 로그인 선택
+//   GET /v1/products/{id}                       상품 상세                         — 로그인 선택
 //   GET /v1/products/{id}/flavor                15축 평균·리뷰 수                 — 로그인 선택
 //   GET /v1/products/{id}/recommendations       향미가 비슷한 상품(개인화 아님)   — 로그인 선택
 //   GET /v1/dogam/countries                     국가별 상품 수(+로그인 시 마셔 본 수)
@@ -15,6 +15,7 @@ import { toNames } from '../data/names';
 import type { Names } from '../data/names';
 import { AuthError, authorizedFetch, getSession } from '../auth';
 import { isSyncableId } from '../collection/api';
+import { notePhoto } from './kept';
 import { FLAVOR_AXES } from '../reviews/axes';
 import type { FlavorAxis } from '../reviews/axes';
 
@@ -39,7 +40,6 @@ export interface ProductDetail extends ProductRef {
   nameOrig: string | null; variety: string; style: string; vintage: number | null; abvEstimated: boolean;
   origin: { country: string; iso: string | null; nameEn: string; region: string };
   description: string; attributes: Record<string, unknown>; source: string; isActive: boolean;
-  me: { isFavorite: boolean; tastedAt: number | null; hasReview: boolean } | null;
 }
 export interface FlavorAxisStat { axis: FlavorAxis; average: number | null; count: number }
 export interface ProductFlavor {
@@ -107,6 +107,7 @@ const level = (v: unknown): Level | null => (typeof v === 'string' && LEVEL[v]) 
 function toRef(p: unknown): ProductRef | null {
   const o = p as O | null;
   if (!o || o.id == null) return null;
+  notePhoto(str(o.id), o.image_url);
   return { id: str(o.id), name: str(o.name), names: toNames(o), brand: str(o.brand), category: str(o.category), country: str(o.country), region: str(o.region), abv: num(o.abv), imageUrl: typeof o.image_url === 'string' && o.image_url ? o.image_url : null };
 }
 function toCountry(c: unknown): DogamCountry | null {
@@ -124,7 +125,6 @@ export async function getProduct(id: string): Promise<ProductDetail> {
   if (!ok(r)) fail(r);
   const o = r.data as O;
   const og = (o.origin || {}) as O;
-  const me = o.me as O | null;
   return {
     ...(toRef(o) as ProductRef),
     country: str(og.country), region: str(og.region),
@@ -132,7 +132,6 @@ export async function getProduct(id: string): Promise<ProductDetail> {
     vintage: num(o.vintage), abvEstimated: o.abv_estimated === true,
     origin: { country: str(og.country), iso: og.iso != null ? str(og.iso) : null, nameEn: str(og.name_en), region: str(og.region) },
     description: str(o.description), attributes: (o.attributes as Record<string, unknown>) || {}, source: str(o.source), isActive: o.is_active !== false,
-    me: me ? { isFavorite: me.is_favorite === true, tastedAt: ts(me.tasted_at), hasReview: me.has_review === true } : null,
   };
 }
 

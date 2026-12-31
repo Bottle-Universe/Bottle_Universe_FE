@@ -231,6 +231,20 @@ test('상세의 ⋯ 메뉴에서 추천에서 빼면 바로 닫히고 목록에�
   assert.equal(ids()[0], first);
 });
 
+test('탭을 다시 열면 뺀 술을 읽기 전부터 빠져 있다. 다른 계정으로 바꾸면 앞 계정이 뺀 술은 그대로 나온다', async () => {
+  const get = await open({ tastes: PICKS }), first = ids()[0], read = db.getRecoFeedback, go = (tab) => act(async () => { get().set({ tab }); });
+  await db.setRecoFeedback(accountId(get().st.profile), { [first]: 'dislike' });
+  await go('atlas'); await go('find'); await settle();
+  assert.ok(!ids().includes(first));
+  db.getRecoFeedback = () => new Promise(() => {}); // 아직 읽는 중
+  try {
+    await go('atlas'); await go('find');
+    assert.ok(!ids().includes(first));
+    await unmount(); await open({ signedIn: true, tastes: PICKS });
+    assert.equal(ids()[0], first);
+  } finally { db.getRecoFeedback = read; }
+});
+
 test('추천에서 빼면 점수표에 다른 id 로 든 같은 술도 함께 빠지고, 되돌리면 함께 돌아온다. 그 술만 고쳐 적어 다른 답은 그대로다', async () => {
   const seen = { id: 'wine_031782', cat: 'wine', cl: 'white', abv: 13, n: 'Cloudy Bay 2016 Sauvignon Blanc (Marlborough)', nk: '클라우디 베이 소비뇽 블랑 2016', ne: 'Cloudy Bay Sauvignon Blanc 2016', iso: '554' }, twin = sameIn(seen);
   assert.ok(!scoredOf(seen.id) && twin && twin.id !== seen.id, '빈티지만 다른 술이 표에 있다');

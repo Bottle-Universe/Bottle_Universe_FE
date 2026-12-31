@@ -138,6 +138,23 @@ test('접힌 채로 보이는 맨 앞 셋 — 비슷한 술 셋은 언제나 가
   }
 });
 
+test('같은 것을 다시 물으면 기억해 둔 답을 그대로 준다. 기록·좋아요·뺀 술·관심·리뷰 점수·고른 맛·언어 가운데 하나라도 바뀌면 다시 고른다', () => {
+  const base = { ...after(LAGAVULIN, HEINEKEN, MAKERS), likes: { [LAGAVULIN]: 'like' }, wanted: new Set(['wine_114347']), rated: new Map() }, said = (s) => JSON.stringify(s);
+  const first = pickSections(PICKS, base), was = said(first), top = first[0].rows[0].drink;
+  assert.equal(pickSections([...PICKS], { ...base, tasted: base.tasted.slice(), hidden: new Set(), wanted: new Set(base.wanted) }), first, '화면이 새로 담아 와도 내용이 같으면 같은 답');
+  const sweet = Object.fromEntries(FLAVOR_AXES.map((a) => [a, a === 'sweet' ? 10 : 0]));
+  const changes = {
+    기록: [PICKS, { ...base, tasted: [...base.tasted, record(top, 'scan_1')] }], 취소: [PICKS, { ...base, tasted: base.tasted.slice(1) }], 좋아요: [PICKS, { ...base, likes: { [HEINEKEN]: 'like' } }],
+    '뺀 술': [PICKS, { ...base, hidden: new Set([top.id]) }], 관심: [PICKS, { ...base, wanted: new Set(['sake_0474', 'beer_07217', 'wine_124788']) }], '리뷰 점수': [PICKS, { ...base, rated: new Map([[LAGAVULIN, sweet]]) }],
+    '고른 맛': [['peat_smoky', 'spicy', 'body'], base],
+  };
+  for (const [what, ask] of Object.entries(changes)) assert.notEqual(said(pickSections(...ask)), was, what);
+  setLang('en');
+  assert.match(pickSections(PICKS, base)[0].title, /^Picked/);
+  setLang('ko');
+  assert.equal(said(pickSections(PICKS, base)), was, '되돌리면 처음과 같은 답');
+});
+
 test('입문 바틀과 아무것도 모를 때 권하는 술은 모두 앱이 이름을 아는 술이다', () => {
   const ids = [...idsOf(basicSections(NEW)), ...idsOf(pickSections([], NEW))];
   assert.deepEqual(ids.filter((id) => !drinks.has(id)), []);

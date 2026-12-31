@@ -39,6 +39,7 @@ type Shelf = 'pick' | 'basic';
 interface Head { title: string; note: string | null }
 type Item = { id: string; head: Head } | { id: string; row: GuideRow } | { id: string; group: Group };
 const SIDE = HEAD.side, NONE: ReadonlySet<string> = new Set();
+let lastHidden: { acct: string; ids: ReadonlySet<string> } | null = null; // 지난번에 읽은 추천에서 뺀 술 — 탭을 다시 열면 읽기를 기다리지 않고 이것으로 시작한다
 
 export default function FindScreen() {
   const { st, set } = useBU(), insets = useAtlasInsets(), lang = useLang();
@@ -46,7 +47,7 @@ export default function FindScreen() {
   const acct = accountId(st.profile);
 
   // 상세의 ⋯ 메뉴에서 추천에서 뺀 술. 상세에서 돌아올 때마다 다시 읽고, 그대로면 목록을 다시 만들지 않는다. 뺀 술이 있던 자리는 아래 줄이 미끄러져 메운다
-  const [hidden, setHidden] = useState<ReadonlySet<string> | null>(null), kept = useRef(hidden), covered = !!st.page;
+  const [hidden, setHidden] = useState<ReadonlySet<string> | null>(() => (lastHidden?.acct === acct ? lastHidden.ids : null)), kept = useRef(hidden), covered = !!st.page;
   useEffect(() => {
     if (covered) return;
     let live = true;
@@ -54,7 +55,7 @@ export default function FindScreen() {
       const next = new Set(Object.keys(fb).filter((id) => fb[id] === 'dislike')), had = kept.current;
       if (!live || (had?.size === next.size && [...next].every((id) => had.has(id)))) return;
       if (had) smoothNext();
-      kept.current = next; setHidden(next);
+      kept.current = next; lastHidden = { acct, ids: next }; setHidden(next);
     });
     return () => { live = false; };
   }, [acct, covered]);
