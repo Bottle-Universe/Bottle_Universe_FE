@@ -3,7 +3,7 @@
 //  2) Metro 스타일 확장자 없는 상대 import('./config')를 .ts/.tsx 로 해석
 //  3) .tsx 파일은 typescript.transpileModule 로 JSX 를 변환해 실행(BUProvider·화면 렌더링 테스트용)
 //  4) `?flags=pub0,desc0` 등 쿼리 파라미터로 src/auth/features.ts 가상 모듈을 대체해
-//     PUBLIC_REVIEWS_ENABLED / PRODUCT_DESCRIPTION_ENABLED 의 true/false 를 각각 독립 검증
+//     PUBLIC_REVIEWS_ENABLED / PRODUCT_DESCRIPTION_ENABLED / DEMO_TOOLS_ENABLED 의 true/false 를 각각 독립 검증
 //  5) assets 의 JSON 을 Metro 처럼 import 속성 없이 읽는다
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -163,9 +163,10 @@ export async function load(url, context, nextLoad) {
     const email = tokens.has('email1') ? true : false;
     const pub = tokens.has('pub1') ? true : false;
     const desc = tokens.has('desc1') ? true : false;
+    const demo = tokens.has('demo1') ? true : false;
     return {
       format: 'module',
-      source: `export const EMAIL_AUTH_ENABLED = ${email};\nexport const PUBLIC_REVIEWS_ENABLED = ${pub};\nexport const PRODUCT_DESCRIPTION_ENABLED = ${desc};\n`,
+      source: `export const EMAIL_AUTH_ENABLED = ${email};\nexport const PUBLIC_REVIEWS_ENABLED = ${pub};\nexport const PRODUCT_DESCRIPTION_ENABLED = ${desc};\nexport const DEMO_TOOLS_ENABLED = ${demo};\n`,
       shortCircuit: true,
     };
   }
