@@ -96,9 +96,12 @@ export const StyleSheet = {
   absoluteFill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
   hairlineWidth: 1,
 };
+// 동작 줄이기는 켜져 있는 것으로 시작한다. __set 으로 바꾸면 듣는 쪽에 알린다
+const motionListeners = new Set();
 export const AccessibilityInfo = {
   isReduceMotionEnabled: async () => true,
-  addEventListener: () => ({ remove() {} }),
+  addEventListener: (type, fn) => { if (type === 'reduceMotionChanged') motionListeners.add(fn); return { remove: () => { motionListeners.delete(fn); } }; },
+  __set: (reduced) => { [...motionListeners].forEach((fn) => fn(reduced)); },
 };
 export const useWindowDimensions = () => ({ width: 390, height: 844, scale: 3, fontScale: 1 });
 export const Dimensions = { get: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }) };

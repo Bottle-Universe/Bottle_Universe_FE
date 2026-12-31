@@ -1,7 +1,7 @@
 // 내 취향의 계산(src/data/myTaste.ts) — 무엇을 보고 어떻게 말하는지. 프로필 탭의 내 취향 카드와 내 우주 영상이 함께 쓴다. 실행: npm run test:state
 import test, { afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { SIDES, basisOf, kindsOf, likeOf, ownOf, reach, say, shiftOf, showing, sidesOf, strongest, tasteOf, typeOf } from '../../src/data/myTaste.ts';
+import { SIDES, basisOf, kindsOf, likeOf, ownOf, reach, say, showing, sidesOf, strongest, tasteOf, typeOf } from '../../src/data/myTaste.ts';
 import { drinkFrom, scored } from '../../src/data/scores.ts';
 import { setLang } from '../../src/i18n/index.ts';
 import { FLAVOR_AXES, emptyScores } from '../../src/reviews/axes.ts';
@@ -88,11 +88,4 @@ test('내가 리뷰에 매긴 점수를 표보다 먼저 본다. 표에 없고 �
   const unknown = { id: 'user:x', cat: 'whisky', cl: '없는 계열', n: '아무도 모르는 술', abv: null, at: 1 };
   assert.deepEqual(ownOf([unknown]), []);
   assert.equal(ownOf([unknown], new Map([['user:x', { ...emptyScores(), sweet: 7, body: 8, fruity: 2 }]])).length, 1);
-});
-
-test('취향 변화는 날짜를 아는 기록이 여섯은 있어야, 기록한 차례로 앞뒤 절반을 견주어 말한다', () => {
-  const list = [[6, 'peat_smoky'], [5, 'peat_smoky'], [4, 'peat_smoky'], [1, 'sweet'], [2, 'sweet'], [3, 'sweet']].map(([n, a]) => own(`d${n}`, { [a]: 2 }, 'whisky', n));
-  assert.deepEqual(shiftOf(list), { early: 0, late: 3 });
-  assert.equal(shiftOf(list.slice(1)), null);
-  assert.equal(shiftOf([...list.slice(1), own('x', { sweet: 2 }, 'whisky', 0)]), null, '날짜를 모르는 기록은 세지 않는다');
 });

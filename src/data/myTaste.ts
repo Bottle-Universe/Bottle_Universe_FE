@@ -65,14 +65,6 @@ export function showing({ mine, base }: MyTaste, k: number, max = 3): TastedReco
   return [...has(base), ...has(mine.filter((x) => !base.includes(x)))].slice(0, max).map((x) => x.r);
 }
 
-// 취향 변화 — 기록한 차례로 앞뒤 절반에서 저마다 가장 두드러지는 갈래. 기록이 적어 견줄 수 없으면 null
-export function shiftOf(own: Own[]): { early: number; late: number } | null {
-  const timed = own.filter((x) => x.r.at).sort((a, b) => a.r.at! - b.r.at!), half = Math.floor(timed.length / 2);
-  if (timed.length < 6) return null;
-  const top = (list: Own[]) => strongest(sidesOf(average(list)));
-  return { early: top(timed.slice(0, half)), late: top(timed.slice(half)) };
-}
-
 // ── 말로 옮기기 ──
 const NOUN: Record<Cat, [string, string]> = { whisky: ['whisky', 'whiskies'], wine: ['wine', 'wines'], beer: ['beer', 'beers'], sake: ['sake', 'sakes'] };
 const nounOf = (cat: Cat | null, n = 2): string => tr((cat ? NOUN[cat] : ['drink', 'drinks'])[n === 1 ? 0 : 1], cat ? BU.cats[cat].ko : '술');

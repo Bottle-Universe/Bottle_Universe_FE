@@ -24,6 +24,7 @@ const STUBS = {
   'expo-crypto': './stubs/expo-crypto.mjs',
   'expo-file-system': './stubs/expo-file-system.mjs',
   'expo-asset': './stubs/expo-asset.mjs',
+  'expo-font': './stubs/expo-font.mjs',
   'expo-gl': './stubs/expo-gl.mjs',
   'expo-video': './stubs/expo-video.mjs',
   'expo-image': './stubs/expo-image.mjs',
@@ -100,7 +101,7 @@ export async function resolve(specifier, context, nextResolve) {
     const stub = { '../../data/dogam': './stubs/ui-mocks.mjs', '../../data/nameFiles': './stubs/name-files.mjs' }[specifier];
     if (stub) return { url: new URL(stub, import.meta.url).href, shortCircuit: true };
   }
-  if (specifier === '../recap/make' && context.parentURL?.includes('/src/screens/RecapScreen.tsx')) {
+  if (/^(\.\.\/)+recap\/make$/.test(specifier) && /\/src\/(screens|components)\//.test(context.parentURL ?? '')) {
     return { url: new URL('./stubs/recap-make.mjs', import.meta.url).href, shortCircuit: true };
   }
   if (specifier === '../collection/records' && (context.parentURL?.includes('/src/state/store.tsx') || context.parentURL?.includes('/src/components/GuideCard.tsx'))) {
