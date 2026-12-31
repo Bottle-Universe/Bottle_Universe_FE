@@ -3,6 +3,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { gate, mockFetch, reply, loginBody, sleep } from '../auth/helpers.mjs';
+import { DATA, dogamIndex, shown } from '../auth/stubs/dogam-names.mjs';
 
 const S = await import('../../src/auth/session.ts');
 const K = await import('../../src/catalog/api.ts');
@@ -31,7 +32,7 @@ test('공개 API 는 비로그인이면 토큰 없이, 로그인이면 토큰을
   assert.equal(calls[1].path, `/v1/products/${PID}/flavor`);
 });
 
-test('getProduct: 원산지·스타일·추정 도수·me 를 화면 형태로', async () => {
+test('getProduct: 원산지·스타일·추정 도수를 화면 형태로. 기기에 적어 두는 답이라 계정에 딸린 me 는 담지 않는다', async () => {
   mockFetch(async () => reply(200, {
     id: PID, name: 'Macallan 12 year old Sherry Oak', name_orig: null, brand: 'Macallan', category: '위스키', variety: '싱글몰트 스카치',
     style: 'Single Malt Scotch', vintage: null, abv: 43, abv_estimated: false,
@@ -44,7 +45,7 @@ test('getProduct: 원산지·스타일·추정 도수·me 를 화면 형태로',
   assert.equal(p.origin.iso, '826');
   assert.equal(p.style, 'Single Malt Scotch');
   assert.equal(p.imageUrl, 'https://img/x.jpg');
-  assert.deepEqual(p.me, { isFavorite: true, tastedAt: Date.parse('2026-11-27T10:00:00Z'), hasReview: false });
+  assert.ok(!('me' in p));
   mockFetch(async () => reply(404, err('product_not_found')));
   await assert.rejects(K.getProduct('nope'), (e) => e instanceof K.CatalogError && e.kind === 'unavailable');
 });
@@ -139,6 +140,28 @@ test('서버에 못 닿으면 앱에 든 목록에서 한국어·영어 이름·
   assert.deepEqual(await found('KUBOTA'), ['sake_0232']);
   assert.deepEqual(await found('yamaguchi'), ['sake_0474', 'sake_9999']);
   assert.deepEqual(await found('닷사이 야마구치'), []);
+});
+
+test('앱에 든 목록은 앞의 300개만 보여 준다. 개수는 요약에서 알고, 검색하면 끝까지 센다. 필요한 만큼만 읽는다', async (t) => {
+  DATA[840] = Array.from({ length: 900 }, (_, i) => ({ id: `d${i}`, n: `${i % 2 ? 'Red' : 'White'} ${i}`, cat: i < 500 ? 'wine' : i < 880 ? 'beer' : 'sake', rg: null }));
+  dogamIndex.countries[840] = { ko: '미국', total: 900, cats: { wine: 500, beer: 380, sake: 20 } };
+  t.after(() => { delete DATA[840]; delete dogamIndex.countries[840]; });
+  A.clearAtlasListCache();
+  mockFetch(async () => new Error('offline'));
+  const ask = async (list) => { shown.n = 0; const { rows, total } = await list(); return [rows.length, rows[0]?.id, total, shown.n]; };
+  assert.deepEqual(await ask(() => A.loadCountryList('840', null)), [300, 'd0', 900, 300]);
+  assert.deepEqual(await ask(() => A.loadCountryList('840', 'beer')), [300, 'd500', 380, 800]);
+  assert.deepEqual(await ask(() => A.loadCountryList('840', 'sake')), [20, 'd880', 20, 900]);
+  assert.deepEqual(await ask(() => A.loadCountryList('840', null, false, ' red ')), [300, 'd1', 450, 900]);
+  assert.deepEqual(await ask(() => A.loadCountryList('840', 'sake', false, 'red')), [10, 'd881', 10, 900]);
+  assert.deepEqual(await ask(() => A.loadCountryList('410', null)), [0, undefined, 0, 0], '파일을 읽지 못하는 나라');
+  // 서버를 기다리는 동안 보여 줄 목록은 채워지면 그치고, 필요 없어져도 그친다
+  assert.deepEqual(await ask(() => A.previewCountryList('840', null, 'red')), [300, 'd1', 300, 600]);
+  let asked = 0;
+  assert.equal((await ask(() => A.previewCountryList('840', null, 'nothing', () => ++asked < 10)))[3], 10);
+  // 지구본의 핀은 앞에서부터 정한 만큼
+  shown.n = 0;
+  assert.deepEqual([(await A.countryPins('840', 600, 50)).map((b) => b.id), shown.n], [DATA[840].slice(0, 600).map((b) => b.id), 600]);
 });
 
 test('네트워크 오류·5xx 는 CatalogError 로', async () => {

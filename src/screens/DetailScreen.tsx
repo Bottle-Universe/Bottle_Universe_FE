@@ -20,9 +20,9 @@ import { Pop, Press, Swap, smoothNext } from '../components/Motion';
 import ReviewSheet from './ReviewSheet';
 import ProductReviews from './ProductReviews';
 import { FlavorSection, ProductInfo, SimilarBottles } from './DetailServerSections';
-import { useRemote } from '../lib/useRemote';
 import { getFlavor, getProduct, getRecommendations } from '../catalog/api';
 import { knownPhoto } from '../catalog/photos';
+import { useAnswer } from '../catalog/useAnswer';
 import type { ProductRef } from '../catalog/api';
 import { useMyReview } from '../reviews/useMyReview';
 import { Review, ReviewError, reviewApi, reviewErrorMessage } from '../reviews/api';
@@ -33,6 +33,8 @@ import { collectionErrorMessage, isSyncableId } from '../collection/api';
 import { AiConsentModal } from '../components/AiConsentModal';
 import { PRODUCT_DESCRIPTION_ENABLED, PUBLIC_REVIEWS_ENABLED } from '../auth/features';
 import { setAiConsent, useAiConsent } from '../legal/aiConsent';
+
+const similarTo = (id: string) => getRecommendations(id, 5);
 
 export default function DetailScreen() {
   const { st, set, registerTasting, unmarkTasted, openProduct } = useBU();
@@ -47,9 +49,9 @@ export default function DetailScreen() {
   // 서버 상품 정보·향미 평균·비슷한 바틀 — 로그인 없이 된다. 미시음(이름 가림)·직접 추가(user:) 바틀은 부르지 않는다.
   // 늦게 온 내용은 서서히 나타나고, 그 아래는 미끄러져 내려간다(smoothNext)
   const serverId = found && !masked && isSyncableId(found.id) ? found.id : null;
-  const prod = useRemote(serverId && `p:${serverId}`, () => getProduct(serverId as string), smoothNext);
-  const flavor = useRemote(serverId && `f:${serverId}`, () => getFlavor(serverId as string), smoothNext);
-  const recs = useRemote(serverId && `r:${serverId}`, () => getRecommendations(serverId as string, 5), smoothNext);
+  const prod = useAnswer('p', serverId, getProduct, smoothNext);
+  const flavor = useAnswer('f', serverId, getFlavor, smoothNext);
+  const recs = useAnswer('r', serverId, similarTo, smoothNext);
   // 비슷한 바틀은 서버가 이름과 주종만 알려 준다. 상품 정보를 받으면 나라와 도수, 스타일까지 채운다
   const bare = !!serverId && !!found && !found.country && !isDrunk(serverId);
   const info = bare && prod.data?.id === serverId ? detailToRecord(prod.data, 0) : null;

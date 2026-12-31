@@ -100,7 +100,8 @@ npx expo start --clear        # QR을 Expo Go(실기기)로 스캔
 
 ```
 src/                       프론트엔드 (Expo / React Native / TypeScript)
-  data/         데이터 계층 — 시드 바틀, 시음 레코드, 도감 로더, 저장 추상화(storage/db), 길잡이 별 고르기(guides), 이름을 아는 술 목록(starter), 도수 보여 주기(abv), 좋아하는 맛(tastes), 향미 점수와 닮은 정도(scores), 술의 스타일(drinkStyle), 좋아요한 술과 닮은 술(alike), 내 취향(myTaste), 기록으로 하는 이야기와 달력(myLog), 탐색 탭의 목록(bottleGuide), 배지(quests), 17만 종 이름 찾기(nameIndex·nameFiles)
+  data/         데이터 계층 — 시드 바틀, 시음 레코드, 도감 로더, 저장 추상화(storage/db), 길잡이 별 고르기(guides), 이름을 아는 술 목록(starter), 도수 보여 주기(abv), 좋아하는 맛(tastes), 향미 점수와 닮은 정도(scores), 술의 스타일(drinkStyle), 좋아요한 술과 닮은 술(alike), 내 취향(myTaste), 기록으로 하는 이야기와 달력(myLog), 탐색 탭의 목록(bottleGuide), 배지(quests), 17만 종 이름 찾기(nameIndex·nameFiles), 큰 파일을 조각으로 읽기(pieces)
+  catalog/      상품 — api(서버 요청) · photos(사진 주소) · kept·useAnswer(받은 답을 기기에 적어 두고 다시 쓰기)
   scan/         스캔 인식 클라이언트 — recognizer(백엔드 API 호출 + 응답→내부 타입 매핑)
   three/        3D 엔진 — UniverseEngine(코어) · UniverseView(GL+터치) · textures(지도 래스터라이저) · places·sky(별 자리와 배경, 영상과 공용)
   recap/        내 우주 영상 — timeline(장면 시간표) · scene(별과 지구) · shapes(카드·띠·행성) · overlay(영상의 글자) · score(배경 음악의 악보) · poster(이미지의 글자) · make(만들기)
@@ -115,12 +116,14 @@ assets/
   dogam/shards/*.dogam   국가별 바틀 목록(지연 로드)
   dogam/search/*.dogam   이름 찾기용 목록(17만 종의 이름만)
   dogam/scores.json      추천에 쓰는 향미 점수표(약 3,000병, 항목 15개)
+  bottles/*.png          사진이 없는 술의 병 그림
   recap/sound.m4a        내 우주 영상의 배경 음악 조각(자리는 sound.json)
 scripts/build-dogam.js   원본 CSV → 도감 샤드 전처리기
 scripts/dogam-names.js   이름 CSV → 도감 샤드에 한국어·영어 이름 붙이기
 scripts/dogam-search.mjs 도감 샤드 → 이름 찾기용 목록
 scripts/build-scores.js  서버의 향미 점수와 직접 매긴 점수(scores-by-hand.csv) → 향미 점수표
 scripts/render-guide.mjs 바틀 길잡이 그림(assets/guide-*.webp) 생성기
+scripts/render-bottles.mjs 사진이 없는 술의 병 그림(assets/bottles/*.png) 생성기
 scripts/film-sound/      내 우주 영상의 배경 음악 생성기
 
 backend/                   백엔드 (Python / FastAPI) — 라벨 인식 서버
@@ -145,6 +148,7 @@ docs/개발계획서.md         개발 계획서
 
 - **17만+ 종**(89개국)의 실제 주류 데이터를 국가별 `.dogam` 샤드로 전처리해 번들합니다.
 - 런타임에 통짜 파싱이 불가하므로 빌드 시 `scripts/build-dogam.js`가 원본 CSV → 국가별 샤드 + 요약 인덱스 + 정적 require 맵을 생성합니다.
+- 큰 나라(미국 36MB, 9만 병)를 열어도 화면이 멈추지 않게 앱은 샤드를 조각으로 잘라 읽습니다(`src/data/pieces.ts`·`dogam.ts`). `{"id":"`로 시작하는 자리에서 술과 술 사이를 자르므로 `id`가 늘 맨 앞에 와야 합니다 — 어긋나면 `npm run test:collection`이 알려 줍니다.
 - 원본 CSV(100MB+)는 용량 때문에 저장소에서 제외되며, **전처리된 샤드가 포함되어 앱은 그대로 실행**됩니다. 데이터셋을 갱신하려면 CSV를 상위 폴더에 두고 `node scripts/build-dogam.js`를 실행하세요.
 - 와인의 계열(레드·화이트·스파클링)은 `src/data/wine.ts`가 품종과 이름으로 정합니다. 규칙을 고치면 `node scripts/dogam-wine.js`를 실행해 샤드의 계열과 이름만으로는 틀리는 와인의 목록(`assets/dogam/wine.json`)을 다시 만듭니다.
 - 한국어·영어 이름과 검색용 다른 표기는 서버에 넣는 이름 CSV(`product_id,name,name_ko,name_en,aliases`)로 `node scripts/dogam-names.js <CSV 경로>`를 실행해 붙입니다. 샤드를 새로 만들면 이름이 사라지므로, 같은 CSV를 상위 폴더에 `주류_이름.csv`로 두면 `build-dogam.js`가 다시 붙입니다.

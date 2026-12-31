@@ -1,9 +1,7 @@
 // dogam.ts — 도감 데이터 접근층. index(전 국가 요약)는 번들 즉시, 국가별 바틀 목록은 지연 로드.
-// 원본 17만+ 바틀 CSV(주류_통합_데이터셋_최종완성)를 빌드 시 국가별 .dogam 에셋으로 전처리했고(scripts/build-dogam.js), 여기서 필요 시 로드.
-import { Platform } from 'react-native';
-import { Asset } from 'expo-asset';
-import { File } from 'expo-file-system';
+// 원본 17만+ 바틀 CSV(주류_통합_데이터셋_최종완성)를 빌드 시 국가별 .dogam 에셋으로 전처리했고(scripts/build-dogam.js), 여기서 필요할 때 읽는다.
 import { SHARD_ASSETS } from './shardAssets';
+import { readPieces } from './pieces';
 import indexJson from '../../assets/dogam/index.json';
 import { getLang } from '../i18n';
 import type { Names } from './names';
@@ -94,38 +92,35 @@ export function regionName(rg: string | null | undefined): string | null {
   return getLang() === 'ko' ? rg : regionEn(rg);
 }
 
-// 국가별 바틀 목록 지연 로드 + 메모리 캐시
-const cache = new Map<string, DogamBottle[]>();
-const inflight = new Map<string, Promise<DogamBottle[]>>();
+// ── 국가별 바틀 읽기 ─────────────────────────────────────────────────────
+// 나라 파일은 크다(미국 36MB, 9만 병). 통째로 풀면 화면이 0.7초 멈추고 메모리에도 다 남으므로, 조각으로 읽고 찾을 만큼 찾으면 그친다.
+const NEXT = '},{"id":"'; // 술과 술 사이. 이름이나 소개에 든 따옴표는 \" 로 적혀 있어 헷갈리지 않는다
 
-export async function loadCountry(iso: string): Promise<DogamBottle[]> {
-  const cached = cache.get(iso);
-  if (cached) return cached;
-  const running = inflight.get(iso);
-  if (running) return running;
+// 그 나라의 술을 파일 순서대로 하나씩 보여 준다. visit 이 false 를 돌려주면 그친다.
+// 돌려주는 값은 읽었는지 — 앱에 없는 나라이거나 파일을 읽지 못했으면 false
+export async function eachBottle(iso: string, visit: (b: DogamBottle) => unknown): Promise<boolean> {
   const mod = SHARD_ASSETS[iso];
-  if (mod == null) return [];
-  const p = (async () => {
-    try {
-      const asset = Asset.fromModule(mod);
-      if (!asset.downloaded) await asset.downloadAsync();
-      const uri = asset.localUri || asset.uri;
-      // 웹은 파일시스템 대신 에셋 URL을 fetch, 네이티브는 File.json (SDK 57)
-      const data = (Platform.OS === 'web'
-        ? await fetch(uri).then((r) => r.json())
-        : await new File(uri).json()) as DogamBottle[];
-      cache.set(iso, data);
-      return data;
-    } catch {
-      return [];
-    } finally {
-      inflight.delete(iso);
-    }
-  })();
-  inflight.set(iso, p);
-  return p;
+  if (mod == null) return false;
+  let rest = ''; // 아직 보여 주지 않은 글. 첫 글자는 여는 괄호이거나 술 사이의 쉼표이고, 끝에서 잘린 술은 다음 조각을 이어 붙여 본다
+  try {
+    await readPieces(mod, (text, end) => {
+      rest += text;
+      const cut = end ? rest.length - 1 : rest.lastIndexOf(NEXT) + 1;
+      if (cut < 1) return;
+      const rows = JSON.parse(`[${rest.slice(1, cut)}]`) as DogamBottle[];
+      rest = rest.slice(cut);
+      return rows.every((b) => visit(b) !== false);
+    });
+    return true;
+  } catch { return false; }
 }
 
-export function peekCountry(iso: string): DogamBottle[] | null {
-  return cache.get(iso) || null;
+// id 로 찾기. 파일을 읽지 못했으면 null
+export async function bottlesById(iso: string, ids: Iterable<string>): Promise<Map<string, DogamBottle> | null> {
+  const want = new Set(ids), out = new Map<string, DogamBottle>();
+  const read = await eachBottle(iso, (b) => {
+    if (want.has(b.id)) out.set(b.id, b);
+    return out.size < want.size;
+  });
+  return read ? out : null;
 }

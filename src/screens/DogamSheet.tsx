@@ -7,7 +7,7 @@ import { abvText } from '../data/abv';
 import { BU, Cat } from '../data/bottles';
 import { bus, CountryInfo } from '../lib/events';
 import { countryName, DogamBottle, regionEn, regionName } from '../data/dogam';
-import { AtlasSource, atlasIndex, atlasTotal, cachedCountryList, loadCountryList, previewCountryList } from '../data/atlas';
+import { AtlasSource, LOCAL_ROWS, atlasIndex, atlasTotal, cachedCountryList, loadCountryList, previewCountryList } from '../data/atlas';
 import { isDrunk, useBU } from '../state/store';
 import { isFavorite } from '../collection/favorites';
 import { C, GINK, font, ink, shadow } from '../theme/tokens';
@@ -18,7 +18,6 @@ import { matchesName } from '../data/names';
 import { locale, tr, useLang } from '../i18n';
 
 const CAT_ORDER: Cat[] = ['whisky', 'wine', 'beer', 'sake'];
-const RENDER_CAP = 300; // 앱 데이터(오프라인) 목록 렌더 상한 (대국가 성능)
 const ROW_H = 51; // 목록 한 줄의 높이
 
 // 시트의 바탕. 떠오르고 물러나는 일과 놓이는 자리(화면 아래 40%까지 — 국가·핀이 보이게)는 우주 화면이 정한다.
@@ -72,10 +71,11 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
   // 서버 목록은 한 번에 약 7초라, 기다리는 동안 앱에 든 데이터를 먼저 보여 주고(syncing) 서버 응답이 오면 교체한다.
   const loadPage = useCallback((c: Cat | null, query: string, more: boolean) => {
     const mySeq = ++seq.current;
+    let waiting = true; // 서버 답을 기다리는 중 — 앱 데이터는 그동안만 찾는다
     if (!more) {
       const cached = cachedCountryList(iso, c, query);
       if (cached) { setList({ ...cached, loading: false, failed: false }); return; }
-      previewCountryList(iso, c, query).then((l) => {
+      previewCountryList(iso, c, query, () => waiting && mySeq === seq.current).then((l) => {
         if (mySeq !== seq.current || !l.rows.length) return;
         setList((s) => (s && s.loading ? { ...l, loading: false, failed: false, syncing: true } : s));
       });
@@ -83,12 +83,13 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
     setList((s) => (more && s ? { ...s, loading: true, failed: false } : { source: 'server', rows: [], cursor: null, total: 0, loading: true, failed: false }));
     loadCountryList(iso, c, more, query)
       .then((l) => { if (mySeq === seq.current) setList({ ...l, loading: false, failed: false }); })
-      .catch(() => { if (mySeq === seq.current) setList((s) => (s ? { ...s, loading: false, failed: true } : s)); });
+      .catch(() => { if (mySeq === seq.current) setList((s) => (s ? { ...s, loading: false, failed: true } : s)); })
+      .finally(() => { waiting = false; });
   }, [iso, lang]); // 목록은 앱 언어 이름순 — 언어가 바뀌면 다시 불러온다
 
   useEffect(() => { setCat(null); setQ(''); setDq(''); }, [iso]);
   useEffect(() => { const t = setTimeout(() => setDq(q.trim()), 400); return () => clearTimeout(t); }, [q]);
-  useEffect(() => { loadPage(cat, dq, false); }, [loadPage, cat, dq]);
+  useEffect(() => { loadPage(cat, dq, false); return () => { seq.current++; }; }, [loadPage, cat, dq]);
 
   const total = atlasTotal(iso);
   const cats = atlasIndex().countries[iso]?.cats || {};
@@ -102,8 +103,7 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
     .sort((a, b) => (b.at || 0) - (a.at || 0))
     .map((r) => ({ id: r.id, n: r.n, nk: r.nk, ne: r.ne, cat: r.cat, cl: r.cl, abv: r.abv, rg: r.rg ?? null, sub: r.sub ?? null, desc: r.desc ?? null, src: r.src ?? null })),
   [iso, cat, dq, st.dataVersion]); // eslint-disable-line react-hooks/exhaustive-deps
-  const baseRows = list ? (list.source === 'local' ? list.rows.slice(0, RENDER_CAP) : list.rows) : [];
-  const rows = [...tastedRows, ...baseRows.filter((b) => !tastedRows.some((t) => t.id === b.id))];
+  const rows = [...tastedRows, ...(list?.rows ?? []).filter((b) => !tastedRows.some((t) => t.id === b.id))];
   const pct = total ? Math.round((country.drunk / total) * 100) : 0;
   const offline = list?.source === 'local' && !list.syncing;
   const waiting = !searchMode && !tastedRows.length && (!list || (list.loading && !list.rows.length));
@@ -155,9 +155,9 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
         </Pressable>
       ) : null;
     }
-    return list.rows.length > RENDER_CAP ? (
+    return list.total > LOCAL_ROWS ? (
       <T style={{ fontSize: 10, color: ink(45), paddingVertical: 10, textAlign: 'center' }}>
-        {tr(`Showing ${num(RENDER_CAP)} / ${num(list.rows.length)} — narrow with search`, `${num(list.rows.length)}개 중 ${num(RENDER_CAP)}개 표시 — 검색으로 좁혀 보세요`)}
+        {tr(`Showing ${num(LOCAL_ROWS)} / ${num(list.total)} — narrow with search`, `${num(list.total)}개 중 ${num(LOCAL_ROWS)}개 표시 — 검색으로 좁혀 보세요`)}
       </T>
     ) : null;
   };
@@ -231,7 +231,7 @@ export default function DogamSheet({ country }: { country: CountryInfo }) {
               keyboardShouldPersistTaps="handled"
               style={{ paddingHorizontal: 14 }}
               contentContainerStyle={{ paddingBottom: 14 }}
-              initialNumToRender={12}
+              initialNumToRender={6}
               windowSize={7}
               renderItem={({ item }) => (
                 <Row

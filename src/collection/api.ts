@@ -19,6 +19,7 @@
 import { AUTH_API_URL } from '../auth/config';
 import { tr } from '../i18n';
 import { AuthError, authorizedFetch, getSession } from '../auth';
+import { notePhoto } from '../catalog/kept';
 import type { TastedRecord } from '../data/bottles';
 import { toNames } from '../data/names';
 import type { Names, Rename } from '../data/names';
@@ -125,6 +126,7 @@ const productPath = (id: string) => `/v1/users/me/products/${enc(id)}`;
 function toProduct(p: unknown): ServerProduct | null {
   const o = p as Partial<ServerProduct> | null;
   if (!o || o.id == null) return null;
+  notePhoto(String(o.id), o.image_url);
   return {
     id: String(o.id), name: String(o.name ?? ''), names: toNames(o), brand: String(o.brand ?? ''), category: String(o.category ?? ''),
     country: String(o.country ?? ''), region: String(o.region ?? ''), abv: typeof o.abv === 'number' ? o.abv : null,

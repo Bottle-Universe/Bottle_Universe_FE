@@ -72,12 +72,14 @@ export function originOf(iso: string | null | undefined, rg?: string | null): [n
 }
 
 // 점이 고리 안에 있는지 — 구멍(내륙국)은 even-odd 로 자동 배제
-export function pointInRings(rings: Ring[], lon: number, lat: number): boolean {
+function pointInRings(rings: Ring[], lon: number, lat: number): boolean {
   let inside = false;
   for (const r of rings) {
-    for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
-      const xi = r[i][0], yi = r[i][1], xj = r[j][0], yj = r[j][1];
-      if ((yi > lat) !== (yj > lat) && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
+    let was = r[r.length - 1], above = was[1] > lat;
+    for (let i = 0; i < r.length; i++) {
+      const p = r[i], up = p[1] > lat;
+      if (up !== above && lon < ((was[0] - p[0]) * (lat - p[1])) / (was[1] - p[1]) + p[0]) inside = !inside;
+      was = p; above = up;
     }
   }
   return inside;
@@ -133,8 +135,21 @@ export function globePos(id: string, f: Feature, rg?: string | null): number[] {
   return surface(f.cLat + BU.hash(id, 30) * 1.2, f.cLon + BU.hash(id, 31) * 1.2);
 }
 
-// 점이 국가(어느 폴리곤이든) 내부인지 — 구멍(내륙국) 은 even-odd로 자동 배제
-function inFeature(f: Feature, lon: number, lat: number): boolean {
-  for (const rings of f.polys) if (pointInRings(rings, lon, lat)) return true;
-  return false;
+// 점이 국가(어느 폴리곤이든) 내부인지 — 구멍(내륙국) 은 even-odd로 자동 배제.
+// 섬이 많은 나라는 폴리곤이 수백 개라(핀 600개를 놓는 데 0.1초), 점이 그 폴리곤을 두르는 네모 안에 있을 때만 해안선을 따라가 본다
+export function inFeature(f: Feature, lon: number, lat: number): boolean {
+  return f.polys.some((rings) => {
+    const [west, south, east, north] = boxOf(rings);
+    return lon >= west && lon <= east && lat >= south && lat <= north && pointInRings(rings, lon, lat);
+  });
+}
+const boxes = new WeakMap<Ring[], [number, number, number, number]>();
+function boxOf(rings: Ring[]): [number, number, number, number] {
+  let box = boxes.get(rings);
+  if (!box) {
+    box = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const [lon, lat] of rings.flat()) box = [Math.min(box[0], lon), Math.min(box[1], lat), Math.max(box[2], lon), Math.max(box[3], lat)];
+    boxes.set(rings, box);
+  }
+  return box;
 }

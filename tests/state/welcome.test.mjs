@@ -34,6 +34,7 @@ const { catLine, plain } = await import('../../src/data/tastes.ts');
 const { displayName, listName } = await import('../../src/data/names.ts');
 const { clearEvents, readEvents } = await import('../../src/analytics/events.ts');
 const { clearSession, setSession } = await import('../../src/auth/session.ts');
+const { clearKept } = await import('../../src/catalog/kept.ts');
 const { setLang } = await import('../../src/i18n/index.ts');
 const { seaFrame } = await import('../../src/theme/seaFrame.ts');
 const { NAME_NOTE, welcomeLayout } = await import('../../src/components/welcome/layout.ts');
@@ -73,7 +74,7 @@ async function signUp(get, name = '밤산책') {
 
 beforeEach(async () => {
   Platform.OS = 'ios'; setLang('ko');
-  await clearSession(); secure.__reset(); asyncStore.__reset(); browser.__reset(); await clearEvents();
+  await clearSession(); secure.__reset(); asyncStore.__reset(); browser.__reset(); await clearEvents(); await clearKept();
   browser.control.next = (req) => ({ type: 'success', params: { code: 'CODE', state: req.state }, url: 'https://auth.example.com/x' });
   BU.resetTasted([]); forgetGuides(); serve(); server.record = async () => null; lists.rows = [];
 });
@@ -641,7 +642,7 @@ test('[마셔봤어요]의 답을 기다리는 동안에는 상세를 잠근다.
     await settle(40);
     assert.ok(BU.drunk.has('w_1'));
     assert.deepEqual([get().st.tab, get().st.sel, get().st.birth?.id], away ? ['atlas', 'whisky_1260', undefined] : ['universe', 'w_1', 'w_1']);
-    await unmount(); asyncStore.__reset(); BU.resetTasted([]);
+    await unmount(); asyncStore.__reset(); BU.resetTasted([]); await clearKept();
   }
 });
 

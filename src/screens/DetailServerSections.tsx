@@ -18,7 +18,7 @@ import type { FlavorAxis, FlavorScores } from '../reviews/axes';
 import { intensityWord } from '../reviews/focus';
 import { styleShown } from '../lib/detailText';
 import { ProductDetail, ProductFlavor, ProductRef, Recommendations } from '../catalog/api';
-import type { Remote } from '../lib/useRemote';
+import type { Answer } from '../catalog/useAnswer';
 import { getLang, tr } from '../i18n';
 import { countryName } from '../data/dogam';
 import { PRODUCT_DESCRIPTION_ENABLED } from '../auth/features';
@@ -36,7 +36,7 @@ const TOP_AXES = 5;
 // country: 앱이 아는 나라(위쪽 줄에 이미 보임). 있으면 표에는 지역만, 없으면 서버 나라 + 지역을 원산지로.
 // shownAbove: 위쪽 부제 칸들 — 스타일이 거기 이미 있으면 뺀다.
 export function ProductInfo({ remote, country = '', region = '', about = '', source = '', shownAbove = [] }: {
-  remote: Remote<ProductDetail>; country?: string; region?: string; about?: string; source?: string; shownAbove?: readonly string[];
+  remote: Answer<ProductDetail>; country?: string; region?: string; about?: string; source?: string; shownAbove?: readonly string[];
 }) {
   const p = remote.data;
   const serverCtry = !p ? '' : getLang() === 'ko' ? (p.origin.iso ? countryName(p.origin.iso) : '') || p.origin.country || p.origin.nameEn : p.origin.nameEn;
@@ -108,7 +108,7 @@ function FlavorRow({ ax, fill, tick, wordOf }: { ax: FlavorAxis; fill: number | 
 // ── 향미: 리뷰 평균(0~10)이 있으면 강한 순 막대 + 내 평가 눈금, 평균이 없고 내 평가만 있으면 내 평가 막대,
 //    둘 다 없으면 앱의 육각 그래프. 평균과 그래프가 둘 다 있으면 그래프는 펼쳤을 때 보인다 ──
 export function FlavorSection({ remote, requested, radar, notes, mine = null }: {
-  remote: Remote<ProductFlavor>; requested: boolean; radar: number[] | null; notes: string[]; mine?: FlavorScores | null;
+  remote: Answer<ProductFlavor>; requested: boolean; radar: number[] | null; notes: string[]; mine?: FlavorScores | null;
 }) {
   const [open, setOpen] = useState(false);
   const f = remote.data;
@@ -192,7 +192,7 @@ export interface Neighbor { id: string; names: Names; sub: string; cat: Cat; cro
 // ── 비슷한 바틀: 가로로 넘겨 보는 카드(사진 또는 주종 병 그림). 서버 추천(개인화 아님)이 없으면 앱이 고른 바틀 ──
 // neighborsTitle: 앱이 고른 바틀이 같은 스타일이 아닐 때 쓰는 제목(예: '다른 맥주')
 export function SimilarBottles({ remote, neighbors, neighborsTitle, onOpen, onOpenLocal }: {
-  remote: Remote<Recommendations>; neighbors: Neighbor[]; neighborsTitle?: string; onOpen: (p: ProductRef) => void; onOpenLocal: (id: string) => void;
+  remote: Answer<Recommendations>; neighbors: Neighbor[]; neighborsTitle?: string; onOpen: (p: ProductRef) => void; onOpenLocal: (id: string) => void;
 }) {
   const recs = remote.data?.items ?? [];
   const rows = recs.length

@@ -116,6 +116,24 @@ test('나라 시트에서 검색하면 시트가 키보드 위로 올라가고, 
   await set({ country: null }); assert.equal(dropped, 3, '닫기');
 });
 
+test('나라 시트는 서버의 답을 기다리는 동안만 앱에 든 목록을 찾는다', async (t) => {
+  t.after(() => { Object.assign(lists, { rows: [], wait: null, wanted: null }); });
+  const country = (id) => act(async () => { get().set({ country: id && { id, name: id, ko: id, drunk: 0, total: 1 } }); });
+  let answer;
+  const wait = () => { lists.wait = new Promise((r) => { answer = r; }); };
+  await act(async () => { get().set({ uniMode: 'globe' }); });
+  wait(); await country('826');
+  const first = lists.wanted; assert.equal(first(), true);
+  await act(async () => { answer(); }); await settle();
+  assert.equal(first(), false, '답이 왔다');
+  wait(); await country('392');
+  const second = lists.wanted; assert.equal(second(), true);
+  await country('840');
+  assert.deepEqual([second(), lists.wanted()], [false, true], '다른 나라로 옮겼다');
+  await country(null); await settle(400);
+  assert.equal(lists.wanted(), false, '시트를 닫았다');
+});
+
 test('별이 생기면 길잡이는 이름표 없이 작게 앉아 있다. 조작 안내는 없다', async () => {
   for (const n of [1, 4, 40]) {
     await sky(n);

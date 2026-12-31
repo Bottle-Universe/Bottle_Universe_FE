@@ -1,7 +1,7 @@
 // demo.ts — PPT 시연용 데모 시음 데이터.
 // 하드코딩 목이 아니라 앱에 든 실제 도감 데이터(서버와 같은 상품 id)에서 주종별 10개씩(총 ~40개)을 뽑아 TastedRecord로 변환.
 // → 이름·소개·출처·지역이 전부 실데이터라 상세/지구본/내 취향이 실사용처럼 채워진다.
-import { loadCountry } from './dogam';
+import { bottlesById, eachBottle } from './dogam';
 import type { DogamBottle } from './dogam';
 import type { Cat, TastedRecord } from './bottles';
 
@@ -41,13 +41,6 @@ const SAKE_PICKS = [
 // 소개(desc) 있는 바틀 우선, 최근 3주에 걸친 시음처럼 시간 분산.
 // 이름이 한자·한글인 위스키·와인·맥주는 뽑지 않는다(아직 한국어·영어 이름이 없다).
 export async function buildDemoRecords(): Promise<TastedRecord[]> {
-  const cache: Record<string, DogamBottle[]> = {};
-  const loadAll = async (iso: string) => {
-    if (!cache[iso]) cache[iso] = await loadCountry(iso).catch(() => [] as DogamBottle[]);
-    return cache[iso];
-  };
-  const load = async (iso: string, cat: Cat) => (await loadAll(iso)).filter((b) => b.cat === cat);
-  const sake = async (id: string): Promise<DogamBottle | null> => (await loadAll('392')).find((x) => x.id === id) ?? null;
   const out: TastedRecord[] = [];
   const now = Date.now();
   const total = PLAN.reduce((s, p) => s + p.n, 0) + SAKE_PICKS.length;
@@ -65,12 +58,17 @@ export async function buildDemoRecords(): Promise<TastedRecord[]> {
   for (const p of PLAN) {
     // CJK(한자·가나)·한글 이름 제외, 라틴 발음기호는 허용
     const cjk = /[ᄀ-ᇿ぀-ヿ㄰-㆏一-鿿가-힯]/;
-    const all = (await load(p.iso, p.cat)).filter((b) => b.cat === p.cat && !cjk.test(b.n) && /[a-z]/i.test(b.n));
-    const cand = all.filter((b) => b.desc).concat(all.filter((b) => !b.desc)); // 소개 있는 것 우선
-    for (const b of cand.slice(0, p.n)) push(b, p.iso);
+    const told: DogamBottle[] = [], plain: DogamBottle[] = []; // 소개 있는 것 우선
+    await eachBottle(p.iso, (b) => {
+      const list = b.desc ? told : plain;
+      if (b.cat === p.cat && list.length < p.n && !cjk.test(b.n) && /[a-z]/i.test(b.n)) list.push(b);
+      return told.length < p.n;
+    });
+    for (const b of told.concat(plain).slice(0, p.n)) push(b, p.iso);
   }
+  const sakes = await bottlesById('392', SAKE_PICKS);
   for (const id of SAKE_PICKS) {
-    const b = await sake(id);
+    const b = sakes?.get(id);
     if (b) push(b, '392');
   }
   return out;

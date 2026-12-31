@@ -44,14 +44,14 @@ const CATS = Object.keys(CAT_INK) as Cat[]; // 다른 화면과 같은 순서로
 const HEAD_H = 77; // 제목 세 줄의 높이 — 검색 칸이 그 자리에 들어와도 아래의 목록이 움직이지 않게
 type Part = 'book' | 'days' | Shelf; // 도감 · 달력 · 리뷰 · 관심
 type Choice = Cat | 'likes' | null; // 도감에서 골라 보는 것. null 이면 마신 술 전체
-type Mine = TastedRecord & { meta: string; photo?: string | null }; // photo 는 이미 아는 사진 주소 — 관심 바틀은 목록과 함께 받는다
+type Mine = TastedRecord & { meta: string };
 type Item = { id: string; cells: Mine[] } | { id: string; review: Review } | { id: string; date: string; of: TastedRecord[] };
 const metaOf = (r: Pick<TastedRecord, 'id' | 'cat' | 'iso' | 'abv'>) => [BU.cats[r.cat].ko, r.iso && countryName(r.iso), abvText(r)].filter(Boolean).join(' · ');
 
 // 서버 보관함의 상품 → 사진 한 칸
 function wantOf(p: ServerProduct): Mine {
   const b = serverToDogam(p), known = BU.resolve(p.id), r = { ...b, ...(known?.names ?? p.names), cat: known?.cat ?? b.cat, abv: known?.abv || b.abv, iso: b.iso || known?.country || null };
-  return { ...r, at: 0, meta: metaOf(r), photo: p.image_url };
+  return { ...r, at: 0, meta: metaOf(r) };
 }
 
 export default function AtlasScreen() {
@@ -186,6 +186,7 @@ export default function AtlasScreen() {
     <View style={{ flex: 1 }}>
       <FlatList
         data={items} keyExtractor={(x) => x.id} ListHeaderComponent={header} showsVerticalScrollIndicator={false}
+        initialNumToRender={6} maxToRenderPerBatch={3} updateCellsBatchingPeriod={16} windowSize={5} // 기본값은 위아래로 열 화면씩 그려 둔다 — 기록이 많으면 무엇이 바뀔 때마다 수천 개의 뷰를 살피느라 스크롤이 끊긴다
         onScroll={bar.onScroll} scrollEventThrottle={bar.scrollEventThrottle} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets
         contentContainerStyle={{ paddingTop: liking ? CLOSE_BAR_H : insets.headerTop, paddingHorizontal: SIDE, paddingBottom: insets.bottom + 90 }}
         renderItem={({ item, index }) => (
@@ -238,7 +239,7 @@ function SearchBar({ value, onChange, onCancel }: { value: string; onChange: (q:
 // 관심 바틀은 아직 마시지 않아 하트가 없다(onHeart 없음)
 interface ShotProps { r: Mine; w: number; liking: boolean; now?: Like; onOpen: (id: string) => void; onHeart?: (id: string) => void }
 const Shot = React.memo(function Shot({ r, w, liking, now, onOpen, onHeart }: ShotProps) {
-  const uri = usePhoto(r.id, r.photo), name = displayName(r), like = now === 'like';
+  const uri = usePhoto(r.id), name = displayName(r), like = now === 'like';
   return (
     <View style={{ width: w }}>
       <PressScale accessibilityRole={liking ? 'checkbox' : 'button'} accessibilityLabel={`${name}, ${r.meta}`} accessibilityState={liking ? { checked: like } : undefined} onPress={() => (liking && onHeart ? onHeart : onOpen)(r.id)}>

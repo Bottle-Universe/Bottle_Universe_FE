@@ -1,6 +1,6 @@
 // match.ts — 인식된 텍스트를 데이터셋 바틀에 매칭. VLM이 국가도 추출하므로 그 나라 샤드만 로드해
 // 국가 내에서 이름 유사도로 후보를 뽑는다(전역 인덱스 불필요). 영문 국가명→ISO는 번들된 topojson에서 런타임 생성.
-import { loadCountry, DogamBottle, hasCountry } from '../data/dogam';
+import { eachBottle, DogamBottle, hasCountry } from '../data/dogam';
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const WORLD = require('../../assets/countries-50m.json');
 
@@ -95,12 +95,11 @@ function score(query: string, name: string): number {
 // 국가 내 이름 매칭 — 상위 후보 반환 (cat 힌트로 부스트)
 export async function matchInCountry(iso: string, text: string, cat?: string | null, topK = 6): Promise<Candidate[]> {
   if (!hasCountry(iso)) return [];
-  const bottles = await loadCountry(iso);
-  const scored = bottles.map((b) => {
+  const near: Candidate[] = [];
+  await eachBottle(iso, (b) => {
     let s = score(text, b.n);
     if (cat && b.cat === cat) s += 0.15; // 주종 일치 부스트
-    return { ...b, iso, score: s };
+    if (s >= 0.5) near.push({ ...b, iso, score: s });
   });
-  scored.sort((a, b) => b.score - a.score);
-  return scored.filter((c) => c.score >= 0.5).slice(0, topK);
+  return near.sort((a, b) => b.score - a.score).slice(0, topK);
 }

@@ -9,7 +9,7 @@ import type { Cat, TastedRecord } from './bottles';
 import type { Likes } from './db';
 import { nameKey } from './localNames';
 import type { Names } from './names';
-import { blend, drinkFrom, flavorOf, leaning, likeness, scored, scoredOf, traits } from './scores';
+import { blend, drinkFrom, flavorOf, leaning, likeness, scored, scoredOf, traits, warmScores } from './scores';
 import type { Flavor, Scored } from './scores';
 import { familiar } from './starter';
 import type { Starter } from './starter';
@@ -53,6 +53,13 @@ function kinOf(taste: Flavor) {
     kin.set(key, got);
   }
   return got;
+}
+
+// 쉬는 틈에 조금씩 할 일(lib/idle.ts) — 탐색과 프로필 탭을 열 때 기다리지 않게, 점수표를 읽고 내 술의 맛을 찾고 추천의 바탕이 될 술을 표와 견주어 둔다
+export function* warmTaste(tasted: TastedRecord[], said: Said): Generator<void> {
+  yield* warmScores();
+  for (const r of tasted) { flavorOf(r); yield; }
+  for (const { taste } of basesOf(tasted, said)) { kinOf(taste); yield; }
 }
 
 export function nearTo(bases: Base[], { wanted, hidden }: Said = {}): Near[] {

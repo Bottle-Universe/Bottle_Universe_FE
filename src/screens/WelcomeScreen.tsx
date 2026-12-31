@@ -31,7 +31,7 @@ import { PICKS, tasteColor, tasteHint } from '../data/tastes';
 import type { Taste } from '../data/tastes';
 import { tasteRows } from '../data/bottleGuide';
 import { BU } from '../data/bottles';
-import { photoOf } from '../catalog/photos';
+import { warmPhoto } from '../catalog/photos';
 import { track } from '../analytics/events';
 import { openSupportPage } from '../legal/privacy';
 import { tr } from '../i18n';
@@ -74,7 +74,7 @@ function Scene({ show, onGone }: { show: boolean; onGone: () => void }) {
   // 셋을 고르면 추천 첫머리의 사진을 미리 받아 둔다
   useEffect(() => {
     if (picks.length < PICKS) return;
-    tasteRows(picks).slice(0, 5).forEach((r) => { photoOf(r.drink.id); });
+    tasteRows(picks).slice(0, 5).forEach((r) => warmPhoto(r.drink.id));
   }, [picks]);
   const [from, setFrom] = useState<Box | 'sky' | null>(alone ? 'sky' : null); // 별가루가 시작하는 자리(이름 글자, 또는 처음부터 하늘)
   const [gone, setGone] = useState<{ name: string; box: NameBox } | null>(null); // 별가루로 흩어지는 이름

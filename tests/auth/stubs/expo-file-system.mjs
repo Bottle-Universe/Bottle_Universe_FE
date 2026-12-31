@@ -11,6 +11,11 @@ export const __reset = () => {
   failDelete.clear();
 };
 
+// 조각으로 읽는 파일 — uri 에 바이트를 넣어 두면 open 으로 읽는다. reads 는 읽은 횟수, open 은 닫지 않은 파일 수
+export const FileMode = { ReadOnly: 'r' };
+export const contents = new Map();
+export const handles = { reads: 0, open: 0 };
+
 export const Paths = {
   cache: { uri: 'file:///cache/' },
   document: { uri: 'file:///documents/' },
@@ -49,6 +54,16 @@ export class File {
   }
   get exists() {
     return files.has(this.uri);
+  }
+  open(mode) {
+    const bytes = contents.get(this.uri);
+    if (!bytes || mode !== FileMode.ReadOnly) throw new Error(`cannot open: ${this.uri}`);
+    let at = 0;
+    handles.open++;
+    return {
+      readBytes: async (length) => { handles.reads++; const part = bytes.slice(at, at + length); at += part.length; return part; },
+      close: () => { handles.open--; },
+    };
   }
   delete() {
     if (failDelete.has(this.uri)) throw new Error(`delete failed: ${this.uri}`);

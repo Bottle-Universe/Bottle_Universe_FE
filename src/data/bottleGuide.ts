@@ -153,7 +153,14 @@ const FIRST: [id: string, en: string, ko: string][] = [
   ['whisky_0777', 'If you are curious about gentle smoke', '은은한 훈연 향이 궁금하다면'],
 ];
 
+// 탭을 다시 열 때마다 같은 답을 처음부터 구하지 않게 마지막 답을 기억해 둔다. 묻는 것이 하나라도 달라지면 다시 구한다
+let last: { by: unknown[]; out: GuideSection[] } = { by: [], out: [] };
 export function pickSections(picks: Taste[], known: Known): GuideSection[] {
+  const by = [getLang(), known.likes, known.rated, ...[picks, known.tasted, known.hidden, known.wanted ?? []].flatMap((l) => ['/', ...l])];
+  if (by.length !== last.by.length || by.some((x, i) => x !== last.by[i])) last = { by, out: choose(picks, known) };
+  return last.out;
+}
+function choose(picks: Taste[], known: Known): GuideSection[] {
   const off = offOf(known), bases = basesOf(known.tasted, known), loved = bases.filter((b) => b.loved);
   // 좋아요한 술이 있으면 그 술로만 고른다. 그것만으로 처음 보이는 줄을 채우지 못하면 드신 술을 모두 본다(좋아요한 술부터)
   let near = nearTo(loved, known), front = deal(near, SHOW, off);

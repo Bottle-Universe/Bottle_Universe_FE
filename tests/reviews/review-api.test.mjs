@@ -10,6 +10,7 @@ const { reviewApi: reviewApiPubOff } = await import('../../src/reviews/api.ts?fl
 const { reviewApi: reviewApiPubOn } = await import('../../src/reviews/api.ts?flags=pub1');
 const { FLAVOR_AXES, emptyScores } = await import('../../src/reviews/axes.ts');
 const { setAiConsent, setAiConsentScope, __resetAiConsentForTest } = await import('../../src/legal/aiConsent.ts');
+const { answers } = await import('../../src/catalog/kept.ts');
 
 const PID = 'whisky_1975';
 const BASE = `/v1/products/${PID}/reviews`;
@@ -138,6 +139,20 @@ test('삭제: DELETE 204 성공, 이미 없으면(404 review_not_found)도 성�
 });
 
 // ── 오류 ──
+
+test('리뷰를 저장하거나 지우면 적어 둔 그 술의 향미 평균만 다시 받게 한다. 저장하지 못했으면 그대로 둔다', async () => {
+  const old = (id) => answers.get(id).age > 3_600_000, fill = () => { for (const id of [`f:${PID}`, `p:${PID}`, 'f:other']) answers.put(id, 1); }, see = () => [`f:${PID}`, `p:${PID}`, 'f:other'].map(old);
+  fill(); mockFetch(async () => reply(500, err('x')));
+  await assert.rejects(reviewApi.save(PID, { type: 'short', scores: emptyScores() }, false));
+  assert.deepEqual(see(), [false, false, false]);
+  mockFetch(async () => reply(201, rawReview()));
+  await reviewApi.save(PID, { type: 'short', scores: emptyScores() }, false);
+  assert.deepEqual(see(), [true, false, false]);
+  fill(); mockFetch(async () => new Response(null, { status: 204 }));
+  await reviewApi.remove(PID);
+  assert.deepEqual(see(), [true, false, false]);
+  await answers.clear();
+});
 
 test('입력 검증 오류(422)·서버 오류: 서버 message 는 화면 문구에 섞이지 않는다', async () => {
   mockFetch(async () => reply(422, { error: { code: 'validation_error', message: 'server message must not reach the UI', fields: [] } }));

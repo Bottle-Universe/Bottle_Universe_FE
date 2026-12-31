@@ -26,6 +26,7 @@ const STUBS = {
   'expo-asset': './stubs/expo-asset.mjs',
   'expo-gl': './stubs/expo-gl.mjs',
   'expo-video': './stubs/expo-video.mjs',
+  'expo-image': './stubs/expo-image.mjs',
   'expo-image-manipulator': './stubs/expo-image-manipulator.mjs',
   'expo-camera': './stubs/expo-camera.mjs',
   'expo-image-picker': './stubs/expo-image-picker.mjs',
@@ -88,6 +89,7 @@ export async function resolve(specifier, context, nextResolve) {
     (specifier === '../components/LoginBackground' && context.parentURL?.includes('/src/screens/')) || // 영상 파일을 require 한다
     (specifier === '../components/welcome/SeaScene' && context.parentURL?.includes('/src/screens/WelcomeScreen.tsx')) || // 그림 파일을 require 한다
     (specifier === './art' && (context.parentURL?.includes('/src/components/buddy/Buddy.tsx') || context.parentURL?.includes('/src/components/me/Stories.tsx'))) || // 〃
+    (specifier === './bottleArt' && context.parentURL?.includes('/src/components/BottleDisplay.tsx')) || // 〃
     (specifier === '../three/UniverseView' && context.parentURL?.includes('/src/screens/UniverseScreen.tsx'))
   ) {
     const stub = specifier === '../data/atlas' ? './stubs/atlas.mjs' : './stubs/ui-mocks.mjs';

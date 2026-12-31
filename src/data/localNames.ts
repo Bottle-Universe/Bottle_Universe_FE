@@ -33,23 +33,22 @@ const words = (name: string): string[] => name.toLowerCase().normalize('NFKD').r
   .replace(/\b(19|20)\d{2}\b/g, ' ').replace(/\b(the|year|years|yr|old|nv)\b/g, ' ')
   .replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ');
 
-// 기록이 많으면 같은 이름을 수백 번 견주므로 한 번 나눈 낱말은 기억해 둔다. bare = 끝의 (산지)를 뺀 것
-const seen = new WeakMap<Names, { all: string[]; bare: string[] }>();
+// 이름까지 다르게 적힌 같은 술 — 블랙 라벨은 언제나 12년이고, 글렌드로낙 12년은 '오리지널'이라고도 적는다
+const TWIN: Record<string, string> = { '12 black johnnie label walker': 'black johnnie label walker', '12 glendronach original': '12 glendronach' };
+
+// 기록이 많으면 같은 이름을 수백 번 견주므로 한 번 나눈 낱말과 열쇠는 기억해 둔다. bare = 끝의 (산지)를 뺀 것
+const seen = new WeakMap<Names, { all: string[]; bare: string[]; key: string }>();
 function wordsOf(b: Names) {
-  const got = seen.get(b) ?? { all: words(plainName(b)), bare: words(plainName(b).replace(/\([^)]*\)/g, ' ')) };
+  const had = seen.get(b);
+  if (had) return had;
+  const bare = words(plainName(b).replace(/\([^)]*\)/g, ' ')), key = [...bare].sort().join(' '), got = { all: words(plainName(b)), bare, key: TWIN[key] ?? key };
   seen.set(b, got);
   return got;
 }
 
-// 이름까지 다르게 적힌 같은 술 — 블랙 라벨은 언제나 12년이고, 글렌드로낙 12년은 '오리지널'이라고도 적는다
-const TWIN: Record<string, string> = { '12 black johnnie label walker': 'black johnnie label walker', '12 glendronach original': '12 glendronach' };
-
 // 같은 술인지 볼 때 쓰는 열쇠. 도감에는 같은 술이 다른 id 로 두 번 들어 있기도 하다
 // ("Glenfiddich 12" / "Glenfiddich 12 year old", 빈티지만 다른 와인). 와인 이름 끝의 (산지)는 뺀다
-export function nameKey(b: Names): string {
-  const key = [...wordsOf(b).bare].sort().join(' ');
-  return TWIN[key] ?? key;
-}
+export const nameKey = (b: Names): string => wordsOf(b).key;
 
 // 추천하려는 술(want)을 이미 기록했는지(got). 라벨 스캔이나 검색으로 기록하면 id 가 다를 수 있고, 와인 이름에는 생산자와 산지가 더 붙어 있다
 // ("Casillero del Diablo Cabernet Sauvignon" ← "Concha y Toro 2012 Casillero del Diablo Reserva Cabernet Sauvignon (Central Valley)").

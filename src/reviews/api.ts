@@ -13,6 +13,7 @@ import { AUTH_API_URL } from '../auth/config';
 import { PUBLIC_REVIEWS_ENABLED } from '../auth/features';
 import { tr } from '../i18n';
 import { AuthError, authorizedFetch, getSession } from '../auth';
+import { answers } from '../catalog/kept';
 import { isSyncableId } from '../collection/api';
 import { toNames } from '../data/names';
 import type { Names } from '../data/names';
@@ -188,6 +189,9 @@ const mePath = (productId: string) => `${reviewsPath(productId)}/me`;
 const toPayload = (input: ReviewInput) =>
   input.type === 'short' ? { type: 'short', scores: input.scores } : { type: 'long', body: input.body.trim() };
 
+// 내 리뷰는 그 술의 향미 평균에 들어간다 — 적어 둔 평균은 다음에 볼 때 다시 받는다
+const stale = (productId: string) => answers.doubt((key) => key === `f:${productId}`);
+
 export const reviewApi = {
   // 내 대표 리뷰 — 작성 전이면 null. 로컬 전용(user:*) 또는 서버에 없는 상품이면 product_unavailable.
   async getMine(productId: string): Promise<Review | null> {
@@ -220,7 +224,7 @@ export const reviewApi = {
       : await send('POST', reviewsPath(productId), payload, sendOpts);
     if (!exists && r.status === 409 && r.code === 'review_already_exists') r = await send('PUT', mePath(productId), payload, sendOpts);
     else if (exists && r.status === 404 && r.code === 'review_not_found') r = await send('POST', reviewsPath(productId), payload, sendOpts);
-    if (ok(r)) return toReview(r.data as RawReview, productId);
+    if (ok(r)) { stale(productId); return toReview(r.data as RawReview, productId); }
     fail(r);
   },
 
@@ -228,7 +232,7 @@ export const reviewApi = {
   async remove(productId: string): Promise<void> {
     if (!isSyncableId(productId)) throw new ReviewError('product_unavailable', undefined, 404, 'product_not_found');
     const r = await send('DELETE', mePath(productId));
-    if (ok(r) || (r.status === 404 && r.code === 'review_not_found')) return;
+    if (ok(r) || (r.status === 404 && r.code === 'review_not_found')) { stale(productId); return; }
     fail(r);
   },
 

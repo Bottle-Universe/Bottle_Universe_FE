@@ -10,6 +10,7 @@ import {
   SpaceGrotesk_500Medium,
   SpaceGrotesk_700Bold,
 } from '@expo-google-fonts/space-grotesk';
+import { loadKept } from './src/catalog/kept';
 import { C, paper, radius } from './src/theme/tokens';
 import { T } from './src/components/ui';
 import { BUProvider, Still, useBU } from './src/state/store';
@@ -31,11 +32,15 @@ import IntroScreen from './src/screens/IntroScreen';
 import WelcomeScreen from './src/screens/WelcomeScreen';
 import EmailVerifyScreen from './src/screens/EmailVerifyScreen';
 import { EMAIL_AUTH_ENABLED } from './src/auth/features';
+import { warmTaste } from './src/data/alike';
+import { BU } from './src/data/bottles';
 import { loadLang, tr, useLang } from './src/i18n';
+import { littleByLittle } from './src/lib/idle';
 import { loadAiConsent } from './src/legal/aiConsent';
 import { FAINT, FadePresence, Leaving, Swap, afterDraw, ease, motionReduced } from './src/components/Motion';
 import type { Tab } from './src/state/store';
 import { isSignedIn } from './src/state/authNav';
+import { ratings } from './src/reviews/mine';
 
 // 실행 화면(병 로고, app.json expo-splash-screen)이 뚝 끊기지 않고 같은 배경색(C.bg) 위에서 서서히 사라지게 한다.
 SplashScreen.setOptions({ fade: true, duration: 400 });
@@ -63,6 +68,9 @@ function Shell() {
   }, [st.authReady, st.introOn]); // eslint-disable-line react-hooks/exhaustive-deps
   useHardwareBack(st, set, cancelSocialNickname); // Android 뒤로가기 — 열린 것부터 닫고, 마지막엔 두 번 눌러 종료
   const uniVisible = st.tab === 'universe' && !st.page && !st.scanResultOn && !welcoming;
+
+  // 탐색과 프로필 탭을 열 때 기다리지 않게, 내 술의 맛과 추천에 드는 계산을 쉬는 틈에 미리 해 둔다. 기록이나 좋아요가 바뀌면 바뀐 만큼만 다시
+  useEffect(() => (st.authReady ? littleByLittle(warmTaste(BU.tastedList(), { likes: st.likes, rated: ratings() })) : undefined), [st.authReady, st.dataVersion, st.likes]);
 
   // 안드로이드(갤럭시 등): 시스템 내비게이션 하단 바를 immersive로 숨김 — 스와이프하면 잠깐 나타났다 자동 숨김.
   // dynamic import + catch: 모듈이 포함 안 된 구버전 dev-client APK에서도 크래시 없이 무시되도록.
@@ -218,7 +226,8 @@ function SecondaryStage({ tab }: { tab: Tab }) {
   );
 }
 const APPEAR = { inputRange: [0, 1], outputRange: [FAINT, 1] };
-const TabScreen = ({ tab }: { tab: Tab }) => (tab === 'atlas' ? <AtlasScreen /> : tab === 'scan' ? <ScannerScreen /> : tab === 'find' ? <FindScreen /> : <AccountScreen />);
+// 무대가 다시 그려져도(새 화면이 들어오고, 다 비켜난 화면을 치울 때) 탭 화면까지 처음부터 다시 그리지는 않게 한다. 탭 화면은 저마다 필요한 상태를 스스로 읽는다
+const TabScreen = React.memo(({ tab }: { tab: Tab }) => (tab === 'atlas' ? <AtlasScreen /> : tab === 'scan' ? <ScannerScreen /> : tab === 'find' ? <FindScreen /> : <AccountScreen />));
 
 const WEB_FRAME_SHADOW = Platform.OS === 'web' ? { boxShadow: '0 0 40px rgba(32,30,29,0.18)' } as object : {};
 
@@ -232,7 +241,7 @@ export default function App() {
     BUSerifKR: require('./assets/fonts/BUSerifKR-Regular.ttf'),
   });
   const [langReady, setLangReady] = useState(false);
-  useEffect(() => { Promise.all([loadLang(), loadAiConsent(), loadPlace()]).finally(() => setLangReady(true)); }, []);
+  useEffect(() => { Promise.all([loadLang(), loadAiConsent(), loadPlace(), loadKept()]).finally(() => setLangReady(true)); }, []);
   if ((!loaded && !fontError) || !langReady) return <View style={{ flex: 1, backgroundColor: C.bg }} />;
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>

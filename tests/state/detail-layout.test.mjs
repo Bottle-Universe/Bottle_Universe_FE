@@ -78,6 +78,7 @@ function collectText(node) {
 }
 
 const { createRoot } = await import('react-dom/client');
+const { clearKept } = await import('../../src/catalog/kept.ts');
 const { BUProvider, useBU } = await import('../../src/state/store.tsx');
 const { BU } = await import('../../src/data/bottles.ts');
 const { clearSession, setSession } = await import('../../src/auth/session.ts');
@@ -132,7 +133,7 @@ const serve = (over = {}) => mockFetch(async (req) => {
 });
 const taste = () => BU.resetTasted([{ id: ID, iso: '826', cat: 'beer', cl: 'belgian', abv: 9.5, n: 'Westmalle Tripel', at: Date.now(), radar: RADAR }]);
 
-beforeEach(async () => { Platform.OS = 'ios'; setLang('ko'); paths = []; await clearSession(); secure.__reset(); asyncStore.__reset(); });
+beforeEach(async () => { Platform.OS = 'ios'; setLang('ko'); paths = []; await clearSession(); secure.__reset(); asyncStore.__reset(); await clearKept(); });
 afterEach(async () => { if (root) await act(async () => { root.unmount(); }); root = null; BU.resetTasted([]); });
 
 test('섹션 순서: 내 리뷰 → 향미 → 기본 정보 → 비슷한 바틀. 지구본·시음 취소는 아래에 없다', async () => {
@@ -371,13 +372,13 @@ test('위쪽 배치: 사진이 없으면 병 그림, 있으면 같은 크기 칸
   const ctx = await mount({});
   taste();
   const slot = () => findProps((p) => p?.style?.width === 116 && p?.style?.height === 148);
-  const photo = () => findProps((p) => p?.source?.uri === IMG && p?.onLoad);
+  const photo = () => findProps((p) => p?.source === IMG && p?.onLoad);
   await act(async () => { ctx.set({ detailId: ID }); });
   await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
   assert.ok(slot(), '사진 없는 술의 그림 칸');
   assert.equal(photo(), null);
 
-  withPhoto = true;
+  withPhoto = true; await clearKept();
   await act(async () => { ctx.set({ detailId: 'whisky_wp_0274' }); });
   await act(async () => { ctx.set({ detailId: ID }); });
   await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
