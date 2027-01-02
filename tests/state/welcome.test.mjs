@@ -547,7 +547,8 @@ test('쓰는 이름과 뒤의 말은 한 줄로 함께 그리고, 입력칸은 �
   await type('닉네임', '밤산책');
   assert.ok(line('밤산책의 우주') && !line('누군가의 우주'));
   const input = findProps((p) => p.onChangeText && p.accessibilityLabel === '닉네임');
-  assert.deepEqual([input.value, input.placeholder, styleOf(input).color, input.placeholderTextColor], ['밤산책', '누군가', 'transparent', 'transparent']);
+  // 여기는 Android — 'transparent' 로 두면 기본색(검정)으로 그려져 이름이 겹쳐 보이므로 거의 투명한 색을 쓴다
+  assert.deepEqual([input.value, input.placeholder, styleOf(input).color, input.placeholderTextColor], ['밤산책', '누군가', 'rgba(255,255,255,0.01)', 'transparent']);
 });
 
 test('이미 있던 계정에는 온보딩을 띄우지 않는다', async () => {

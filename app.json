@@ -34,7 +34,8 @@
         "android.permission.CAMERA"
       ],
       "blockedPermissions": [
-        "android.permission.RECORD_AUDIO"
+        "android.permission.RECORD_AUDIO",
+        "android.permission.SYSTEM_ALERT_WINDOW"
       ],
       "package": "com.bottleuniverse.app"
     },
@@ -76,6 +77,9 @@
         {
           "ios": {
             "deploymentTarget": "17.4"
+          },
+          "android": {
+            "extraProguardRules": "-keep class expo.modules.gl.** { *; }\n-keepclassmembers class expo.modules.** extends android.view.View {\n  public <init>(android.content.Context);\n  public <init>(android.content.Context, expo.modules.kotlin.AppContext);\n}"
           }
         }
       ]

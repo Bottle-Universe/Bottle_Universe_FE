@@ -107,13 +107,13 @@ function MockBottle() {
             shadowColor: '#000', shadowOpacity: 0.55, shadowRadius: 5, shadowOffset: { width: 0, height: 1 }, elevation: 3,
           }}
         >
-          <T sb style={{ color: C.unkInk, fontSize: 11, letterSpacing: 11 * 0.14 }}>KAVALAN</T>
-          <T sb style={{ color: C.unkInk, fontSize: 16, letterSpacing: 16 * 0.04, marginTop: 2 }}>SOLIST</T>
-          <T it style={{ color: C.unkInk, fontSize: 9.5, marginTop: 2 }}>Vinho Barrique</T>
-          <View style={{ height: 1, backgroundColor: C.unkInk, opacity: 0.45, alignSelf: 'stretch', marginVertical: 7, marginHorizontal: 12 }} />
-          <T style={{ color: C.unkInk, fontSize: 6.3, letterSpacing: 6.3 * 0.13 }}>SINGLE CASK STRENGTH</T>
-          <T style={{ color: C.unkInk, fontSize: 6.9, marginTop: 5 }}>Cask No. W120217045A</T>
-          <T style={{ color: C.unkInk, fontSize: 6.9, marginTop: 2, opacity: 0.6 }}>58.6% vol · 2020</T>
+          <T sb style={{ color: C.labelInk, fontSize: 11, letterSpacing: 11 * 0.14 }}>KAVALAN</T>
+          <T sb style={{ color: C.labelInk, fontSize: 16, letterSpacing: 16 * 0.04, marginTop: 2 }}>SOLIST</T>
+          <T it style={{ color: C.labelInk, fontSize: 9.5, marginTop: 2 }}>Vinho Barrique</T>
+          <View style={{ height: 1, backgroundColor: C.labelInk, opacity: 0.45, alignSelf: 'stretch', marginVertical: 7, marginHorizontal: 12 }} />
+          <T style={{ color: C.labelInk, fontSize: 6.3, letterSpacing: 6.3 * 0.13 }}>SINGLE CASK STRENGTH</T>
+          <T style={{ color: C.labelInk, fontSize: 6.9, marginTop: 5 }}>Cask No. W120217045A</T>
+          <T style={{ color: C.labelInk, fontSize: 6.9, marginTop: 2, opacity: 0.6 }}>58.6% vol · 2020</T>
         </View>
       </LinearGradient>
     </View>

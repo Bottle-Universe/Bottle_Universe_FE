@@ -29,6 +29,7 @@ export const C = {
   land: '#253149',
   border: '#8594ad',
   unkInk: '#cad5e5',
+  labelInk: '#201e1d', // 스캔 화면 예시 병의 밝은 라벨에 적힌 글씨
   mat: 'rgba(65,45,5,0.2)', // 흰 종이에 놓은 술 사진을 통째로 덮는 옅은 색 — 흰 바탕이 차분한 종이색(#d9d5cd)이 된다
 } as const;
 

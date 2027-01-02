@@ -1,7 +1,7 @@
 // 유리 탭 바 — 화면 아래에 떠 있는 탭. 가운데 하나(round)는 이름 없이 둥근 버튼으로 돋보이게 둔다.
 import { useAtlasInsets } from '../theme/useAtlasInsets';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, StyleSheet, View } from 'react-native';
+import { Animated, Platform, StyleSheet, View } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import { C } from '../theme/tokens';
@@ -13,6 +13,8 @@ import { FadePresence, PressScale, ease, motionReduced } from './Motion';
 export const Glass = () => (
   <>
     <BlurView pointerEvents="none" intensity={38} tint="systemUltraThinMaterialDark" style={StyleSheet.absoluteFill} />
+    {/* Android 는 흐림 대신 반투명 막이라, 뒤의 글자가 탭 이름과 겹치지 않게 더 진하게 덮는다 */}
+    {Platform.OS === 'android' && <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(22,23,29,0.94)' }]} />}
     <LinearGradient pointerEvents="none" style={StyleSheet.absoluteFill} colors={['#ffffff12', '#ffffff04']} />
   </>
 );

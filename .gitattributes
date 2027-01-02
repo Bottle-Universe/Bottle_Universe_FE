@@ -1,0 +1,2 @@
+# 도감 데이터는 앱과 테스트가 LF 기준으로 읽는다 — Windows 에서도 CRLF 로 바꾸지 않는다
+*.dogam text eol=lf
