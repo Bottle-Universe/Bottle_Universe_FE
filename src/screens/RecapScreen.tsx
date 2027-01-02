@@ -1,7 +1,7 @@
 // 내 우주 영상 — 고르기(우주가 비치는 아래 시트) → 만드는 중 → 다 만들면 영상과 장면마다의 이미지를 보기(저장·공유).
 // 모두 이 기기에서 만들고, 사용자가 저장하거나 공유할 때만 앱 밖으로 나간다.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, StyleSheet, View } from 'react-native';
+import { Animated, Easing, Platform, StyleSheet, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Btn, T } from '../components/ui';
@@ -114,7 +114,7 @@ function Setup({ heroes, onHeroes, onClose, ready, onMake }: { heroes: TastedRec
         <View style={{ paddingHorizontal: 20 }}>
           {!!onHeroes && <HeroRow heroes={heroes} onPress={onHeroes} />}
           <Btn block label={ready ? tr('Watch my video', '영상 보기') : tr('Make my video', '영상 만들기')} onPress={onMake} style={{ marginTop: onHeroes ? 22 : 8 }} />
-          <T style={{ fontSize: 12, color: C.muted, textAlign: 'center', marginTop: 10 }}>{tr('Made entirely on this iPhone', '이 아이폰 안에서만 만들어져요')}</T>
+          <T style={{ fontSize: 12, color: C.muted, textAlign: 'center', marginTop: 10 }}>{Platform.OS === 'ios' ? tr('Made entirely on this iPhone', '이 아이폰 안에서만 만들어져요') : tr('Made entirely on this phone', '이 휴대폰 안에서만 만들어져요')}</T>
         </View>
       </Panel>
     </View>

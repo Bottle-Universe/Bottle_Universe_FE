@@ -1,5 +1,5 @@
-// BuVideo — WebGL 로 그린 장면을 MP4 와 이미지로 저장하는 iOS 네이티브 모듈. 글자는 글꼴이 있는 네이티브에서 그림으로 그려 준다.
-// Android·웹과 이 모듈이 없는 예전 개발 빌드에서는 null 이다. 쓰는 쪽은 null 이면 기능을 숨긴다.
+// BuVideo — WebGL 로 그린 장면을 MP4 와 이미지로 저장하는 네이티브 모듈(iOS · Android). 글자는 글꼴이 있는 네이티브에서 그림으로 그려 준다.
+// 웹과 이 모듈이 없는 예전 개발 빌드에서는 null 이다. 쓰는 쪽은 null 이면 기능을 숨긴다.
 import { requireOptionalNativeModule } from 'expo';
 
 // 그림 위에 얹는 글자 한 줄. x, y 는 글자의 한가운데(px), color 는 '#' 없는 여섯 자리
@@ -31,6 +31,7 @@ export interface BuVideo {
   // 그림 파일을 앞곱 RGBA(위쪽 행부터)로 읽고 글자를 얹은 뒤 [폭, 높이]를 준다. limit: 긴 변의 최대 px. 읽지 못하면 []
   picture(uri: string, texts: Txt[], pixels: Uint8Array, limit: number): number[];
   save(uri: string): Promise<void>; // 영상(.mp4)이나 이미지를 사진 앱에 추가. 거부되면 ERR_PHOTOS_DENIED
+  share?(uri: string): Promise<void>; // Android 에만 있다. 공유 창을 연다 — react-native 의 Share 는 Android 에서 파일을 보내지 못한다
 }
 
 export default requireOptionalNativeModule<BuVideo>('BuVideo');

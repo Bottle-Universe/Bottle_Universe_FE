@@ -1,6 +1,9 @@
 {
-  "platforms": ["apple"],
+  "platforms": ["apple", "android"],
   "apple": {
     "modules": ["BuVideoModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.buvideo.BuVideoModule"]
   }
 }

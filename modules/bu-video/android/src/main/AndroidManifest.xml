@@ -1,0 +1,12 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <!-- 만든 영상과 이미지를 공유할 때 다른 앱이 그 파일만 읽게 한다 -->
+    <provider
+      android:name=".FilmProvider"
+      android:authorities="${applicationId}.buvideo.files"
+      android:exported="false"
+      android:grantUriPermissions="true">
+      <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/bu_video_paths" />
+    </provider>
+  </application>
+</manifest>

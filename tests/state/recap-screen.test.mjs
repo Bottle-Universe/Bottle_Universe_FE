@@ -8,7 +8,7 @@ import * as recapMake from '../auth/stubs/recap-make.mjs';
 import * as secure from '../auth/stubs/expo-secure-store.mjs';
 import * as asyncStore from '../auth/stubs/async-storage.mjs';
 import { players } from '../auth/stubs/expo-video.mjs';
-import { AccessibilityInfo, Alert, Animated, AppState, Linking, Share, shared } from '../auth/stubs/react-native.mjs';
+import { AccessibilityInfo, Alert, Animated, AppState, Linking, Platform, Share, shared } from '../auth/stubs/react-native.mjs';
 
 process.env.EXPO_PUBLIC_AUTH_API_URL = 'http://api.test';
 
@@ -79,7 +79,7 @@ const swipe = async (dx, dy = 0) => { const area = find((p) => p.onPanResponderR
 const urls = () => shared.map((s) => s.url);
 const heard = (t) => { const alerts = [], alert = Alert.alert; Alert.alert = (title, _body, buttons) => alerts.push(buttons ? { title, buttons } : title); t.after(() => { Alert.alert = alert; }); return alerts; };
 
-beforeEach(async () => { setLang('ko'); AccessibilityInfo.__set(false); AppState.__set('active'); saves.length = shared.length = 0; refuse = null; players.clear(); recapMake.__reset(); await clearSession(); secure.__reset(); asyncStore.__reset(); mockFetch(async () => reply(404, {})); });
+beforeEach(async () => { Platform.OS = 'ios'; setLang('ko'); AccessibilityInfo.__set(false); AppState.__set('active'); saves.length = shared.length = 0; refuse = null; players.clear(); recapMake.__reset(); await clearSession(); secure.__reset(); asyncStore.__reset(); mockFetch(async () => reply(404, {})); });
 afterEach(async () => { await act(async () => { root.unmount(); }); BU.resetTasted([]); setLang('en'); });
 
 // ── 만들기 전 ──
@@ -333,6 +333,27 @@ test('저장하는 동안에도 영상은 이어지고, 공유 창이 떠 있는
   assert.deepEqual(playing(), []);
   await act(async () => { shut({}); });
   assert.deepEqual(playing(), [FILM]);
+});
+
+test('Android 에서는 영상을 한 곳에만 띄우고, 아래로 이어지는 자리에는 그 장면의 이미지를 놓는다', async () => {
+  Platform.OS = 'android';
+  await watch();
+  const videos = () => all((p) => p.nativeControls === false).length, below = () => all((p) => p.cachePolicy).map((p) => p.source);
+  assert.deepEqual([videos(), below()], [1, [pic('days')]]);
+  await act(async () => { film().tick(13); });
+  assert.deepEqual([videos(), below()], [1, [pic('heroes')]]);
+  await press('이미지');
+  assert.ok(below().every((uri) => uri === pic('heroes')) && below().length === 2, below().join());
+});
+
+test('Android 에서는 네이티브의 공유 창으로 파일을 보낸다', async (t) => {
+  const sent = [], alerts = heard(t); native.BuVideo.share = async (uri) => { sent.push(uri); }; t.after(() => { delete native.BuVideo.share; });
+  await watch();
+  await press('공유하기'); await press('이미지'); await press('공유하기');
+  assert.deepEqual([sent, shared, alerts], [[FILM, pic('days')], [], []]);
+  native.BuVideo.share = async () => { throw new Error('share'); };
+  await press('공유하기');
+  assert.deepEqual(alerts, ['공유하지 못했어요']);
 });
 
 test('공유 창을 열지 못하면 알리고, 영상은 이어진다', async (t) => {

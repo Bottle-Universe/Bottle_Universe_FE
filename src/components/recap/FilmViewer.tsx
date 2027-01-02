@@ -1,7 +1,7 @@
 // 다 만든 영상 보기 — 한 편을 처음부터 끝까지 이어서 되풀이해 보여 준다. 누르면 멈추고, 다시 누르면 이어진다.
 // 위에서 이미지로 바꾸면 장면마다 남겨 둔 한 장을 넘겨 본다. 아래에 떠 있는 버튼은 지금 보이는 것을 저장하고 공유한다.
 import React, { useContext, useEffect, useRef, useState } from 'react';
-import { Alert, Animated, AppState, Easing, Linking, PanResponder, Pressable, Share, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Alert, Animated, AppState, Easing, Linking, PanResponder, Platform, Pressable, Share, StyleSheet, View, useWindowDimensions } from 'react-native';
 import type { PanResponderGestureState } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
@@ -32,6 +32,7 @@ export function FilmViewer({ recap: { film, long, stills }, saved, onSaved, onCl
   const { top, bottom } = useSafeAreaInsets(), { width, height } = useWindowDimensions(), below = Math.max(10, bottom);
   // 화면 폭을 채우고, 버튼 놓을 자리가 모자라면 줄인다. 조금 모자랄 때는 줄이지 않고 위아래 끝을 살짝 자른다
   const tall = (width * 16) / 9, h = Math.min(height - top - FOOT - below, tall), w = h < tall * 0.975 ? (h * 9) / 16 : width, line = w - SIDE * 2;
+  const one = Platform.OS === 'android', head = top + (one ? Math.max(0, height - top - h - FOOT - below) / 2 : 0); // head: 영상이 시작하는 자리. 세로로 긴 Android 화면에서는 남는 자리를 위아래로 나누어 맨 위에 붙지 않게 한다
   const [still, setStill] = useState(false), [at, setAt] = useState(0); // 영상 대신 이미지를 보는지 · 보고 있는 이미지
   const [paused, setPaused] = useState(motionReduced), [muted, setMuted] = useState(false); // 소리를 끄면 저장하고 공유하는 영상에도 소리가 없다
   const [work, setWork] = useState<'save' | 'share' | null>(null), [open, setOpen] = useState(false); // 파일을 다루는 중 · 공유 창이 떠 있는지
@@ -44,18 +45,20 @@ export function FilmViewer({ recap: { film, long, stills }, saved, onSaved, onCl
   useEffect(() => { if (play) player.play(); else player.pause(); }, [player, play]);
   useEffect(() => { player.muted = muted; }, [player, muted]);
 
+  // Android 에서는 재생기 하나가 한 곳에만 그린다. 아래로 이어 붙이는 자리에는 영상 대신 그 장면의 이미지를 놓는다
+  const sceneAt = (t: number) => Math.max(0, stills.filter((s) => s.from <= t + 0.01).length - 1), [scene, setScene] = useState(0); // 그때 보이는 장면의 이미지 · 지금 재생하는 장면(Android 에서만 쓴다)
   const clock = useRef(new Animated.Value(0)).current, now = useRef(0); // 얼마나 보았는지(초)
   useEffect(() => {
     const sub = player.addListener('timeUpdate', ({ currentTime: t }) => {
       if (t < now.current) clock.setValue(t); else Animated.timing(clock, { toValue: t, duration: TICK * 1000, easing: Easing.linear, useNativeDriver: true }).start(); // 처음으로 돌아갈 때는 바로 옮긴다
-      now.current = t;
+      now.current = t; if (one) setScene(sceneAt(t));
     });
     return () => sub.remove();
   }, [player, clock]);
 
   const turn = (to: boolean) => { // 영상 ↔ 이미지. 이미지는 보던 장면의 것부터 보여 준다
     if (to === still) return;
-    if (to) setAt(Math.max(0, stills.filter((s) => s.from <= now.current + 0.01).length - 1));
+    if (to) setAt(sceneAt(now.current));
     setStill(to);
   };
   const step = (by: 1 | -1) => setAt((i) => (i + by + stills.length) % stills.length);
@@ -89,14 +92,14 @@ export function FilmViewer({ recap: { film, long, stills }, saved, onSaved, onCl
     setWork(null);
     if (!url) { Alert.alert(tr('Could not share', '공유하지 못했어요'), tr('Check your storage and try again.', '저장 공간을 확인하고 다시 시도해 주세요.')); return; }
     setOpen(true); // 공유 창 뒤에서 소리가 이어지지 않게 멈춰 둔다
-    await Share.share({ url }).catch(() => { Alert.alert(tr('Could not share', '공유하지 못했어요'), tr('Please try again in a moment.', '잠시 뒤 다시 시도해 주세요.')); }); // 창을 그냥 닫은 것은 실패가 아니다
+    await (BuVideo!.share ? BuVideo!.share(url) : Share.share({ url })).catch(() => { Alert.alert(tr('Could not share', '공유하지 못했어요'), tr('Please try again in a moment.', '잠시 뒤 다시 시도해 주세요.')); }); // 창을 그냥 닫은 것은 실패가 아니다
     setOpen(false);
   };
 
   const unseen = { pointerEvents: 'none', accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' } as const;
   const picture = ( // 지금 보이는 것
     <>
-      <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} playsInline allowsVideoFrameAnalysis={false} />
+      <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} playsInline allowsVideoFrameAnalysis={false} surfaceType={one ? 'textureView' : undefined} />
       <FadePresence show={still} duration={FADE} style={StyleSheet.absoluteFill}>
         {/* 화면을 닫으면 지우는 파일이라 디스크에 사본을 남기지 않는다 */}
         <Image source={stills[at].uri} cachePolicy="memory" transition={motionReduced() ? 0 : FADE} contentFit="cover" style={StyleSheet.absoluteFill} />
@@ -104,7 +107,7 @@ export function FilmViewer({ recap: { film, long, stills }, saved, onSaved, onCl
     </>
   );
   return (
-    <View onAccessibilityEscape={close} style={{ flex: 1, paddingTop: top, backgroundColor: C.night, overflow: 'hidden' }}>
+    <View onAccessibilityEscape={close} style={{ flex: 1, paddingTop: head, backgroundColor: C.night, overflow: 'hidden' }}>
       <View style={{ width: w, height: h, alignSelf: 'center', borderTopLeftRadius: 14, borderTopRightRadius: 14, overflow: 'hidden' }}>
         <View {...unseen} style={StyleSheet.absoluteFill}>{picture}</View>
         <View {...pan.panHandlers} style={[StyleSheet.absoluteFill, { flexDirection: 'row' }]}>
@@ -148,7 +151,9 @@ export function FilmViewer({ recap: { film, long, stills }, saved, onSaved, onCl
       </View>
       {/* 아래쪽 — 영상의 맨 끝을 뒤집어 화면 끝까지 이어 붙이고 서서히 어두워지게 한다. 나뉜 자리 없이 영상 위에 버튼만 떠 있다 */}
       <View style={{ flex: 1, flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginHorizontal: (width - w) / 2, paddingHorizontal: EDGE }}>
-        <View {...unseen} style={{ position: 'absolute', left: 0, top: -h, width: w, height: h, transformOrigin: 'bottom', transform: [{ scaleY: -Math.max(1, (height - top - h) / (h * TAIL)) }] }}>{picture}</View>
+        <View {...unseen} style={{ position: 'absolute', left: 0, top: -h, width: w, height: h, transformOrigin: 'bottom', transform: [{ scaleY: -Math.max(1, (height - head - h) / (h * TAIL)) }] }}>
+          {one ? <Image source={stills[still ? at : scene].uri} cachePolicy="memory" transition={motionReduced() ? 0 : FADE} contentFit="cover" style={StyleSheet.absoluteFill} /> : picture}
+        </View>
         <LinearGradient pointerEvents="none" colors={['rgba(6,7,11,0)', 'rgba(6,7,11,0.3)', 'rgba(6,7,11,0.66)']} locations={[0, 0.45, 1]} style={[StyleSheet.absoluteFill, { top: -h * TAIL }]} />
         <GlassBtn disabled={!!work || had} onPress={save} Icon={had ? CheckIcon : SaveIcon} label={had ? tr('Saved', '저장됨') : still ? tr('Save image', '이미지 저장') : tr('Save video', '영상 저장')} />
         <GlassBtn disabled={!!work} onPress={share} Icon={ShareIcon} label={tr('Share', '공유하기')} />

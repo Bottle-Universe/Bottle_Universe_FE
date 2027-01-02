@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 globalThis.require = createRequire(new URL('../../src/three/places.ts', import.meta.url)); // 앱에서는 Metro 가 읽어 주는 지도 JSON
+const { Platform } = await import('../auth/stubs/react-native.mjs');
 const { filmOf, nameOf } = await import('../../src/recap/film.ts');
 const { heroesOf } = await import('../../src/recap/heroes.ts');
 const { BRAND, LABEL } = await import('../../src/recap/marks.ts');
@@ -275,14 +276,19 @@ test('마신 양으로 읽힐 말을 쓰지 않고, 언어가 섞이지 않는�
   }
 });
 
-test('App Store 안내와 상표 안내로 끝난다. 그 앞의 장면에는 안내가 없다', () => {
-  for (const [lang, call, credit] of [['ko', 'App Store에서 다운로드', /^App Store는 .*Apple Inc\.의 서비스 마크입니다\.$/], ['en', 'Download on the App Store', /^App Store is a service mark of Apple Inc\./]]) {
-    setLang(lang);
+test('앱을 받을 스토어와 상표 안내로 끝난다. 그 앞의 장면에는 안내가 없고, 다른 스토어의 이름은 나오지 않는다', (t) => {
+  const os = Platform.OS; t.after(() => { Platform.OS = os; });
+  const APPLE = /app\s*store|앱\s*스토어|apple/i, GOOGLE = /google|구글|플레이\s*스토어/i;
+  for (const [on, mine, other, mark, lang, call, credit] of [
+    ['ios', APPLE, GOOGLE, /App Store/, 'ko', 'App Store에서 다운로드', /^App Store는 .*Apple Inc\.의 서비스 마크입니다\.$/], ['ios', APPLE, GOOGLE, /App Store/, 'en', 'Download on the App Store', /^App Store is a service mark of Apple Inc\./],
+    ['android', GOOGLE, APPLE, /Google Play/, 'ko', 'Google Play에서 다운로드', /^Google Play는 Google LLC의 상표입니다\.$/], ['android', GOOGLE, APPLE, /Google Play/, 'en', 'Get it on Google Play', /^Google Play is a trademark of Google LLC\.$/],
+  ]) {
+    Platform.OS = on; setLang(lang);
     for (const n of [1, 42]) {
       const f = film(sample(n)), last = f.scenes.at(-1);
       assert.equal(last.id, 'outro');
       for (const t of [f.long - 2, f.long - 0.02]) { const now = read(f, t); assert.ok(now.includes(call) && now.some((x) => credit.test(x)), `${n} ${t} ${now}`); }
-      for (const t of moments(f.long)) for (const text of read(f, t, 0)) if (/app\s*store|앱\s*스토어/i.test(text)) assert.ok(t > last.at && /App Store/.test(text), `${t} ${text}`); // Apple 이 정한 표기
+      for (const t of moments(f.long)) for (const text of read(f, t, 0)) { assert.doesNotMatch(text, other, `${on} ${t}`); if (mine.test(text)) assert.ok(t > last.at && mark.test(text), `${t} ${text}`); } // 두 회사가 정한 표기
     }
   }
 });

@@ -1,0 +1,25 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+// expo-gl 은 미리 빌드된 꾸러미로 온다. 소스로 빌드하게 바꾼 때에는 그 프로젝트를 쓴다
+def glPackage = new File(["node", "--print", "require.resolve('expo-gl/package.json')"].execute(null, rootDir).text.trim())
+def gl = findProject(':expo-gl') ?: "host.exp.exponent:expo.modules.gl:${new groovy.json.JsonSlurper().parse(glPackage).version}"
+
+group = 'app.bottleuniverse'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.buvideo"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+    consumerProguardFiles 'proguard-rules.pro'
+  }
+}
+
+dependencies {
+  compileOnly gl // expo-gl 이 그린 장면을 GPU 안에서 옮겨 온다
+  compileOnly 'com.facebook.react:react-android' // 앱이 읽어 둔 글꼴을 찾는다
+}

@@ -2,6 +2,7 @@
 // 장면은 끊기지 않는다(film.ts). 앞 장면에 있던 것이 다음 장면의 것이 된다 — 큰 로고가 내려가 이름표가 되고, 빛줄기를 지나온 끝의 빛이 첫 별이 되고, 하늘이 위로 물러난 자리로 지구가 쫀득하게 떠오르고, 지구 속으로 날아 들어가면 그 테두리가 물결로 퍼지고, 숫자가 올라가 제목이 되고, 사진들을 스쳐 지나가면 육각형이 퍼져 나오고, 그 육각형이 멈춰 그래프의 눈금이 되고, 그래프가 돌아서며 카드가 되고, 이름표가 올라와 다시 로고가 된다. 화면을 비웠다가 새로 시작하는 곳은 두지 않는다.
 // 여기서는 시각마다 바탕(ground)과 그 위에 놓을 것(marks)만 정한다. 시각은 그 장면이 시작하는 때가 0이다. 그리는 일은 engine.ts, 소리는 score.ts 가 맡는다.
 // 인스타그램 스토리 권장 여백(위 14%, 양옆 6%)을 피해 글자는 269px 아래에 둔다.
+import { Platform } from 'react-native';
 import { BU } from '../data/bottles';
 import { countryName } from '../data/dogam';
 import { reach, SIDES } from '../data/myTaste';
@@ -278,7 +279,9 @@ export const MAKERS: Record<SceneId, (room: Room, ink: string) => Scene> = {
 
   // ── 로고로 맺기 ── 카드가 위로 물러나고, 내내 아래에 있던 이름표가 올라오며 큰 로고가 된다. 앱을 내려받는 안내는 여기에서만 한다
   outro({ p }) {
-    const store = tr('Download on the App Store', 'App Store에서 다운로드'), legal = tr('App Store is a service mark of Apple Inc., registered in the U.S. and other countries.', 'App Store는 미국 및 다른 국가에 등록된 Apple Inc.의 서비스 마크입니다.'); // Apple 규칙: 'App Store'는 한국어 문장에서도 영어로 쓰고, 이 이름이 나온 영상은 상표 안내를 보여 준다
+    const [store, legal] = Platform.OS === 'ios'
+      ? [tr('Download on the App Store', 'App Store에서 다운로드'), tr('App Store is a service mark of Apple Inc., registered in the U.S. and other countries.', 'App Store는 미국 및 다른 국가에 등록된 Apple Inc.의 서비스 마크입니다.')]
+      : [tr('Get it on Google Play', 'Google Play에서 다운로드'), tr('Google Play is a trademark of Google LLC.', 'Google Play는 Google LLC의 상표입니다.')]; // Apple 규칙: 'App Store'는 한국어 문장에서도 영어로 쓰고, 이 이름이 나온 영상은 상표 안내를 보여 준다
     return {
       long: B(6), open: [-0.65, 0], cues: {}, brand: (t) => glide(seg(t, -0.6, TOAST)),
       ground: (t) => { const wide = smooth(seg(t, -0.3, 1.1)), swell = Math.exp(-Math.max(0, t - TOAST) * 2) * smooth(seg(t, TOAST - 0.1, TOAST + 0.12)); return { field: 'lobes', args: [1 + 0.08 * throb(t) + 0.2 * swell, 4 + t * 1.5, 0.5, 0.5 * (1 - wide) - 0.1 * swell, 1], soft: 8, rim: 0.1 + 0.14 * swell, glow: 0.14 * (1 - wide), carve: 1 - wide }; }, // 로고가 다 커지는 순간 가장자리의 빛이 한 번 부풀었다 가라앉는다
