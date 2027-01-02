@@ -4,7 +4,7 @@
     "slug": "BottleUniverse",
     "version": "1.2.1",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
+    "icon": "./assets/app-icon/icon.png",
     "scheme": "bottleuniverse",
     "userInterfaceStyle": "dark",
     "locales": {
@@ -12,7 +12,7 @@
       "en": "./locales/en.json"
     },
     "ios": {
-      "icon": "./assets/AppIcon.icon",
+      "icon": "./assets/app-icon/AppIcon.icon",
       "supportsTablet": false,
       "bundleIdentifier": "com.bottleuniverse.app",
       "usesAppleSignIn": true,
@@ -24,10 +24,10 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#0D0F2E",
-        "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
-        "monochromeImage": "./assets/android-icon-monochrome.png"
+        "backgroundColor": "#4038B9",
+        "foregroundImage": "./assets/app-icon/android-foreground.png",
+        "backgroundImage": "./assets/app-icon/android-background.png",
+        "monochromeImage": "./assets/app-icon/android-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
       "permissions": [
@@ -40,7 +40,7 @@
       "package": "com.bottleuniverse.app"
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/app-icon/favicon.png"
     },
     "plugins": [
       "expo-font",
