@@ -45,20 +45,19 @@ export function FilmViewer({ recap: { film, long, stills }, saved, onSaved, onCl
   useEffect(() => { if (play) player.play(); else player.pause(); }, [player, play]);
   useEffect(() => { player.muted = muted; }, [player, muted]);
 
-  // Android 에서는 재생기 하나가 한 곳에만 그린다. 아래로 이어 붙이는 자리에는 영상 대신 그 장면의 이미지를 놓는다
-  const sceneAt = (t: number) => Math.max(0, stills.filter((s) => s.from <= t + 0.01).length - 1), [scene, setScene] = useState(0); // 그때 보이는 장면의 이미지 · 지금 재생하는 장면(Android 에서만 쓴다)
+  // Android 에서는 재생기 하나가 한 곳에만 그려 아래로 영상을 이어 붙일 수 없다. 대신 영상의 맨 끝(이름표 아래)을 바탕색으로 녹인다
   const clock = useRef(new Animated.Value(0)).current, now = useRef(0); // 얼마나 보았는지(초)
   useEffect(() => {
     const sub = player.addListener('timeUpdate', ({ currentTime: t }) => {
       if (t < now.current) clock.setValue(t); else Animated.timing(clock, { toValue: t, duration: TICK * 1000, easing: Easing.linear, useNativeDriver: true }).start(); // 처음으로 돌아갈 때는 바로 옮긴다
-      now.current = t; if (one) setScene(sceneAt(t));
+      now.current = t;
     });
     return () => sub.remove();
   }, [player, clock]);
 
   const turn = (to: boolean) => { // 영상 ↔ 이미지. 이미지는 보던 장면의 것부터 보여 준다
     if (to === still) return;
-    if (to) setAt(sceneAt(now.current));
+    if (to) setAt(Math.max(0, stills.filter((s) => s.from <= now.current + 0.01).length - 1));
     setStill(to);
   };
   const step = (by: 1 | -1) => setAt((i) => (i + by + stills.length) % stills.length);
@@ -120,6 +119,7 @@ export function FilmViewer({ recap: { film, long, stills }, saved, onSaved, onCl
         <FadePresence show={paused && !still} duration={160} through style={[StyleSheet.absoluteFill, s.middle]}>
           <View pointerEvents="none" style={[s.middle, { width: 64, height: 64, borderRadius: 32, backgroundColor: paper(60) }]}><PlayIcon size={28} color={C.text} /></View>
         </FadePresence>
+        {one && <LinearGradient pointerEvents="none" colors={['rgba(6,7,11,0)', 'rgba(6,7,11,0.1)', 'rgba(6,7,11,0.68)', C.night]} locations={[0, 0.48, 0.8, 1]} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: h * 0.12 }} />}
         {/* 영상의 맨 위는 늘 비어 있어(scenes.ts) 글자를 가리지 않는다 */}
         <LinearGradient pointerEvents="none" colors={['rgba(6,7,11,0.62)', 'rgba(6,7,11,0)']} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 96 }} />
         <View pointerEvents="box-none" style={{ position: 'absolute', top: 4, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', paddingLeft: SIDE - 8, paddingRight: 6 }}>
@@ -151,10 +151,12 @@ export function FilmViewer({ recap: { film, long, stills }, saved, onSaved, onCl
       </View>
       {/* 아래쪽 — 영상의 맨 끝을 뒤집어 화면 끝까지 이어 붙이고 서서히 어두워지게 한다. 나뉜 자리 없이 영상 위에 버튼만 떠 있다 */}
       <View style={{ flex: 1, flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginHorizontal: (width - w) / 2, paddingHorizontal: EDGE }}>
-        <View {...unseen} style={{ position: 'absolute', left: 0, top: -h, width: w, height: h, transformOrigin: 'bottom', transform: [{ scaleY: -Math.max(1, (height - head - h) / (h * TAIL)) }] }}>
-          {one ? <Image source={stills[still ? at : scene].uri} cachePolicy="memory" transition={motionReduced() ? 0 : FADE} contentFit="cover" style={StyleSheet.absoluteFill} /> : picture}
-        </View>
-        <LinearGradient pointerEvents="none" colors={['rgba(6,7,11,0)', 'rgba(6,7,11,0.3)', 'rgba(6,7,11,0.66)']} locations={[0, 0.45, 1]} style={[StyleSheet.absoluteFill, { top: -h * TAIL }]} />
+        {!one && (
+          <>
+            <View {...unseen} style={{ position: 'absolute', left: 0, top: -h, width: w, height: h, transformOrigin: 'bottom', transform: [{ scaleY: -Math.max(1, (height - head - h) / (h * TAIL)) }] }}>{picture}</View>
+            <LinearGradient pointerEvents="none" colors={['rgba(6,7,11,0)', 'rgba(6,7,11,0.3)', 'rgba(6,7,11,0.66)']} locations={[0, 0.45, 1]} style={[StyleSheet.absoluteFill, { top: -h * TAIL }]} />
+          </>
+        )}
         <GlassBtn disabled={!!work || had} onPress={save} Icon={had ? CheckIcon : SaveIcon} label={had ? tr('Saved', '저장됨') : still ? tr('Save image', '이미지 저장') : tr('Save video', '영상 저장')} />
         <GlassBtn disabled={!!work} onPress={share} Icon={ShareIcon} label={tr('Share', '공유하기')} />
       </View>

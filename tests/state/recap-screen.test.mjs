@@ -335,15 +335,14 @@ test('저장하는 동안에도 영상은 이어지고, 공유 창이 떠 있는
   assert.deepEqual(playing(), [FILM]);
 });
 
-test('Android 에서는 영상을 한 곳에만 띄우고, 아래로 이어지는 자리에는 그 장면의 이미지를 놓는다', async () => {
+test('Android 에서는 영상과 이미지를 한 곳에만 띄우고, 아래로 이어 붙이지 않는다', async () => {
   Platform.OS = 'android';
   await watch();
-  const videos = () => all((p) => p.nativeControls === false).length, below = () => all((p) => p.cachePolicy).map((p) => p.source);
-  assert.deepEqual([videos(), below()], [1, [pic('days')]]);
+  const videos = () => all((p) => p.nativeControls === false).length, images = () => all((p) => p.cachePolicy).map((p) => p.source);
+  assert.deepEqual([videos(), images()], [1, []]);
   await act(async () => { film().tick(13); });
-  assert.deepEqual([videos(), below()], [1, [pic('heroes')]]);
   await press('이미지');
-  assert.ok(below().every((uri) => uri === pic('heroes')) && below().length === 2, below().join());
+  assert.deepEqual([videos(), images()], [1, [pic('heroes')]]);
 });
 
 test('Android 에서는 네이티브의 공유 창으로 파일을 보낸다', async (t) => {
