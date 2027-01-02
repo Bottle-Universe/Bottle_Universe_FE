@@ -1,0 +1,158 @@
+{
+ "fill-specializations": [
+  {
+   "value": {
+    "linear-gradient": [
+     "extended-srgb:0.33725,0.29804,0.88627,1.00000",
+     "extended-srgb:0.16471,0.13725,0.56471,1.00000"
+    ],
+    "orientation": {
+     "start": {
+      "x": 0.5,
+      "y": 0
+     },
+     "stop": {
+      "x": 0.5,
+      "y": 1
+     }
+    }
+   }
+  },
+  {
+   "appearance": "dark",
+   "value": {
+    "linear-gradient": [
+     "extended-srgb:0.16471,0.14118,0.50196,1.00000",
+     "extended-srgb:0.05882,0.04706,0.20000,1.00000"
+    ],
+    "orientation": {
+     "start": {
+      "x": 0.5,
+      "y": 0
+     },
+     "stop": {
+      "x": 0.5,
+      "y": 1
+     }
+    }
+   }
+  }
+ ],
+ "groups": [
+  {
+   "name": "bubbles",
+   "layers": [
+    {
+     "image-name": "4-glint.svg",
+     "name": "glint",
+     "glass": false,
+     "position": {
+      "scale": 1,
+      "translation-in-points": [
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "image-name": "3-bubble-small.svg",
+     "name": "bubble-small",
+     "glass": true,
+     "position": {
+      "scale": 1,
+      "translation-in-points": [
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "image-name": "3-bubble-big.svg",
+     "name": "bubble-big",
+     "glass": true,
+     "position": {
+      "scale": 1,
+      "translation-in-points": [
+       0,
+       0
+      ]
+     }
+    }
+   ],
+   "lighting": "individual",
+   "shadow": {
+    "kind": "neutral",
+    "opacity": 0.45
+   },
+   "specular": true,
+   "translucency": {
+    "enabled": false,
+    "value": 0.5
+   }
+  },
+  {
+   "name": "star",
+   "layers": [
+    {
+     "name": "star",
+     "glass": true,
+     "position": {
+      "scale": 0.96438,
+      "translation-in-points": [
+       12,
+       6
+      ]
+     },
+     "image-name-specializations": [
+      {
+       "value": "2-star.png"
+      },
+      {
+       "appearance": "tinted",
+       "value": "2-star-mono.png"
+      }
+     ]
+    }
+   ],
+   "shadow": {
+    "kind": "neutral",
+    "opacity": 0.8
+   },
+   "specular": true,
+   "translucency": {
+    "enabled": false,
+    "value": 0.5
+   }
+  },
+  {
+   "name": "shadow",
+   "layers": [
+    {
+     "image-name": "1-shadow.png",
+     "name": "shadow",
+     "glass": false,
+     "position": {
+      "scale": 3.85752,
+      "translation-in-points": [
+       26,
+       46
+      ]
+     },
+     "opacity": 0.55
+    }
+   ],
+   "shadow": {
+    "kind": "none",
+    "opacity": 0
+   },
+   "specular": false,
+   "translucency": {
+    "enabled": false,
+    "value": 0.5
+   }
+  }
+ ],
+ "supported-platforms": {
+  "squares": "shared"
+ }
+}
