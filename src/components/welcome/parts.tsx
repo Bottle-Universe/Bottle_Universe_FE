@@ -42,6 +42,9 @@ const nameText = (size: number, line: number): TextStyle => ({ fontFamily: brand
 // iOS 입력칸은 줄 높이를 주면 글자가 아래로 처지고 받침이 잘린다. 네이티브에서는 줄 높이 없이 같은 높이의 칸 한가운데에 놓는다.
 const NO_LINE: TextStyle | null = Platform.OS === 'web' ? null : { lineHeight: undefined, textAlignVertical: 'center' };
 
+// Android 는 'transparent'(값 0)를 색이 없는 것으로 보고 기본색(검정)으로 그려 이름이 겹쳐 보인다. 눈에 띄지 않을 만큼만 색을 남긴다.
+const CLEAR = Platform.OS === 'android' ? 'rgba(255,255,255,0.01)' : 'transparent';
+
 // "밤산책의 우주" — 뒤의 말이 이름에 붙어 따라오고, 이름이 길면 한 줄에 들어오게 함께 작아진다.
 // 글자는 한 줄로 함께 그리고, 입력칸은 투명한 글자로 그 위에 겹쳐 커서만 보여 준다. 입력칸이 직접 그리면 방금 쓴 글자가 먼저 나타나, 뒤의 말이 비켜나기 전까지 겹쳐 보인다.
 // on = 이름을 쓸 차례. 질문이 물러나는 동안 빛과 함께 켜지고, 다 켜지면 키보드를 올린다
@@ -100,7 +103,7 @@ export function NameField({ layout: L, on, value, onChange, onSubmit, locked, on
             accessibilityLabel={tr('Nickname', '닉네임')} placeholder={someone()} placeholderTextColor="transparent"
             autoCapitalize="none" autoCorrect={false} spellCheck={false} maxLength={20} returnKeyType="done" submitBehavior="submit"
             selectionColor={C.gold} cursorColor={C.gold} underlineColorAndroid="transparent"
-            style={[text, NO_LINE, { position: 'absolute', left: 0, top: 0, width: Math.min(own * k + size * 1.4, L.w - left), padding: 0, color: 'transparent' }, NO_RING]}
+            style={[text, NO_LINE, { position: 'absolute', left: 0, top: 0, width: Math.min(own * k + size * 1.4, L.w - left), padding: 0, color: CLEAR }, NO_RING]}
           />
         </Animated.View>
       </Animated.View>
