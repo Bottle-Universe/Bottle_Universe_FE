@@ -2,7 +2,7 @@
   "expo": {
     "name": "Bottle Universe",
     "slug": "BottleUniverse",
-    "version": "1.2.1",
+    "version": "1.2.2",
     "orientation": "portrait",
     "icon": "./assets/app-icon/icon.png",
     "scheme": "bottleuniverse",
