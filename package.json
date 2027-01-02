@@ -1,6 +1,6 @@
 {
   "name": "bottleuniverse",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "main": "index.ts",
   "dependencies": {
     "@expo-google-fonts/source-serif-4": "^0.4.1",
